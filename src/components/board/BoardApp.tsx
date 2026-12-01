@@ -8,7 +8,7 @@ import { makeElement, type BoardElement, type ImageElement, type EmbedElement, t
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
-import { unionRect, bounds as elBounds } from "./geometry";
+import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
 import type { PluginId } from "./plugins/registry";
 import { TracePanel } from "./plugins/TracePanel";
@@ -1122,11 +1122,11 @@ export function BoardApp(p: BoardAppProps) {
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
         overlay={<>
-          {!presenting && prefs.showComments && <CommentPins comments={comments.comments} camera={camera} activeId={activeComment} draft={commentDraft} showResolved={showResolved}
+          {!presenting && prefs.showComments && <CommentPins comments={comments.comments} activeId={activeComment} draft={commentDraft} showResolved={showResolved}
             onOpen={(id) => { setActiveComment(id); setCommentsOpen(true); }} />}
           {!prefs.reduceMotion && floating.map((r) => (
             <div key={r.key} className="reaction-float pointer-events-none absolute z-[6] text-4xl"
-              style={{ left: r.x * camera.scale + camera.x - 20, top: r.y * camera.scale + camera.y - 20 }}>{r.emoji}</div>
+              style={worldToScreenStyle(r.x, r.y, -20, -20)}>{r.emoji}</div>
           ))}
         </>}
       />

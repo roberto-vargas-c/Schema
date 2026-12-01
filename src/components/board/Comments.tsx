@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, MessageCircle, Trash2, X } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
-import type { Camera } from "./geometry";
+import { worldToScreenStyle } from "./geometry";
 
 type Author = { id: string; name: string; color: string };
 export type CommentT = {
@@ -36,11 +36,11 @@ export function useComments(boardId: string, share: string | null) {
 }
 
 export function CommentPins({
-  comments, camera, activeId, onOpen, draft, showResolved,
+  comments, activeId, onOpen, draft, showResolved,
 }: {
-  comments: CommentT[]; camera: Camera; activeId: string | null; onOpen: (id: string) => void; draft: { x: number; y: number } | null; showResolved: boolean;
+  comments: CommentT[]; activeId: string | null; onOpen: (id: string) => void; draft: { x: number; y: number } | null; showResolved: boolean;
 }) {
-  const pos = (x: number, y: number) => ({ left: x * camera.scale + camera.x, top: y * camera.scale + camera.y });
+  const pos = (x: number, y: number) => worldToScreenStyle(x, y);
   return (
     <>
       {comments.filter((c) => showResolved || !c.resolved).map((c) => (

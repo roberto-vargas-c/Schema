@@ -40,6 +40,7 @@ import {
   bounds,
   clampScale,
   connectorPoints,
+  cssNum,
   connectorPath,
   contains,
   hitElement,
@@ -292,6 +293,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const l = live.current, el = stageRef.current?.container(), box = containerRef.current;
     if (!el) return;
     const base = cameraRef.current;
+    // HTML pinned to the board (comment pins, reactions) is placed from these variables, so it moves with the scaled canvas
+    // while staying the same size on screen.
+    const cam = l?.cam ?? base;
+    box?.style.setProperty("--cam-x", `${cssNum(cam.x)}px`);
+    box?.style.setProperty("--cam-y", `${cssNum(cam.y)}px`);
+    box?.style.setProperty("--cam-s", cssNum(cam.scale, 6));
     if (!l || l.cam === base) { el.style.transform = ""; el.style.transformOrigin = ""; return; }
     const k = l.cam.scale / base.scale;
     el.style.transformOrigin = "0 0";
@@ -1262,6 +1269,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         backgroundImage: gridImage,
         backgroundSize: `${gridSize}px ${gridSize}px`,
         backgroundPosition: `${camera.x}px ${camera.y}px`,
+        ["--cam-x" as string]: `${cssNum(camera.x)}px`,
+        ["--cam-y" as string]: `${cssNum(camera.y)}px`,
+        ["--cam-s" as string]: cssNum(camera.scale, 6),
       }}
       onPointerLeave={() => { api.setCursor(null); setGhostPt(null); setHoverId(null); setEraserPt(null); }}
       onMouseDown={(e) => {
