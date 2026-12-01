@@ -44,7 +44,7 @@ export default async function Home() {
       </main>
 
       <footer className={styles.foot}>
-        <span>schematrace.app</span>
+        <span>schematrace.app · <Link className={styles.link} href="/privacy">Privacy</Link></span>
         <span className={styles.scale} aria-hidden>
           <span className={styles.scaleBar}><i /><i /><i /><i /></span>
           1:100
