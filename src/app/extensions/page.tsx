@@ -44,7 +44,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>From the brief <em>to bubbles.</em></>,
     body: "Paste the room program and every room becomes a bubble sized to its area at the board's scale, colored by group. Then draw the relationships between them.",
     points: ["Reads Name; area, Name; count; m² each, or Keystone's program file", "Must be next to, nice to be near, or keep apart", "Send the program and adjacencies straight to Keystone", "Or download the two CSV files"],
-    shot: { src: "/landing/bubble-diagram.webp", alt: "A bubble diagram of a research building with rooms sized by area and linked by adjacency", caption: "Brief · rev. A" },
+    shot: { src: "/landing/bubble-diagram.webp", alt: "A bubble diagram of a research building with rooms sized by area and linked by adjacency", caption: "Brief" },
   },
   {
     id: "room-schedule",
@@ -60,7 +60,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Finishes, <em>coded and counted.</em></>,
     body: "Make swatches from a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
     points: ["A starter library, or type your own", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
-    shot: { src: "/landing/material-board.webp", alt: "A plan tagged with oak flooring, material swatches and a finishes schedule", caption: "Finishes · M01–M03" },
+    shot: { src: "/landing/material-board.webp", alt: "A plan tagged with oak flooring, material swatches and a finishes schedule", caption: "Finishes" },
   },
   {
     id: "crit-wall",
@@ -68,7 +68,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Pin it up. <em>Decide.</em></>,
     body: "Pin the selected sheets up as a wall in a frame of their own, stamp each one, and keep a decision log of every verdict, who gave it and when.",
     points: ["Approved, Revise or Question, with a note", "A new stamp replaces the sheet's last one", "The decision log keeps them all", "Present the wall frame by frame"],
-    shot: { src: "/landing/crit-wall.webp", alt: "Three plan options pinned on a crit wall, stamped Revise and Approved, above a decision log", caption: "Crit · 22.11" },
+    shot: { src: "/landing/crit-wall.webp", alt: "Three plan options pinned on a crit wall, stamped Revise and Approved, above a decision log", caption: "Crit" },
   },
   {
     id: "precedents",
@@ -89,10 +89,10 @@ export default function ExtensionsPage() {
 
       <main>
         <section className={`${styles.wrap} ${styles.pageHero}`}>
-          <p className={styles.eyebrow}>Sheet index · Extensions</p>
+          <p className={styles.eyebrow}>Extensions</p>
           <h1 className={styles.title}>Made for<br /><em>architects.</em></h1>
           <p className={styles.lede}>
-            Seven extensions that turn the board into a studio desk, from the first site visit to the final crit, and a
+            Extensions that turn the board into a studio desk, from the first site visit to the final crit, and a
             direct line to Keystone for the 3D model.
           </p>
           <nav className={styles.jump} aria-label="Extensions">
@@ -111,7 +111,7 @@ export default function ExtensionsPage() {
             <section key={e.id} id={e.id} className={styles.section} style={{ scrollMarginTop: "1rem" }}>
               <div className={`${styles.wrap} ${styles.feature} ${flip ? styles.flip : ""}`}>
                 <div className={styles.featureText}>
-                  <p className={styles.eyebrow}><span className={styles.extNum}>{String(i + 1).padStart(2, "0")}</span> · {e.name}</p>
+                  <p className={styles.eyebrow}>{e.name}</p>
                   <h2 className={styles.h2}>{e.tagline}</h2>
                   <p className={styles.body}>{e.body}</p>
                   <ul className={styles.points}>{e.points.map((p) => <li key={p}>{p}</li>)}</ul>
@@ -125,7 +125,7 @@ export default function ExtensionsPage() {
         <section id="keystone" className={styles.section} style={{ scrollMarginTop: "1rem" }}>
           <div className={`${styles.wrap} ${styles.feature}`}>
             <div className={styles.featureText}>
-              <p className={styles.eyebrow}><span className={styles.extNum}>08</span> · Connected apps</p>
+              <p className={styles.eyebrow}>Connected apps</p>
               <h2 className={styles.h2}>Keystone, <em>in both directions.</em></h2>
               <p className={styles.body}>
                 Keystone is the 3D design companion. Connect it once and the board and the model keep each other up to date.

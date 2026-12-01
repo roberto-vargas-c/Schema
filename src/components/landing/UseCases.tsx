@@ -63,11 +63,11 @@ export function UseCases() {
           <h3 className={styles.caseTitle}>{current.title}</h3>
           <p className={styles.body}>{current.body}</p>
         </div>
-        <ol className={styles.caseSteps}>
-          {current.steps.map((s, i) => (
-            <li key={s}><span>{String(i + 1).padStart(2, "0")}</span>{s}</li>
+        <ul className={styles.caseSteps}>
+          {current.steps.map((s) => (
+            <li key={s}>{s}</li>
           ))}
-        </ol>
+        </ul>
       </div>
     </div>
   );

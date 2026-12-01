@@ -134,7 +134,7 @@ export default function FeaturesPage() {
 
       <main className={styles.wrap}>
         <section className={styles.pageHero}>
-          <p className={styles.eyebrow}>Sheet index · Features</p>
+          <p className={styles.eyebrow}>Features</p>
           <h1 className={styles.title}>Every tool<br /><em>on the sheet.</em></h1>
           <p className={styles.lede}>
             Pens and trace, plans at scale, a room full of collaborators and a little help from AI. Here is everything on a
@@ -150,7 +150,7 @@ export default function FeaturesPage() {
           <section key={g.id} id={g.id} className={styles.group} aria-labelledby={`${g.id}-title`}>
             <div className={styles.groupHead}>
               <div>
-                <p className={styles.eyebrow}>{String(i + 1).padStart(2, "0")} · {g.label}</p>
+                <p className={styles.eyebrow}>{g.label}</p>
                 <h2 id={`${g.id}-title`} className={styles.h2}>{g.title}</h2>
                 <p className={styles.body}>{g.body}</p>
               </div>
@@ -163,10 +163,10 @@ export default function FeaturesPage() {
         <section className={styles.group} aria-labelledby="ext-title">
           <div className={styles.groupHead}>
             <div>
-              <p className={styles.eyebrow}>{String(GROUPS.length + 1).padStart(2, "0")} · Extensions</p>
+              <p className={styles.eyebrow}>Extensions</p>
               <h2 id="ext-title" className={styles.h2}>Made for <em>architects.</em></h2>
               <p className={styles.body}>
-                Seven extensions for the studio: tracing paper, site analysis, bubble diagrams, room schedules, material
+                Extensions for the studio: tracing paper, site analysis, bubble diagrams, room schedules, material
                 boards, the crit wall and precedents, plus Keystone for the 3D model.
               </p>
               <Link className={styles.more} href="/extensions">See the extensions <ArrowRight size={14} aria-hidden /></Link>

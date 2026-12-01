@@ -28,7 +28,7 @@ export default async function Home() {
         {/* Hero: unchanged from the one-screen page. */}
         <section className={styles.main}>
           <div>
-            <p className={styles.eyebrow}>Sheet 01 · Concept</p>
+            <p className={styles.eyebrow}>Concept</p>
             <h1 className={styles.title}>Trace<br /><em>the idea.</em></h1>
             <p className={styles.lede}>
               A quiet canvas for sketches, schemas and the first stroke of a building. Lay one idea over another, together.
@@ -55,7 +55,7 @@ export default async function Home() {
         </section>
 
         <Feature
-          sheet="Sheet 02 · Sketch"
+          sheet="Sketch"
           title={<>Pencil, liner, marker.<br /><em>Like on paper.</em></>}
           body="Draw the way you would on a roll of trace: a grainy pencil, a fine liner, a felt marker and a highlighter, in any color from the palette or the wheel. Hold Shift for a straight line, and the eraser takes back what you don't want."
           points={["Pencil, liner, marker, highlighter and eraser", "Color wheel and eyedropper", "Smart guides snap items into line"]}
@@ -64,7 +64,7 @@ export default async function Home() {
 
         <Feature
           flip
-          sheet="Sheet 03 · Overlay"
+          sheet="Overlay"
           title={<>Lay one plan<br /><em>over another.</em></>}
           body="Select two plans and Tracing paper stacks them at the same real scale, each in its own color on see-through paper. Slide the opacity, nudge the top sheet into place, or add a sheet of yellow trace to sketch the next move."
           points={["Overlay at real scale", "A color and opacity per layer", "Side by side in one click"]}
@@ -73,39 +73,30 @@ export default async function Home() {
         />
 
         <Feature
-          sheet="Sheet 04 · Program"
+          sheet="Program"
           title={<>From the brief<br /><em>to bubbles.</em></>}
           body="Paste the room program and every room becomes a bubble sized to its area at the board's scale. Link them as must be next to, nice to be near or keep apart, then send the program and its adjacencies to Keystone to lay out the massing."
           points={["Bubbles sized to real area", "Three kinds of adjacency", "Send to Keystone"]}
-          shot={{ src: "/landing/bubble-diagram.webp", alt: "A bubble diagram of a research building, with rooms sized by area and linked by adjacency", caption: "Brief · rev. A" }}
+          shot={{ src: "/landing/bubble-diagram.webp", alt: "A bubble diagram of a research building, with rooms sized by area and linked by adjacency", caption: "Brief" }}
           more={{ href: "/extensions#bubble-diagram", label: "Bubble diagram" }}
         />
 
         <Feature
           flip
-          sheet="Sheet 05 · Review"
+          sheet="Review"
           title={<>Pin it up.<br /><em>Talk it through.</em></>}
           body="Put the sheets up as a crit wall, stamp each one Approved, Revise or Question with a note, and keep a decision log of every verdict. Then present the wall frame by frame, with everyone following along."
           points={["Stamps with notes", "A decision log that keeps every verdict", "Present to everyone"]}
-          shot={{ src: "/landing/crit-wall.webp", alt: "Three plan options pinned on a crit wall, stamped Revise and Approved, above a decision log", caption: "Crit · 22.11" }}
+          shot={{ src: "/landing/crit-wall.webp", alt: "Three plan options pinned on a crit wall, stamped Revise and Approved, above a decision log", caption: "Crit" }}
           more={{ href: "/extensions#crit-wall", label: "Crit wall" }}
         />
 
-        {/* Facts, not promises. */}
-        <section className={styles.wrap}>
-          <dl className={styles.specs}>
-            <div><dt>1:100</dt><dd>Set a plan&apos;s scale, then measure lengths and areas in m, cm, mm or ft-in.</dd></div>
-            <div><dt>7</dt><dd>Extensions made for architects, from site analysis to the crit wall.</dd></div>
-            <div><dt>1%</dt><dd>Zoom out until the whole site fits, and back in to the detail.</dd></div>
-            <div><dt>Live</dt><dd>Everyone edits the same board at once, with cursors, comments and follow.</dd></div>
-          </dl>
-        </section>
 
         {/* Collaboration */}
         <section className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.sectionHead}>
-              <p className={styles.eyebrow}>Sheet 06 · Together</p>
+              <p className={styles.eyebrow}>Together</p>
               <h2 className={styles.h2}>The whole studio <em>on one sheet.</em></h2>
               <p className={styles.body}>
                 Partners, juniors, consultants and the client can all be on the board at once. See who is where, follow
@@ -130,7 +121,7 @@ export default async function Home() {
         <section className={styles.section} id="use-cases">
           <div className={styles.wrap}>
             <div className={styles.sectionHead}>
-              <p className={styles.eyebrow}>Sheet 07 · Use cases</p>
+              <p className={styles.eyebrow}>Use cases</p>
               <h2 className={styles.h2}>One board, <em>every stage.</em></h2>
             </div>
             <UseCases />
@@ -141,7 +132,7 @@ export default async function Home() {
         <section className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.sectionHead}>
-              <p className={styles.eyebrow}>Sheet 08 · Connections</p>
+              <p className={styles.eyebrow}>Connections</p>
               <h2 className={styles.h2}>Works with <em>what you have.</em></h2>
             </div>
             <ul className={styles.cards}>
@@ -156,7 +147,7 @@ export default async function Home() {
         {/* Closing call to action */}
         <section className={styles.wrap}>
           <div className={styles.closing}>
-            <p className={styles.eyebrow}>Sheet 09 · Next</p>
+            <p className={styles.eyebrow}>Next</p>
             <h2 className={styles.h2}>Pin up <em>your first sheet.</em></h2>
             <p className={styles.body}>Make a workspace, invite the studio, and trace the idea together.</p>
             <div className={styles.actions}>
