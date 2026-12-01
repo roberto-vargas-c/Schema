@@ -167,7 +167,7 @@ export default function FeaturesPage() {
               <h2 id="ext-title" className={styles.h2}>Made for <em>architects.</em></h2>
               <p className={styles.body}>
                 Extensions for the studio: tracing paper, site analysis, bubble diagrams, room schedules, material
-                boards, the crit wall and precedents, plus Keystone for the 3D model.
+                boards, the crit wall, precedents and AI renders, plus Keystone for the 3D model.
               </p>
               <Link className={styles.more} href="/extensions">See the extensions <ArrowRight size={14} aria-hidden /></Link>
             </div>
