@@ -45,7 +45,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Real-time multi-user editing (Yjs CRDT over WebSockets), saved to Postgres
 - Live cursors with names, presence avatars, and highlights of what others have selected
 - Comments pinned to the canvas, with replies and resolve
-- Board templates: Kanban, Retrospective, Brainstorm, Flowchart
+- Templates gallery (Templates on the dashboard, or the templates button in the board's toolbar): search, categories by use case, way of working and role, starred and recently used, and a drawing of each board. 27 built-in templates: twenty general ones (kickoff, impact and effort, assumptions map, risk matrix, mind map, brainstorm grid, dot voting, roadmap, timeline, retrospectives, SWOT, journey and empathy maps, agenda, presentation outline, check-in) and seven for architecture studios that work with the plug-ins: a brief with room bubbles the Bubble diagram reads, site analysis, a design review with the Crit wall's decision log, a material board with coded swatches and a finishes schedule, precedents, a charrette and project stages. Pick one to add it to the open board or start a new board from it. Templates live in `src/lib/board/templates.ts`
 
 **Architecture tools** (bottom toolbar)
 - Import plans: PDFs (every page becomes a locked sheet, rendered in the browser with pdf.js) or images

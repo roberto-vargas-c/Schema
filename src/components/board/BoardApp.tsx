@@ -49,6 +49,8 @@ import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
+import { TemplateGallery } from "@/components/TemplateGallery";
+import { templateElements, type TemplateInfo } from "@/lib/board/templates";
 import { layoutClusters, summaryElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
@@ -704,6 +706,7 @@ export function BoardApp(p: BoardAppProps) {
   }, [api, p.boardId, q, setSelection]);
   // ── Stickers, emojis and GIFs ──
   const [stickersOpen, setStickersOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [archOpen, setArchOpen] = useState(false);
   // Plug-ins share the right-hand panel spot with AI assist, comments, voting and history: opening one closes the others.
   const [plugin, setPlugin] = useState<PluginId | null>(null);
@@ -976,6 +979,26 @@ export function BoardApp(p: BoardAppProps) {
     setSelection(els.map((e) => e.id));
     revealEls([...selected, ...els]);
     setToast(`Added ${els.length} idea notes.`);
+  };
+  /** Adds a built-in template in the middle of the view (or to the right of what's there), as ordinary board items. */
+  const insertTemplate = (t: TemplateInfo) => {
+    const els = templateElements(t.id);
+    const b = unionRect(els.filter((e) => e.type !== "connector").map(elBounds));
+    if (!b) return;
+    const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const dx = Math.round(c.x - (b.x + b.width / 2)), dy = Math.round(c.y - (b.y + b.height / 2));
+    // Frames stay at the bottom of the stack; everything else goes on top of what's on the board, in the template's order.
+    const base = Date.now();
+    const moved = placeClear(els.map((e) => {
+      if (e.type !== "connector") return { ...e, x: e.x + dx, y: e.y + dy, z: e.type === "frame" ? e.z : base + e.z };
+      const k = e as ConnectorElement;
+      return { ...k, z: base + k.z, from: { ...k.from, x: k.from.x + dx, y: k.from.y + dy }, to: { ...k.to, x: k.to.x + dx, y: k.to.y + dy } };
+    }) as BoardElement[]);
+    api.add(moved);
+    setSelection([]);
+    setTemplatesOpen(false);
+    revealEls(moved);
+    setToast(`Added “${t.name}”. Undo takes it away again.`);
   };
   const aiDiagram = (r: AiResults["diagram"], kind: "flowchart" | "mindmap") => {
     const els = kind === "flowchart" ? flowchartElements(r.nodes, r.edges, { x: 0, y: 0 }) : mindmapElements(r.nodes, { x: 0, y: 0 });
@@ -1259,7 +1282,19 @@ export function BoardApp(p: BoardAppProps) {
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
         onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc}
-        archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined} />
+        archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
+        onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }} />
+      {templatesOpen && (
+        <TemplateGallery onClose={() => setTemplatesOpen(false)} onInsert={canEdit ? insertTemplate : undefined}
+          onCreate={member ? (t) => {
+            const fd = new FormData();
+            fd.set("template", t.id);
+            if (folderId) fd.set("folderId", folderId);
+            setTemplatesOpen(false);
+            setImporting("Creating a board…");
+            createBoard(p.workspaceId!, fd).catch(fail("create a board")).finally(() => setImporting(null));
+          } : undefined} />
+      )}
       {canEdit && stickersOpen && (
         <StickerPicker gifs={boardGifs} onPick={async (pk) => { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
       )}
