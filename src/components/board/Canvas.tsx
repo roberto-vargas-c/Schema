@@ -28,6 +28,7 @@ import {
 import { ElementNode } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
+import { smoothStroke, type Smoothing } from "@/lib/board/smoothing";
 import { loadImage, THUMB_SIDE } from "./imageCache";
 import { stickerUrl } from "@/lib/board/stickers";
 import {
@@ -105,6 +106,8 @@ type Props = {
   penWidth?: number;
   /** Tip the pen tool draws with (the highlighter tool always uses the highlighter tip). */
   penTip?: PenTip;
+  /** How much pen and highlighter strokes are smoothed (the saved line is the smoothed one). */
+  penSmoothing?: Smoothing;
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
   onDrawStart?: () => void;
   onOpenVideo?: (el: VideoElement) => void;
@@ -895,12 +898,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setSelection([c.id]);
     } else if (g.kind === "pen") {
       if (g.points.length < 4) return;
-      const xs = g.points.filter((_, i) => i % 2 === 0), ys = g.points.filter((_, i) => i % 2 === 1);
+      const pts = smoothStroke(g.points, props.penSmoothing ?? "off", camera.scale);
+      const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1);
       const x = Math.min(...xs), y = Math.min(...ys);
       const el = makeElement("pen", x, y) as PenElement;
       Object.assign(el, {
         width: Math.max(1, Math.max(...xs) - x), height: Math.max(1, Math.max(...ys) - y),
-        points: g.points.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
+        points: pts.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
         stroke: tipColor(g.tip, penColor),
         strokeWidth: penWidth, opacity: TIP_BY_ID[g.tip].opacity, fill: "transparent",
         ...(g.tip !== "pen" ? { tip: g.tip } : {}),
@@ -1355,7 +1359,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               fill="rgba(148,163,184,0.15)" listening={false} />
           )}
           {gesture?.kind === "pen" && (
-            <PenStroke points={gesture.points} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
+            // Shown smoothed as it is drawn, so the line you see is the line that gets saved.
+            <PenStroke points={smoothStroke(gesture.points, props.penSmoothing ?? "off", camera.scale)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
               opacity={TIP_BY_ID[gesture.tip].opacity} />
           )}
           {gesture?.kind === "line" && (

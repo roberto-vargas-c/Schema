@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Brush, Eraser, Highlighter, PenLine, PenTool, Pencil, type LucideIcon } from "lucide-react";
 import { ColorWheel } from "./ColorWheel";
 import { PEN_TIPS, TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
+import { SMOOTHING_LEVELS, type Smoothing } from "@/lib/board/smoothing";
 
 const SWATCHES = ["#111827", "#ffffff", "#0f8573", "#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea580c", "#ca8a04", "#16a34a"];
 const TIP_ICONS: Record<PenTip, LucideIcon> = { pen: PenLine, pencil: Pencil, fineliner: PenTool, marker: Brush, highlighter: Highlighter };
@@ -13,11 +14,12 @@ const PLACE = "absolute left-3 top-[4.25rem] z-10 sm:left-16 sm:top-1/2 sm:ml-2 
 
 /**
  * Side palette for the pen and highlighter: tips, the eraser, colors, a color wheel with eyedropper,
- * and stroke widths. `tip` is "eraser" while the eraser is on (it has no colors or widths).
+ * stroke widths and smoothing. `tip` is "eraser" while the eraser is on (it has no colors, widths or smoothing).
  */
-export function PenPalette({ tip, setTip, color, setColor, width, setWidth }: {
+export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing }: {
   tip: PenTip | "eraser"; setTip: (t: PenTip | "eraser") => void;
   color: string; setColor: (c: string) => void; width: number; setWidth: (w: number) => void;
+  smoothing?: Smoothing; setSmoothing?: (s: Smoothing) => void;
 }) {
   const [wheel, setWheel] = useState(false);
   const erasing = tip === "eraser";
@@ -43,6 +45,22 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth }: {
           className={`flex h-9 w-9 items-center justify-center rounded-lg ${erasing ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`}>
           <Eraser size={18} />
         </button>
+        {setSmoothing && !erasing && <>
+          <div className="mx-1 my-0.5 h-px bg-slate-100" />
+          <div className="text-center text-[10px] font-medium leading-none text-slate-500">Smooth</div>
+          <div className="flex flex-col gap-0.5" role="radiogroup" aria-label="Smoothing">
+            {SMOOTHING_LEVELS.map((l) => (
+              <button key={l.id} role="radio" aria-checked={smoothing === l.id} aria-label={`Smoothing: ${l.label}`}
+                title={l.id === "off" ? "Smoothing off: the line follows your hand exactly" : `Smoothing: ${l.label}. Softens the curves you draw`}
+                onClick={() => setSmoothing(l.id)}
+                className={`flex h-7 w-9 items-center justify-center rounded-md ${smoothing === l.id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "text-slate-600 hover:bg-slate-100"}`}>
+                <svg width="20" height="13" viewBox="0 0 18 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d={SMOOTH_ICON[l.id]} />
+                </svg>
+              </button>
+            ))}
+          </div>
+        </>}
       </div>
       {!erasing && <div className="flex flex-col gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
         <div className="grid grid-cols-2 gap-1.5">
@@ -75,6 +93,14 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth }: {
     </div>
   );
 }
+
+/** A wave that gets less shaky from "off" to "high". */
+const SMOOTH_ICON: Record<Smoothing, string> = {
+  off: "M1 7 L3 3 L4 6 L6 2 L7 9 L9 5 L10 10 L12 6 L13 11 L15 4 L17 8",
+  low: "M1 7 Q2.5 2 4 5 T7 6 Q8.5 11 10 8 T13 8 Q14.5 3 17 6",
+  medium: "M1 8 Q3 1 6 5 Q8 9 10 8 Q13 6 14 4 Q15.5 2 17 5",
+  high: "M1 9 C4 0 8 0 9 6 S14 12 17 3",
+};
 
 /**
  * The pen menu folded away (it closes when a stroke starts so it doesn't cover the drawing):

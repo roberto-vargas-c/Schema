@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { WheelMode } from "./Canvas";
+import type { Smoothing } from "@/lib/board/smoothing";
 
 export type GridStyle = "dots" | "lines" | "none";
 
@@ -18,6 +19,8 @@ export type BoardPrefs = {
   reduceMotion: boolean;
   /** Make new pictures and PDF pages lighter as the board fills up. */
   autoImageQuality: boolean;
+  /** How much pen strokes are smoothed (set in the pen menu). */
+  penSmoothing: Smoothing;
 };
 
 export const DEFAULT_PREFS: BoardPrefs = {
@@ -31,11 +34,13 @@ export const DEFAULT_PREFS: BoardPrefs = {
   wheelMode: "auto",
   reduceMotion: false,
   autoImageQuality: true,
+  penSmoothing: "off",
 };
 
 const ALLOWED: Partial<Record<keyof BoardPrefs, readonly string[]>> = {
   grid: ["dots", "lines", "none"],
   wheelMode: ["auto", "zoom", "pan"],
+  penSmoothing: ["off", "low", "medium", "high"],
 };
 
 // Stored one key per setting ("schema.showAuthors", "schema.wheelMode", …) so the two settings
