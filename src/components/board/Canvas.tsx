@@ -8,6 +8,7 @@ import type Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
 import {
   makeElement,
+  newId,
   type BoardElement,
   type ConnectorElement,
   type ElementType,
@@ -28,6 +29,8 @@ import {
 import { ElementNode } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
+import { smoothStroke, type Smoothing } from "@/lib/board/smoothing";
+import { erasePieces, pieceElements } from "@/lib/board/erase";
 import { loadImage, THUMB_SIDE } from "./imageCache";
 import { stickerUrl } from "@/lib/board/stickers";
 import {
@@ -56,7 +59,7 @@ export type Tool =
   | "select" | "hand" | "sticky" | "text" | "rect" | "ellipse" | "diamond" | "connector" | "pen" | "frame" | "comment"
   // architecture
   | "measure" | "area" | "wall" | "cloud" | "highlighter" | "calibrate" | "symbol"
-  // erases whole pen strokes
+  // wipes ink under it, or whole pen strokes (eraserMode)
   | "eraser"
   // content blocks
   | "card" | "table" | "mindmap" | "shape";
@@ -106,6 +109,10 @@ type Props = {
   penWidth?: number;
   /** Tip the pen tool draws with (the highlighter tool always uses the highlighter tip). */
   penTip?: PenTip;
+  /** How much pen and highlighter strokes are smoothed (the saved line is the smoothed one). */
+  penSmoothing?: Smoothing;
+  /** "precise" wipes only the ink under the eraser (splitting strokes); "stroke" removes whole strokes. */
+  eraserMode?: "precise" | "stroke";
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
   onDrawStart?: () => void;
   onOpenVideo?: (el: VideoElement) => void;
@@ -159,7 +166,7 @@ type Gesture =
   | { kind: "connector"; fromId?: string; x0: number; y0: number; x1: number; y1: number }
   | { kind: "pen"; points: number[]; tip: PenTip }
   /** Eraser drag: strokes it has touched so far (hidden at once, removed together on release). */
-  | { kind: "erase"; ids: string[]; x: number; y: number }
+  | { kind: "erase"; ids: string[]; x: number; y: number; path: number[] }
   | { kind: "line"; purpose: "measure" | "wall" | "calibrate"; x0: number; y0: number; x1: number; y1: number }
   | { kind: "area"; points: number[]; cx: number; cy: number; wall?: boolean };
 
@@ -704,7 +711,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (tool === "pen" || tool === "highlighter") { props.onDrawStart?.(); setGesture({ kind: "pen", points: [p.x, p.y], tip: penTip }); return; }
     if (tool === "eraser") {
       props.onDrawStart?.();
-      setGesture({ kind: "erase", ids: eraseAlong([], p.x, p.y, p.x, p.y), x: p.x, y: p.y });
+      setGesture({ kind: "erase", ids: eraseAlong([], p.x, p.y, p.x, p.y), x: p.x, y: p.y, path: [p.x, p.y] });
       return;
     }
     if (tool === "measure" || tool === "calibrate") {
@@ -758,6 +765,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }, [panning]);
 
   const erasing = gesture?.kind === "erase" ? new Set(gesture.ids) : null;
+  const preciseEraser = (props.eraserMode ?? "precise") === "precise";
   /** Eraser size on screen, in pixels (a fingertip on touch screens). */
   const eraserRadius = () => (coarsePointer() ? 14 : 9) / camera.scale;
   const [eraserPt, setEraserPt] = useState<{ x: number; y: number } | null>(null);
@@ -811,7 +819,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         break;
       case "erase": {
         const ids = eraseAlong(gesture.ids, gesture.x, gesture.y, p.x, p.y);
-        setGesture({ ...gesture, ids, x: p.x, y: p.y });
+        setGesture({ ...gesture, ids, x: p.x, y: p.y, path: [...gesture.path, p.x, p.y] });
         break;
       }
       case "line": {
@@ -841,7 +849,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
     if (g.kind === "erase") {
-      if (g.ids.length) api.remove(g.ids);
+      if (!g.ids.length) return;
+      if (preciseEraser) {
+        // Keep what the eraser didn't touch: each stroke it crossed is swapped for its pieces.
+        const r = eraserRadius(), gone: string[] = [], pieces: BoardElement[] = [];
+        for (const id of g.ids) {
+          const el = byId.get(id) as PenElement | undefined;
+          if (!el) continue;
+          const left = erasePieces(el, g.path, r);
+          if (!left) continue;
+          gone.push(id);
+          pieces.push(...pieceElements(el, left, newId));
+        }
+        if (gone.length) api.remove(gone);
+        if (pieces.length) api.add(pieces);
+      } else api.remove(g.ids);
       return;
     }
     if (g.kind === "line") {
@@ -902,12 +924,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setSelection([c.id]);
     } else if (g.kind === "pen") {
       if (g.points.length < 4) return;
-      const xs = g.points.filter((_, i) => i % 2 === 0), ys = g.points.filter((_, i) => i % 2 === 1);
+      const pts = smoothStroke(g.points, props.penSmoothing ?? "off", camera.scale);
+      const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1);
       const x = Math.min(...xs), y = Math.min(...ys);
       const el = makeElement("pen", x, y) as PenElement;
       Object.assign(el, {
         width: Math.max(1, Math.max(...xs) - x), height: Math.max(1, Math.max(...ys) - y),
-        points: g.points.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
+        points: pts.map((v, i) => (i % 2 === 0 ? v - x : v - y)),
         stroke: tipColor(g.tip, penColor),
         strokeWidth: penWidth, opacity: TIP_BY_ID[g.tip].opacity, fill: "transparent",
         ...(g.tip !== "pen" ? { tip: g.tip } : {}),
@@ -1299,7 +1322,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       >
         <Layer>
           {drawn.map((raw) => {
-            if (erasing?.has(raw.id)) return null;
+            if (erasing?.has(raw.id)) {
+              if (!preciseEraser || gesture?.kind !== "erase") return null;
+              // Precise eraser: show what will be left of the stroke as the eraser moves over it.
+              const pen = shown(raw) as PenElement;
+              const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [pen.points];
+              return (
+                <Group key={raw.id} x={pen.x} y={pen.y} rotation={pen.rotation ?? 0} listening={false}>
+                  {left.map((pts, i) => (
+                    <PenStroke key={i} points={pts} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
+                  ))}
+                </Group>
+              );
+            }
             const el = shown(raw);
             if (el.type === "connector") {
               if (props.showConnectors === false) return null;
@@ -1365,7 +1400,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               fill="rgba(148,163,184,0.15)" listening={false} />
           )}
           {gesture?.kind === "pen" && (
-            <PenStroke points={gesture.points} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
+            // Shown smoothed as it is drawn, so the line you see is the line that gets saved.
+            <PenStroke points={smoothStroke(gesture.points, props.penSmoothing ?? "off", camera.scale)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
               opacity={TIP_BY_ID[gesture.tip].opacity} />
           )}
           {gesture?.kind === "line" && (
