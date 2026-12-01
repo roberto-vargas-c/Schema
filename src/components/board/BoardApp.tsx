@@ -18,6 +18,7 @@ import { RoomsPanel } from "./plugins/RoomsPanel";
 import { MaterialsPanel } from "./plugins/MaterialsPanel";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
+import { RenderPanel } from "./plugins/RenderPanel";
 import type { PluginContext } from "./plugins/shared";
 import { ScaleDialog } from "./ScaleDialog";
 import { createBoard, deleteBoard, duplicateBoard, moveBoardToFolder, renameBoard, toggleStar } from "@/app/actions/workspace";
@@ -1425,7 +1426,8 @@ export function BoardApp(p: BoardAppProps) {
           : plugin === "rooms" ? <RoomsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
             : plugin === "materials" ? <MaterialsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
               : plugin === "crit" ? <CritPanel ctx={pluginCtx} onClose={() => setPlugin(null)} onPresent={() => { setPlugin(null); startPresenting(false); }} />
-                : plugin === "precedents" ? <PrecedentsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} /> : null
+                : plugin === "precedents" ? <PrecedentsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
+                  : plugin === "render" ? <RenderPanel ctx={pluginCtx} query={q} onClose={() => setPlugin(null)} /> : null
       )}
       {plugin === "site" && canEdit && !presenting && (
         <SitePanel upload={uploadBlob} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }} onClose={() => setPlugin(null)}

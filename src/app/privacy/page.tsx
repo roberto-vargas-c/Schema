@@ -61,6 +61,12 @@ export default function PrivacyPage() {
               one of these features. Anthropic processes it under its{" "}
               <a className="text-brand-600 underline" href="https://www.anthropic.com/legal/commercial-terms" target="_blank" rel="noreferrer">commercial terms</a>.
             </p>
+            <p>
+              When you use the AI render plug-in, a picture of what you selected on the board (at most 1536 pixels across), the prompt you
+              typed and, if you add one, a reference picture are sent to fal.ai, which runs the image models, to make the new pictures. They
+              are sent so that fal.ai does not keep them in its request history. The pictures that come back are stored with the board like any
+              other upload.
+            </p>
           </section>
 
           <section>
@@ -69,6 +75,7 @@ export default function PrivacyPage() {
               <li><strong>Cloudflare</strong> hosts the app and sends its emails.</li>
               <li><strong>The database host</strong> stores accounts, boards and uploaded files.</li>
               <li><strong>Anthropic</strong>, only for the AI features above.</li>
+              <li><strong>fal.ai</strong>, only for AI renders.</li>
               <li><strong>Google</strong>, only if you sign in with Google.</li>
             </ul>
           </section>

@@ -1,9 +1,13 @@
-import { ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, type LucideIcon } from "lucide-react";
+import { ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Sparkles, type LucideIcon } from "lucide-react";
 
 /** The board's plug-ins: tools for architects that open in a panel of their own from the Plug-ins button. */
-export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents";
+export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render";
 
 export const PLUGINS: { id: PluginId; name: string; description: string; icon: LucideIcon }[] = [
+  {
+    id: "render", name: "AI render", icon: Sparkles,
+    description: "Turn a sketch, massing model or photo into renders in a chosen look, make variations, and repaint marked parts.",
+  },
   {
     id: "bubbles", name: "Bubble diagram", icon: Network,
     description: "Rooms from a program as bubbles sized to their area, linked by how they relate, downloaded for Keystone's massing.",

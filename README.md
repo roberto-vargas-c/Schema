@@ -63,6 +63,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Material board: swatches (a color or a photo of the sample) with material, finish, supplier and cost per m², from a small library or typed in, coded M01, M02…; tags that place a material on selected parts of a plan or render; and a finishes schedule table with how often each material is tagged
 - Crit wall: pin the selected sheets up as a wall in a frame of their own, stamp sheets *Approved*, *Revise* or *Question* with a note, and keep a decision log table (date, sheet, verdict, note, who). A new stamp replaces the sheet's last one; the log keeps them all
 - Precedents: clip reference pictures with project, architect, year, source link, photo credit and tags as their caption; list them by tag and arrange them in columns by tag
+- AI render (needs a fal.ai key): select a sketch, massing model, plan view or photo, pick a look (daylight photo, dusk, overcast, interior, aerial, white model, watercolor, collage), say how closely to follow the drawing (exact, balanced, free), optionally add a reference picture whose materials and light to match, and get 1 to 4 renders next to it. *Variations* gives new takes on a selected render with the same building and view. *Repaint part of a picture*: draw over the part to change with the pen (a loop is filled in), a rectangle or an ellipse, select the marks with the render, and say what goes there; without marks the whole picture is edited. Each picture gets a caption saying it is AI-made and what was asked for. See *AI renders* below for the key and costs
 - A plug-in is a panel in `src/components/board/plugins/`, listed in `registry.ts`; what a plug-in knows about an element is in its `meta` (`src/lib/board/types.ts`), and the shared logic is in `src/lib/board/plugins.ts`
 
 **Facilitation & presenting**
@@ -88,6 +89,11 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Turn a description into a flowchart (start/end, steps, decisions with Yes/No, documents) or a mind map
 - Results land on empty space next to your work, and Undo removes them
 - Only the text of the items you use is sent to Anthropic. Requests use `claude-opus-5-5` (change with `AI_MODEL`) with server-side fallbacks on, so if a request is declined by a model's safety filters, the API retries it on a fallback model. Each person can make `AI_REQUESTS_PER_HOUR` requests an hour (default 60)
+
+**AI renders** (needs a fal.ai key)
+- Made through [fal.ai](https://fal.ai) with one key, kept on the server (`FAL_KEY`). Renders and variations use Google's Nano Banana image editor (`fal-ai/nano-banana/edit`, about $0.04 a picture); repainting a marked part uses FLUX.1 [pro] Fill (`fal-ai/flux-pro/v1/fill`, $0.05 a megapixel, so $0.05 to $0.12 a picture at up to 1536 px). Without marks, a repaint is a Nano Banana edit of the whole picture
+- What is sent: a picture of the selection as the board shows it (at most 1536 px on its longest side), the prompt, and the optional reference picture. fal.ai is asked not to keep them (`sync_mode`); the results are uploaded to the board like any other picture
+- Each person can make `RENDER_IMAGES_PER_DAY` pictures a day (default 100, so at most about $4 to $12 a person a day). `RENDER_MODEL` and `RENDER_EDIT_MODEL` switch to other fal.ai models that take the same inputs
 
 **Workspaces & teams**
 - Multiple workspaces per user, with a workspace switcher
@@ -166,6 +172,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
    | `CLOUDFLARE_API_TOKEN` | secret | the token from step 4 |
    | `DATABASE_URL` | secret | the Neon connection string (used to update the schema on each deploy) |
    | `ANTHROPIC_API_KEY` | secret, optional | turns on AI assist |
+   | `FAL_KEY` | secret, optional | turns on the AI render plug-in (a key from fal.ai → Dashboard → API keys, with credit added) |
    | `AUTH_SECRET` | secret, optional | signs sessions; without it, the first deploy generates one on the Worker and keeps it |
    | `APP_URL` | variable, optional | the public URL, if not the one in `wrangler.jsonc` (e.g. your own domain) |
    | `CLOUDFLARE_ACCOUNT_ID` | secret, optional | only if the token can reach more than one account |
@@ -187,6 +194,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
 - **Realtime server**: a long-running Node process (`npm run start:realtime`) on Railway, Fly.io or Render, with the same `DATABASE_URL` and `AUTH_SECRET`. Use `wss://` in `NEXT_PUBLIC_REALTIME_URL`.
 - **Database**: managed Postgres (Neon, Supabase, Railway, RDS).
 - **AI assist**: set `ANTHROPIC_API_KEY` on the web app. Without it, the AI panel says it isn't set up and everything else works.
+- **AI renders**: set `FAL_KEY` on the web app. Without it, the AI render plug-in says it isn't set up.
 
 ## Not yet built
 
