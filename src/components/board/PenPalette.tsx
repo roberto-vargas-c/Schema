@@ -16,10 +16,11 @@ const PLACE = "absolute left-3 top-[4.25rem] z-10 sm:left-16 sm:top-1/2 sm:ml-2 
  * Side palette for the pen and highlighter: tips, the eraser, colors, a color wheel with eyedropper,
  * stroke widths and smoothing. `tip` is "eraser" while the eraser is on (it has no colors, widths or smoothing).
  */
-export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing }: {
+export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing, eraserMode = "precise", setEraserMode }: {
   tip: PenTip | "eraser"; setTip: (t: PenTip | "eraser") => void;
   color: string; setColor: (c: string) => void; width: number; setWidth: (w: number) => void;
   smoothing?: Smoothing; setSmoothing?: (s: Smoothing) => void;
+  eraserMode?: EraserMode; setEraserMode?: (m: EraserMode) => void;
 }) {
   const [wheel, setWheel] = useState(false);
   const erasing = tip === "eraser";
@@ -41,7 +42,7 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
           );
         })}
         <div className="mx-1 my-0.5 h-px bg-slate-100" />
-        <button title="Eraser (E): wipe over strokes to remove them" aria-label="Eraser" aria-pressed={erasing} onClick={() => setTip("eraser")}
+        <button title={eraserMode === "precise" ? "Eraser (E): wipe away the ink under the eraser" : "Eraser (E): wipe over strokes to remove them"} aria-label="Eraser" aria-pressed={erasing} onClick={() => setTip("eraser")}
           className={`flex h-9 w-9 items-center justify-center rounded-lg ${erasing ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`}>
           <Eraser size={18} />
         </button>
@@ -62,6 +63,17 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
           </div>
         </>}
       </div>
+      {erasing && setEraserMode && (
+        <div className="flex flex-col gap-1 self-start rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:self-center"
+          role="radiogroup" aria-label="Eraser">
+          {ERASER_MODES.map((m) => (
+            <button key={m.id} role="radio" aria-checked={eraserMode === m.id} title={m.title} onClick={() => setEraserMode(m.id)}
+              className={`rounded-lg px-2.5 py-1.5 text-left text-xs font-medium ${eraserMode === m.id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "text-slate-700 hover:bg-slate-100"}`}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+      )}
       {!erasing && <div className="flex flex-col gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
         <div className="grid grid-cols-2 gap-1.5">
           {SWATCHES.map((c) => (
@@ -93,6 +105,12 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
     </div>
   );
 }
+
+export type EraserMode = "precise" | "stroke";
+const ERASER_MODES: { id: EraserMode; label: string; title: string }[] = [
+  { id: "precise", label: "Precise", title: "Wipe away only the ink under the eraser" },
+  { id: "stroke", label: "Whole strokes", title: "Remove every stroke the eraser touches" },
+];
 
 /** A wave that gets less shaky from "off" to "high". */
 const SMOOTH_ICON: Record<Smoothing, string> = {

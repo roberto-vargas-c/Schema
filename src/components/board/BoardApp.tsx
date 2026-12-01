@@ -1094,6 +1094,7 @@ export function BoardApp(p: BoardAppProps) {
         penWidth={tipWidths[activeTip]}
         penTip={penTip}
         penSmoothing={prefs.penSmoothing}
+        eraserMode={prefs.eraserMode}
         onDrawStart={closePenMenu}
         connectorStyle={connectorStyle}
         wheelMode={wheelMode}
@@ -1291,7 +1292,8 @@ export function BoardApp(p: BoardAppProps) {
           // The highlighter and eraser keep their own tools (and shortcuts); picking them here switches to that tool.
           setTip={(t) => { if (t === "highlighter" || t === "eraser") setTool(t); else { setPenTip(t); setTool("pen"); } }}
           width={tipWidths[activeTip]} setWidth={(w) => setTipWidths((m) => ({ ...m, [activeTip]: w }))}
-          smoothing={prefs.penSmoothing} setSmoothing={(v) => setPref("penSmoothing", v)} />
+          smoothing={prefs.penSmoothing} setSmoothing={(v) => setPref("penSmoothing", v)}
+          eraserMode={prefs.eraserMode} setEraserMode={(v) => setPref("eraserMode", v)} />
       ) : (
         <PenMenuButton tip={tool === "eraser" ? "eraser" : activeTip} color={penColor} onOpen={() => setPenMenuOpen(true)} />
       ))}
