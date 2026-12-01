@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MousePointer2, Hand, StickyNote, Type, Square, Circle, Diamond, Spline, PenLine, Frame, ImagePlus, MessageSquarePlus,
   SquareKanban, Table2, Network, Link2, Shapes, Smile, FileText, DraftingCompass,
@@ -46,27 +46,65 @@ export function Toolbar({
   ));
   const shapeActive = tool === "rect" || tool === "ellipse" || tool === "diamond" || tool === "shape";
 
+  // On phones the bar is one scrolling row. Fade the edge that has more tools behind it, and now and then
+  // nudge the row sideways so it's clear it scrolls (until the person scrolls it themselves).
+  const barRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const horizontal = () => getComputedStyle(el).flexDirection === "row";
+    const measure = () => {
+      const more = horizontal() && el.scrollWidth - el.clientWidth > 4;
+      const next = { start: more && el.scrollLeft > 4, end: more && el.scrollLeft < el.scrollWidth - el.clientWidth - 4 };
+      setEdges((o) => (o.start === next.start && o.end === next.end ? o : next));
+    };
+    let nudging = false, scrolledByHand = false, nudges = 0;
+    const onScroll = () => { if (!nudging) scrolledByHand = true; measure(); };
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const nudge = () => {
+      if (reduced || scrolledByHand || nudges >= 4 || document.hidden) return;
+      if (!horizontal() || el.scrollLeft > 4 || el.scrollWidth - el.clientWidth < 24) return;
+      nudges++;
+      nudging = true;
+      el.scrollTo({ left: Math.min(64, el.scrollWidth - el.clientWidth), behavior: "smooth" });
+      timers.push(setTimeout(() => el.scrollTo({ left: 0, behavior: "smooth" }), 550));
+      timers.push(setTimeout(() => { nudging = false; measure(); }, 1300));
+    };
+    timers.push(setTimeout(nudge, 1500));
+    const every = setInterval(nudge, 45_000);
+    measure();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", onScroll); ro.disconnect(); clearInterval(every); timers.forEach(clearTimeout); };
+  }, []);
+  // A tap anywhere else folds the shapes panel away.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const shapesBtnRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!shapesOpen) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!panelRef.current?.contains(t) && !shapesBtnRef.current?.contains(t)) setShapesOpen(false);
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [shapesOpen]);
+  const fade = edges.start && edges.end ? "linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent)"
+    : edges.end ? "linear-gradient(to right, #000 calc(100% - 28px), transparent)"
+    : edges.start ? "linear-gradient(to right, transparent, #000 28px)" : undefined;
+
   return (
-    <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg [scrollbar-width:none] sm:bottom-[4.25rem] sm:right-auto sm:top-[4.25rem] sm:my-auto sm:h-fit sm:max-h-[calc(100%-8.5rem)] sm:flex-col sm:overflow-y-auto sm:overflow-x-hidden">
+    <>
+    <div ref={barRef} style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined} className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg [scrollbar-width:none] sm:bottom-[4.25rem] sm:right-auto sm:top-[4.25rem] sm:my-auto sm:h-fit sm:max-h-[calc(100%-8.5rem)] sm:flex-col sm:overflow-y-auto sm:overflow-x-hidden">
       {render(TOOLS)}
       {canEdit && (
         <div className="relative">
-          <button className={btn(shapeActive || shapesOpen)} title="Shapes (R rectangle, O ellipse)" onClick={() => setShapesOpen((o) => !o)}>
+          <button ref={shapesBtnRef} className={btn(shapeActive || shapesOpen)} title="Shapes (R rectangle, O ellipse)" onClick={() => setShapesOpen((o) => !o)}>
             <Shapes size={18} />
           </button>
-          {shapesOpen && (
-            <div className="card fixed bottom-[4.75rem] left-3 right-3 z-30 grid grid-cols-6 gap-1 p-1.5 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:w-52 sm:-translate-y-1/2 sm:grid-cols-4">
-              {([["rect", Square, "Rectangle"], ["ellipse", Circle, "Ellipse"], ["diamond", Diamond, "Diamond"]] as const).map(([id, Icon, name]) => (
-                <button key={id} title={name} className={btn(tool === id)} onClick={() => { setTool(id); setShapesOpen(false); }}><Icon size={18} /></button>
-              ))}
-              {SHAPES.map((s) => (
-                <button key={s.id} title={s.name} className={btn(tool === "shape" && placingShape === s.id)}
-                  onClick={() => { setPlacingShape(s.id); setTool("shape"); setShapesOpen(false); }}>
-                  <ShapeIcon path={s.path} />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
       {render(TOOLS_2)}
@@ -85,5 +123,21 @@ export function Toolbar({
         <button className={btn(tool === "comment")} title="Comment (C)" onClick={() => setTool("comment")}><MessageSquarePlus size={18} /></button>
       )}
     </div>
+    {/* Outside the scrolling bar: iPhone Safari clips and mis-hits fixed panels inside a scroll container,
+        and at the top level it sits above the zoom bar. */}
+    {canEdit && shapesOpen && (
+      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 grid grid-cols-6 gap-1 p-1.5 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:w-52 sm:-translate-y-1/2 sm:grid-cols-4">
+        {([["rect", Square, "Rectangle"], ["ellipse", Circle, "Ellipse"], ["diamond", Diamond, "Diamond"]] as const).map(([id, Icon, name]) => (
+          <button key={id} title={name} className={btn(tool === id)} onClick={() => { setTool(id); setShapesOpen(false); }}><Icon size={18} /></button>
+        ))}
+        {SHAPES.map((s) => (
+          <button key={s.id} title={s.name} className={btn(tool === "shape" && placingShape === s.id)}
+            onClick={() => { setPlacingShape(s.id); setTool("shape"); setShapesOpen(false); }}>
+            <ShapeIcon path={s.path} />
+          </button>
+        ))}
+      </div>
+    )}
+    </>
   );
 }

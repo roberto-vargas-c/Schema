@@ -1263,6 +1263,14 @@ export function BoardApp(p: BoardAppProps) {
       {canEdit && stickersOpen && (
         <StickerPicker gifs={boardGifs} onPick={async (pk) => { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
       )}
+      {!placing && coarsePointer && canEdit && SHAPE_HINT[tool] && (
+        // Touch has no hover cursor to say what happens next, so say it once a shape tool is picked.
+        <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
+          <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700 shadow-lg">
+            Tap or drag on the board to add {SHAPE_HINT[tool]}
+          </div>
+        </div>
+      )}
       {placing && (
         <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
           <div className="pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-sm text-slate-700 shadow-lg">
@@ -1583,6 +1591,9 @@ const CONNECTOR_STYLES: [ConnectorStyle, string, string][] = [
   ["elbow", "Angled connector", "M4 18 L11 18 L11 4 L18 4"],
 ];
 
+const SHAPE_HINT: Partial<Record<Tool, string>> = {
+  rect: "a rectangle", ellipse: "an ellipse", diamond: "a diamond", shape: "the shape", frame: "a frame",
+};
 const WHEEL_LABEL: Record<WheelMode, string> = {
   auto: "mouse wheel zooms, trackpad scrolls",
   zoom: "always zooms",
