@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Box, Compass, Layers, Link as LinkIcon, Map, Network, Send, Sun, Table } from "lucide-react";
+import { ArrowRight, Box, Compass, Layers, Link as LinkIcon, Map, Network, Send, Sparkles, Sun, Table } from "lucide-react";
 import { SiteHeader } from "@/components/landing/SiteHeader";
 import { SiteFooter } from "@/components/landing/SiteFooter";
 import { Shot } from "@/components/landing/Shot";
@@ -10,7 +10,7 @@ import styles from "@/components/landing/landing.module.css";
 
 export const metadata: Metadata = {
   title: "Extensions · Schematrace",
-  description: "Tracing paper, site analysis, bubble diagrams, room schedules, material boards, the crit wall, precedents and Keystone: extensions made for architects.",
+  description: "Tracing paper, site analysis, bubble diagrams, room schedules, material boards, the crit wall, precedents, AI renders and Keystone: extensions made for architects.",
 };
 
 type Extension = {
@@ -78,6 +78,19 @@ const EXTENSIONS: Extension[] = [
     points: ["Tags on every precedent", "List what's on the board by tag", "Arrange them in columns by tag", "Source and credit always attached"],
     shot: { src: "/landing/precedents.webp", alt: "Precedent pictures arranged in columns by tag, each captioned with project, architect and credit", caption: "References" },
   },
+  {
+    id: "ai-render",
+    name: "AI render",
+    tagline: <>From sketch <em>to render.</em></>,
+    body: "Select a sketch, a massing model, a plan view or a photo, pick a look and say what you want. The renders land next to the drawing, captioned with what was asked, so the options sit side by side.",
+    points: [
+      "Eight looks: daylight, dusk, overcast, interior, aerial, white model, watercolor, collage",
+      "Follow the drawing exactly, loosely, or in between",
+      "Match the materials and light of a reference picture",
+      "Up to four options at once, then variations of the one you like",
+      "Circle a part with the pen and repaint just that part",
+    ],
+  },
 ];
 
 const S = 18;
@@ -116,7 +129,7 @@ export default function ExtensionsPage() {
                   <p className={styles.body}>{e.body}</p>
                   <ul className={styles.points}>{e.points.map((p) => <li key={p}>{p}</li>)}</ul>
                 </div>
-                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : <SiteSheet />}
+                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : e.id === "ai-render" ? <RenderSheet /> : <SiteSheet />}
               </div>
             </section>
           );
@@ -195,6 +208,43 @@ function SiteSheet() {
       </svg>
       <figcaption className={styles.shotMeta} style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <Map size={12} aria-hidden /> Site · <Sun size={12} aria-hidden /> sun path
+      </figcaption>
+    </figure>
+  );
+}
+
+/** AI render has no screenshot yet: a drawn sketch next to the render it becomes. */
+function RenderSheet() {
+  const house = "M30 210 L30 120 L110 60 L190 120 L190 210 Z";
+  return (
+    <figure className={`${styles.shot} ${styles.tiltRight}`} style={{ padding: "1.5rem" }}>
+      <span className={styles.tape} aria-hidden />
+      <svg viewBox="0 0 480 240" role="img" aria-label="A pen sketch of a house next to an AI render of it at dusk" style={{ display: "block", width: "100%", height: "auto" }}>
+        <defs>
+          <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#1e3a8a" />
+            <stop offset="0.7" stopColor="#6d5bd0" />
+            <stop offset="1" stopColor="#f59e0b" />
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke="#13212b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d={house} />
+          <path d="M60 210 V160 H92 V210" />
+          <rect x="122" y="140" width="44" height="34" />
+        </g>
+        <g transform="translate(260 0)">
+          <rect x="0" y="0" width="220" height="240" fill="url(#dusk)" />
+          <rect x="0" y="210" width="220" height="30" fill="#1f2937" />
+          <path d={house} fill="#8b5e3c" stroke="#3f2a1a" strokeWidth="1.5" />
+          <path d="M22 122 L110 54 L198 122" fill="none" stroke="#111827" strokeWidth="7" strokeLinejoin="round" />
+          <rect x="60" y="160" width="32" height="50" fill="#fcd34d" />
+          <rect x="122" y="140" width="44" height="34" fill="#fde68a" />
+          <circle cx="200" cy="200" r="16" fill="#14532d" />
+          <circle cx="16" cy="196" r="20" fill="#166534" />
+        </g>
+      </svg>
+      <figcaption className={styles.shotMeta} style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        Sketch <ArrowRight size={12} aria-hidden /> <Sparkles size={12} aria-hidden /> AI render · Dusk
       </figcaption>
     </figure>
   );
