@@ -132,3 +132,12 @@ export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElemen
   const my = (s.y + e.y) / 2;
   return { points: [s.x, s.y, s.x, my, e.x, my, e.x, e.y], bezier: false };
 }
+
+/** A number CSS can parse: no exponent notation (`1e-7`), which JavaScript prints for tiny or huge values. */
+export const cssNum = (n: number, digits = 3) => (Number.isFinite(n) ? Number(n.toFixed(digits)).toString() : "0");
+
+/** Screen position of a world point for HTML laid over the board; follows the camera even mid-zoom, before React redraws. */
+export const worldToScreenStyle = (x: number, y: number, dx = 0, dy = 0) => ({
+  left: `calc(${cssNum(x)}px * var(--cam-s) + var(--cam-x) + ${cssNum(dx)}px)`,
+  top: `calc(${cssNum(y)}px * var(--cam-s) + var(--cam-y) + ${cssNum(dy)}px)`,
+});
