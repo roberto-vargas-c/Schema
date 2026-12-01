@@ -1,0 +1,61 @@
+// AI render plug-in: the parts the board and the server share (styles, how closely to follow the drawing, sizes).
+
+export type RenderStyle = { id: string; name: string; prompt: string; swatch: string };
+
+/** Looks to start from. The prompt is what the server adds to the request; people add their own words on top. */
+export const RENDER_STYLES: RenderStyle[] = [
+  { id: "photo-day", name: "Daylight photo", swatch: "#7dd3fc",
+    prompt: "a photorealistic architectural photograph in clear daylight, soft shadows, natural materials, realistic landscaping and a few people for scale" },
+  { id: "photo-dusk", name: "Dusk", swatch: "#f59e0b",
+    prompt: "a photorealistic architectural photograph at blue hour, warm light glowing from the windows, deep blue sky, wet reflective ground" },
+  { id: "overcast", name: "Overcast", swatch: "#94a3b8",
+    prompt: "a photorealistic architectural photograph under a soft overcast sky, muted colors, even diffuse light, Nordic calm" },
+  { id: "interior", name: "Interior", swatch: "#d6b38a",
+    prompt: "a photorealistic interior photograph with warm natural light from the windows, real furniture, textiles and plants, a calm lived-in atmosphere" },
+  { id: "aerial", name: "Aerial", swatch: "#86efac",
+    prompt: "a photorealistic aerial view of the building in its surroundings, streets, trees and neighbouring buildings, late afternoon sun" },
+  { id: "model", name: "White model", swatch: "#f1f5f9",
+    prompt: "a physical white architectural study model made of card and foam on a plain base, soft studio light, shallow depth of field" },
+  { id: "watercolor", name: "Watercolor", swatch: "#c4b5fd",
+    prompt: "a loose architectural watercolor illustration with ink linework, soft washes of color and white paper showing through" },
+  { id: "collage", name: "Collage", swatch: "#fda4af",
+    prompt: "a flat architectural collage in the style of a competition image: cut-out people and trees, textured paper, pastel sky, flat shadows" },
+];
+
+export const styleById = (id: string | undefined) => RENDER_STYLES.find((s) => s.id === id);
+
+/** How closely a render follows the drawing it starts from. */
+export type Fidelity = "exact" | "balanced" | "free";
+export const FIDELITY: { id: Fidelity; name: string; prompt: string }[] = [
+  { id: "exact", name: "Exact",
+    prompt: "Keep the exact geometry, proportions, openings, roof lines, camera position and framing of the input drawing. Do not add, remove or move any building parts." },
+  { id: "balanced", name: "Balanced",
+    prompt: "Keep the building's massing, proportions and the camera view of the input drawing; refine details, materials and context." },
+  { id: "free", name: "Free",
+    prompt: "Use the input drawing as a starting point for the composition; details and context may be reinterpreted." },
+];
+
+/** Longest side, in pixels, of what is sent for a render or a repaint (bigger costs more and is slower). */
+export const RENDER_MAX_SIDE = 1536;
+/** Aspect ratios the render model accepts. */
+const RATIOS: [string, number][] = [["21:9", 21 / 9], ["16:9", 16 / 9], ["3:2", 3 / 2], ["4:3", 4 / 3], ["5:4", 5 / 4], ["1:1", 1],
+  ["4:5", 4 / 5], ["3:4", 3 / 4], ["2:3", 2 / 3], ["9:16", 9 / 16]];
+
+/** The accepted aspect ratio nearest to width × height. */
+export function nearestRatio(width: number, height: number): string {
+  const r = Math.log(width / Math.max(1e-6, height));
+  let best = RATIOS[0];
+  for (const x of RATIOS) if (Math.abs(Math.log(x[1]) - r) < Math.abs(Math.log(best[1]) - r)) best = x;
+  return best[0];
+}
+
+/** Pixels per board unit so that a w × h box comes out at most RENDER_MAX_SIDE on its longest side (and no more than 4× zoom). */
+export const pixelsFor = (w: number, h: number) => Math.min(4, RENDER_MAX_SIDE / Math.max(1, w, h));
+
+/** The caption under a render on the board. */
+export function renderCaption(kind: "render" | "variation" | "edit", prompt: string, style?: string) {
+  const what = kind === "edit" ? "AI repaint" : kind === "variation" ? "AI variation" : "AI render";
+  const s = styleById(style)?.name;
+  const p = prompt.trim().replace(/\s+/g, " ");
+  return [what, s, p.length > 90 ? `${p.slice(0, 88)}…` : p].filter(Boolean).join(" · ");
+}
