@@ -52,7 +52,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Areas that <em>check themselves.</em></>,
     body: "Select a measured area or a closed wall and name it. Its tag shows the room's area at the plan's scale, and the schedule compares every room with the brief.",
     points: ["Room tags with area and perimeter", "A schedule table that updates in one click", "The brief's area from the bubble diagram, by name", "Rooms more than 10% over or under are marked"],
-    shot: { src: "/landing/room-schedule.webp", alt: "Tagged kitchen and living room areas with a room schedule comparing them to the brief", caption: "Flat · schedule" },
+    shot: { src: "/landing/clips/rooms.webp", clip: "/landing/clips/rooms", alt: "Measured areas on a scaled flat plan are tagged Living, Kitchen, Bedroom and Bedroom 2, then the room schedule table is updated", caption: "Flat · schedule" },
   },
   {
     id: "material-board",
@@ -60,7 +60,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Finishes, <em>coded and counted.</em></>,
     body: "Make swatches from a library of material textures, a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
     points: ["Textured starter library: wood, stone, brick, metal, glass…", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
-    shot: { src: "/landing/material-board.webp", alt: "A plan tagged with oak flooring, material swatches and a finishes schedule", caption: "Finishes" },
+    shot: { src: "/landing/clips/materials.webp", clip: "/landing/clips/materials", alt: "Rooms on a plan tagged with oak flooring and ceramic tile swatches, then the finishes schedule is updated", caption: "Finishes" },
   },
   {
     id: "crit-wall",
@@ -76,7 +76,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>References, <em>with their credits.</em></>,
     body: "Clip reference pictures with the project, architect, year, source link and photo credit as their caption, so the credit travels with the picture.",
     points: ["Tags on every precedent", "List what's on the board by tag", "Arrange them in columns by tag", "Source and credit always attached"],
-    shot: { src: "/landing/precedents.webp", alt: "Precedent pictures arranged in columns by tag, each captioned with project, architect and credit", caption: "References" },
+    shot: { src: "/landing/clips/precedents.webp", clip: "/landing/clips/precedents", alt: "A timber pavilion clipped as a precedent with its architect, year and photo credit, then the references arranged in columns by tag", caption: "References" },
   },
   {
     id: "ai-render",

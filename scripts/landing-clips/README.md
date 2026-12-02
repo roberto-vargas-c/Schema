@@ -11,5 +11,5 @@ To re-record one:
 2. `cd scripts/landing-clips && node clip-draw.js && ./encode.sh draw 1.4`
 3. Copy `out/draw.{webm,mp4,webp}` to `public/landing/clips/`.
 
-`assets/` holds the made-up floor plans used by the plans, tracing paper and crit wall clips.
+`assets/` holds the made-up floor plans (plans, tracing paper, crit wall, room schedule, material board) and building pictures (precedents) the clips use.
 The scripts click at screen positions, so a change to the board's layout may need them adjusted.
