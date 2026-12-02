@@ -14,6 +14,13 @@ import { dropElements } from "../src/lib/board/drop";
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
+/**
+ * Our own message type (y-websocket uses 0 to 3): a small JSON note from one client to another, or to
+ * everyone on the board. Carries call signaling (WebRTC offers, answers, ICE candidates) and "new chat
+ * message" pings. The server stamps who sent it, so nobody can speak for someone else.
+ */
+export const MSG_SIGNAL = 10;
+const MAX_SIGNAL_BYTES = 64 * 1024;
 const SAVE_DEBOUNCE_MS = 1500;
 /** Keep an automatic version at most this often while a board is being edited. */
 const VERSION_EVERY_MS = 10 * 60 * 1000;
@@ -140,10 +147,31 @@ export class Room {
         if (encoding.length(enc) > 1) peer.send(encoding.toUint8Array(enc));
       } else if (type === MSG_AWARENESS) {
         awarenessProtocol.applyAwarenessUpdate(this.awareness, decoding.readVarUint8Array(decoder), peer);
+      } else if (type === MSG_SIGNAL) {
+        this.relay(conn, decoding.readVarString(decoder));
       }
     } catch (e) {
       console.error("[realtime] bad message", e);
     }
+  }
+
+  /**
+   * Pass a signal on: to the client whose awareness id is `to`, or to everyone else when there is none.
+   * `from` must be one of the sender's own awareness ids; the server adds the sender's name from its token.
+   */
+  relay(conn: Conn, text: string) {
+    if (text.length > MAX_SIGNAL_BYTES) return;
+    let msg: Record<string, unknown>;
+    try { msg = JSON.parse(text); } catch { return; }
+    if (!msg || typeof msg !== "object" || typeof msg.from !== "number" || !conn.awarenessIds.has(msg.from)) return;
+    msg.sender = { id: conn.claims.sub, name: conn.claims.name, color: conn.claims.color };
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SIGNAL);
+    encoding.writeVarString(enc, JSON.stringify(msg));
+    const out = encoding.toUint8Array(enc);
+    if (typeof msg.to === "number") {
+      for (const c of this.conns.values()) if (c.awarenessIds.has(msg.to) && c.peer.isOpen()) c.peer.send(out);
+    } else this.broadcast(out, conn.peer);
   }
 
   /** Remove a client. Resolves true when the room is now empty and saved. */

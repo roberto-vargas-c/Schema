@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
 import type { BoardElement } from "@/lib/board/types";
 import type { BoardScale, Unit } from "@/lib/board/arch";
 
@@ -20,7 +22,17 @@ export type Peer = {
   reaction?: { emoji: string; x: number; y: number; t: number } | null;
   summon?: { t: number; viewport: Viewport } | null;
   presenting?: boolean;
+  /** Set while this person is in the board's call. */
+  call?: CallPresence | null;
 };
+
+/** What everyone on the board sees about someone in the call. */
+export type CallPresence = { video: boolean; muted: boolean; since: number };
+
+/** Must match MSG_SIGNAL in server/room.ts. */
+const MSG_SIGNAL = 10;
+/** A note relayed through the board's live connection; `sender` is stamped by the server from the sender's token. */
+export type Signal = { kind: string; from: number; to?: number; sender: { id: string; name: string; color: string }; [k: string]: unknown };
 
 /** Shared, board-wide facilitation state kept in the Y.Doc "session" map. */
 export type TimerState = { running: boolean; endsAt: number; remainingMs: number; durationMs: number; by: string } | null;
@@ -52,6 +64,7 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
   const [votes, setVotes] = useState<Map<string, string[]>>(new Map());
   const providerRef = useRef<WebsocketProvider | null>(null);
   const meRef = useRef<{ id: string; name: string; color: string } | null>(null);
+  const signalListeners = useMemo(() => new Set<(s: Signal) => void>(), []);
 
   useEffect(() => {
     const update = () => setElements(Array.from(map.values()).sort((a, b) => a.z - b.z));
@@ -93,6 +106,12 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
       provider = new WebsocketProvider(wsUrl, boardId, doc, { params: { token } });
       providerRef.current = provider;
       provider.awareness.setLocalStateField("user", { id, name, color, avatar });
+      provider.messageHandlers[MSG_SIGNAL] = (_enc, decoder) => {
+        try {
+          const sig = JSON.parse(decoding.readVarString(decoder)) as Signal;
+          signalListeners.forEach((fn) => fn(sig));
+        } catch { /* ignore a malformed signal */ }
+      };
       provider.on("status", ({ status }: { status: string }) => setStatus(status as ConnStatus));
       provider.on("sync", (s: boolean) => s && setSynced(true));
       provider.on("connection-close", (ev: CloseEvent | null) => {
@@ -105,7 +124,7 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
           if (clientId === doc.clientID || !s.user) return;
           list.push({
             clientId, userId: s.user.id, name: s.user.name, color: s.user.color, avatar: s.user.avatar, cursor: s.cursor, selection: s.selection,
-            viewport: s.viewport, reaction: s.reaction, summon: s.summon, presenting: s.presenting,
+            viewport: s.viewport, reaction: s.reaction, summon: s.summon, presenting: s.presenting, call: s.call,
           });
         });
         setPeers(list);
@@ -118,7 +137,7 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
       provider?.destroy();
       providerRef.current = null;
     };
-  }, [boardId, shareToken, realtimeUrl, doc]);
+  }, [boardId, shareToken, realtimeUrl, doc, signalListeners]);
 
   useEffect(() => () => { undo.destroy(); doc.destroy(); }, [doc, undo]);
 
@@ -170,7 +189,7 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
       redo: () => undo.redo(),
       setCursor(p: { x: number; y: number } | null) { providerRef.current?.awareness.setLocalStateField("cursor", p); },
       setSelection(ids: string[]) { providerRef.current?.awareness.setLocalStateField("selection", ids); },
-      setPresence(field: "viewport" | "reaction" | "summon" | "presenting", value: unknown) {
+      setPresence(field: "viewport" | "reaction" | "summon" | "presenting" | "call", value: unknown) {
         providerRef.current?.awareness.setLocalStateField(field, value);
       },
       setSession<K extends keyof SessionState>(key: K, value: SessionState[K]) {
@@ -183,7 +202,24 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
     };
   }, [doc, map, undo, sessionMap, votesMap]);
 
-  return { elements, peers, status, synced, me, api, session, votes, doc };
+  const signal = useMemo(() => ({
+    /** This browser tab's id on the board (the one peers are listed by). */
+    clientId: () => doc.clientID,
+    /** Send to one peer (by clientId), or to everyone else on the board. Returns false while offline. */
+    send(msg: { kind: string; to?: number; [k: string]: unknown }) {
+      const ws = providerRef.current?.ws;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, MSG_SIGNAL);
+      encoding.writeVarString(enc, JSON.stringify({ ...msg, from: doc.clientID }));
+      ws.send(encoding.toUint8Array(enc));
+      return true;
+    },
+    listen(fn: (s: Signal) => void) { signalListeners.add(fn); return () => { signalListeners.delete(fn); }; },
+  }), [doc, signalListeners]);
+
+  return { elements, peers, status, synced, me, api, session, votes, doc, signal };
 }
 
 export type BoardApi = ReturnType<typeof useBoard>["api"];
+export type BoardSignal = ReturnType<typeof useBoard>["signal"];

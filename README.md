@@ -45,6 +45,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Real-time multi-user editing (Yjs CRDT over WebSockets), saved to Postgres
 - Live cursors with names, presence avatars, and highlights of what others have selected
 - Comments pinned to the canvas, with replies and resolve
+- Board chat with voice messages, and voice and video calls that anyone on the board can join (works on iPhone)
 - Templates gallery (Templates on the dashboard, or the templates button in the board's toolbar): search, categories by use case, way of working and role, starred and recently used, and a drawing of each board. 27 built-in templates: twenty general ones (kickoff, impact and effort, assumptions map, risk matrix, mind map, brainstorm grid, dot voting, roadmap, timeline, retrospectives, SWOT, journey and empathy maps, agenda, presentation outline, check-in) and seven for architecture studios that work with the plug-ins: a brief with room bubbles the Bubble diagram reads, site analysis, a design review with the Crit wall's decision log, a material board with coded swatches and a finishes schedule, precedents, a charrette and project stages. Pick one to add it to the open board or start a new board from it. Templates live in `src/lib/board/templates.ts`
 
 **Architecture tools** (bottom toolbar)
@@ -178,9 +179,12 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
    | `CLOUDFLARE_ACCOUNT_ID` | secret, optional | only if the token can reach more than one account |
    | `RESEND_API_KEY` | secret, optional | not needed on Cloudflare: email goes through Cloudflare Email Sending (see below) |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets, optional | "Continue with Google" (redirect URI `<APP_URL>/api/auth/oidc/callback`) |
+   | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_KEY_API_TOKEN` | secrets, optional | a TURN relay for board calls, so they connect on mobile data and strict networks too. Create a TURN key in the Cloudflare dashboard (Realtime → TURN Server → Create) and copy its key ID and API token. The first 1,000 GB a month are free, then $0.05/GB. Without it, calls use STUN only and can fail between some networks |
    | `MIRO_CLIENT_ID`, `MIRO_CLIENT_SECRET` | secrets, optional | "Connect Miro" for pasting from and importing Miro boards. Create an app in Miro (profile → Settings → Your apps), tick `boards:read`, and add the redirect URI `<APP_URL>/api/miro/callback`. Without these, people paste a Miro access token by hand |
 
 6. Run **Actions → Deploy to Cloudflare → Run workflow**. A custom domain can be added afterwards under the Worker's Settings → Domains & Routes; set `APP_URL` to match.
+
+**Calls** connect people directly to each other (WebRTC). Who is in a call and the call setup travel over the board's live connection; audio and video go peer to peer, or through Cloudflare's TURN relay when the two networks can't reach each other directly. Every person sends their stream to each of the others, which is comfortable up to about six people in a call.
 
 **Videos** are stored in an R2 bucket named `schema-media`, which the workflow creates and binds as `MEDIA` (R2 has to be enabled once on the account: dashboard → R2 → enable; free up to 10 GB). Without R2, uploads stay in Postgres and are limited to 25 MB; with it, up to 100 MB.
 
