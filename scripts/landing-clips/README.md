@@ -1,0 +1,15 @@
+# Landing page clips
+
+Short screen recordings of the app for the landing, Features and Extensions pages (`public/landing/clips`).
+Each `clip-*.js` signs up, prepares a board, then records the demo with Playwright in a 1024 × 640 window
+with a drawn mouse pointer. `encode.sh` trims the loading, speeds it up a little and writes a VP9 WebM,
+an H.264 MP4 and a WebP poster (the last frame).
+
+To re-record one:
+
+1. Run the app locally against an empty database (`npm run build && npm run start`, plus `npm run start:realtime`).
+2. `cd scripts/landing-clips && node clip-draw.js && ./encode.sh draw 1.4`
+3. Copy `out/draw.{webm,mp4,webp}` to `public/landing/clips/`.
+
+`assets/` holds the made-up floor plans used by the plans, tracing paper and crit wall clips.
+The scripts click at screen positions, so a change to the board's layout may need them adjusted.
