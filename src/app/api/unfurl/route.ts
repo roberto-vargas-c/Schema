@@ -1,35 +1,33 @@
 import { NextResponse } from "next/server";
-import { fetchPublic } from "@/lib/safeFetch";
+import { fetchPublic, readLimited } from "@/lib/safeFetch";
 import { currentUser } from "@/lib/session";
+import { fromOembed, hostLabel, oembedEndpoint, parsePreview, type LinkPreview } from "@/lib/linkPreview";
 
-// Fetches a page's title/description for link cards. Guards against server-side request forgery:
+// Fetches a page's title, description and preview picture for link cards. Guards against server-side request forgery:
 // only http(s), only public IPs, a few redirects at most, small and slow responses cut off.
+// YouTube and Vimeo are asked through oEmbed: their pages often answer servers with a consent or bot-check page instead.
 
-function pick(html: string, re: RegExp) {
-  const m = html.match(re);
-  return m ? decode(m[1].trim()).slice(0, 300) : undefined;
-}
-function decode(s: string) {
-  return s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-}
-function meta(html: string, prop: string) {
-  return pick(html, new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*content=["']([^"']*)["']`, "i")) ??
-    pick(html, new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${prop}["']`, "i"));
-}
+const UA = "Mozilla/5.0 (compatible; SchemaLinkPreview/1.0)";
 
-export async function GET(req: Request) {
-  if (!(await currentUser())) return NextResponse.json({ error: "Sign in" }, { status: 401 });
-  const raw = new URL(req.url).searchParams.get("url") ?? "";
-  let url: URL;
-  try { url = new URL(raw); } catch { return NextResponse.json({ error: "Invalid URL" }, { status: 400 }); }
+async function viaOembed(endpoint: string, page: URL): Promise<LinkPreview | null> {
   try {
-    const got = await fetchPublic(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; SchemaLinkPreview/1.0)", accept: "text/html" } });
+    const { res } = await fetchPublic(new URL(endpoint), { headers: { "user-agent": UA, accept: "application/json" } });
+    if (!res.ok) return null;
+    return fromOembed(JSON.parse(new TextDecoder().decode(await readLimited(res, 64 * 1024))), page);
+  } catch { return null; }
+}
+
+async function viaPage(start: URL): Promise<LinkPreview> {
+  let url = start;
+  try {
+    const got = await fetchPublic(url, { headers: { "user-agent": UA, accept: "text/html" } });
     const res = got.res;
     url = got.url;
-    if (!res || !res.ok || !(res.headers.get("content-type") ?? "").includes("text/html")) {
-      return NextResponse.json({ title: null, site: url.hostname.replace(/^www\./, "") });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("text/html")) {
+      res.body?.cancel().catch(() => {});
+      return { title: null, description: null, site: hostLabel(url), image: null };
     }
-    // Read at most 512 KB.
+    // Read at most 512 KB: the tags we want are in <head>.
     const reader = res.body!.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -40,13 +38,19 @@ export async function GET(req: Request) {
       size += value.length;
     }
     reader.cancel().catch(() => {});
-    const html = new TextDecoder().decode(Buffer.concat(chunks));
-    return NextResponse.json({
-      title: meta(html, "og:title") ?? pick(html, /<title[^>]*>([^<]*)<\/title>/i) ?? null,
-      description: meta(html, "og:description") ?? meta(html, "description") ?? null,
-      site: meta(html, "og:site_name") ?? url.hostname.replace(/^www\./, ""),
-    });
+    return parsePreview(new TextDecoder().decode(Buffer.concat(chunks)), url);
   } catch {
-    return NextResponse.json({ title: null, site: url.hostname.replace(/^www\./, "") });
+    return { title: null, description: null, site: hostLabel(url), image: null };
   }
+}
+
+export async function GET(req: Request) {
+  if (!(await currentUser())) return NextResponse.json({ error: "Sign in" }, { status: 401 });
+  const raw = new URL(req.url).searchParams.get("url") ?? "";
+  let url: URL;
+  try { url = new URL(raw); } catch { return NextResponse.json({ error: "Invalid URL" }, { status: 400 }); }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return NextResponse.json({ error: "Invalid URL" }, { status: 400 });
+  const endpoint = oembedEndpoint(url);
+  const preview = (endpoint && (await viaOembed(endpoint, url))) || (await viaPage(url));
+  return NextResponse.json(preview);
 }

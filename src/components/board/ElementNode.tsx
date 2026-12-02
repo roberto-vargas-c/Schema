@@ -501,28 +501,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     }
-    case "embed": {
-      const e = el as EmbedElement;
-      const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
-      const file = e.url.startsWith("/api/assets/");
-      const keystone = isKeystoneEmbed(e.url);
-      const icon = file ? "📄" : video ? "▶" : keystone ? "⬢" : /figma\.com/.test(e.url) ? "✦" : /maps\.|goo\.gl\/maps/.test(e.url) ? "⌖" : "🔗";
-      return (
-        <Group {...common}>
-          <Rect width={el.width} height={el.height} fill="#ffffff" stroke={el.stroke} cornerRadius={10}
-            shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
-          <Rect x={12} y={12} width={el.height - 24} height={el.height - 24} cornerRadius={8} fill={video ? "#fee2e2" : "#e0f2fe"} listening={false} />
-          <Text x={12} y={12} width={el.height - 24} height={el.height - 24} align="center" verticalAlign="middle" text={icon}
-            fontSize={(el.height - 24) * 0.4} fill={video ? "#dc2626" : "#0369a1"} listening={false} />
-          <Text x={el.height} y={16} width={el.width - el.height - 12} text={e.title || e.url} fontSize={15} fontStyle="600"
-            fill="#0f172a" wrap="word" ellipsis height={40} listening={false} />
-          <Text x={el.height} y={60} width={el.width - el.height - 12} text={e.description ?? ""} fontSize={12} fill="#475569"
-            ellipsis wrap="word" height={Math.max(0, el.height - 92)} listening={false} />
-          <Text x={el.height} y={el.height - 26} width={el.width - el.height - 12} text={e.site || hostOf(e.url)} fontSize={11} fill="#94a3b8"
-            ellipsis wrap="none" listening={false} />
-        </Group>
-      );
-    }
+    case "embed":
+      return <Group {...common}><EmbedCard el={el as EmbedElement} /></Group>;
     case "symbol": {
       const def = SYMBOL_BY_ID.get((el as SymbolElement).symbol);
       if (!def) return null;
@@ -539,6 +519,59 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return null;
   }
 });
+
+/** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
+function EmbedCard({ el: e }: { el: EmbedElement }) {
+  const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
+  const file = e.url.startsWith("/api/assets/");
+  const keystone = isKeystoneEmbed(e.url);
+  const icon = file ? "📄" : video ? "▶" : keystone ? "⬢" : /figma\.com/.test(e.url) ? "✦" : /maps\.|goo\.gl\/maps/.test(e.url) ? "⌖" : "🔗";
+  const pic = useImage(e.image ?? "");
+  const side = Math.max(0, e.height - 24);
+  // A picture gets a wider, landscape frame (most previews are 1.91:1 or 16:9), but leaves the text at least half the card.
+  const thumbW = pic ? Math.max(side, Math.min(Math.round(side * 16 / 9), Math.round(e.width * 0.5) - 12)) : side;
+  const textX = 12 + thumbW + 12;
+  const textW = Math.max(0, e.width - textX - 12);
+  let crop: { x: number; y: number; width: number; height: number } | undefined;
+  if (pic && side > 0) {
+    // Cover the frame, cropping the middle of the picture.
+    const want = thumbW / side, have = pic.width / pic.height;
+    crop = have > want
+      ? { x: (pic.width - pic.height * want) / 2, y: 0, width: pic.height * want, height: pic.height }
+      : { x: 0, y: (pic.height - pic.width / want) / 2, width: pic.width, height: pic.width / want };
+  }
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill="#ffffff" stroke={e.stroke} cornerRadius={10}
+        shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      {pic ? (
+        <Group x={12} y={12} listening={false}
+          clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, thumbW, side, 8); ctx.closePath(); }}>
+          <Rect width={thumbW} height={side} fill="#f1f5f9" />
+          <KImage image={pic} crop={crop} width={thumbW} height={side} />
+          {video && (
+            <>
+              <Ellipse x={thumbW / 2} y={side / 2} radiusX={side * 0.2} radiusY={side * 0.2} fill="rgba(15,23,42,0.6)" />
+              <Path x={thumbW / 2} y={side / 2} data={`M${-side * 0.06} ${-side * 0.09} L${side * 0.1} 0 L${-side * 0.06} ${side * 0.09} Z`} fill="#ffffff" />
+            </>
+          )}
+        </Group>
+      ) : (
+        <>
+          <Rect x={12} y={12} width={side} height={side} cornerRadius={8} fill={video ? "#fee2e2" : "#e0f2fe"} listening={false} />
+          <Text x={12} y={12} width={side} height={side} align="center" verticalAlign="middle" text={icon}
+            fontSize={side * 0.4} fill={video ? "#dc2626" : "#0369a1"} listening={false} />
+        </>
+      )}
+      <Text x={textX} y={16} width={textW} text={e.title || e.url} fontSize={15} fontStyle="600"
+        fill="#0f172a" wrap="word" ellipsis height={40} listening={false} />
+      <Text x={textX} y={60} width={textW} text={e.description ?? ""} fontSize={12} fill="#475569"
+        ellipsis wrap="word" height={Math.max(0, e.height - 92)} listening={false} />
+      <Text x={textX} y={e.height - 26} width={textW} text={e.site || hostOf(e.url)} fontSize={11} fill="#94a3b8"
+        ellipsis wrap="none" listening={false} />
+    </>
+  );
+}
 
 export const CARD_STATUS: Record<string, { label: string; color: string; bg: string }> = {
   todo: { label: "To do", color: "#475569", bg: "#f1f5f9" },
