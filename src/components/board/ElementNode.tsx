@@ -253,7 +253,41 @@ type Props = {
   onDblClick: (id: string) => void;
 };
 
+type TextBase = { x: number; y: number; width?: number; height?: number };
+
+/**
+ * While the transformer resizes an element it scales the whole group, which would stretch its text. Undo that on the text
+ * so it keeps its size and only its box grows or shrinks; the real layout is drawn again once the resize ends.
+ * Free text is left alone: resizing it is how you make it bigger.
+ */
+function keepTextUnscaled(group: Konva.Group, saved: Map<Konva.Text, TextBase>) {
+  const sx = group.scaleX() || 1, sy = group.scaleY() || 1;
+  for (const t of group.find<Konva.Text>("Text")) {
+    let b = saved.get(t);
+    if (!b) {
+      b = { x: t.x(), y: t.y(), width: t.getAttr("width"), height: t.getAttr("height") };
+      saved.set(t, b);
+    }
+    t.scale({ x: 1 / sx, y: 1 / sy });
+    // Titles drawn outside the element (a frame's name above it) keep their distance from it.
+    if (t.name() === "outside") t.position({ x: b.x / sx, y: b.y / sy });
+    if (typeof b.width === "number") t.width(b.width * sx);
+    if (typeof b.height === "number") t.height(b.height * sy);
+  }
+}
+
+function restoreText(saved: Map<Konva.Text, TextBase>) {
+  saved.forEach((b, t) => {
+    t.scale({ x: 1, y: 1 });
+    t.position({ x: b.x, y: b.y });
+    if (typeof b.width === "number") t.width(b.width);
+    if (typeof b.height === "number") t.height(b.height);
+  });
+  saved.clear();
+}
+
 export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick }: Props) {
+  const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const common = {
     id: el.id,
     name: "element",
@@ -266,7 +300,10 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     onDragStart: () => onDragStart(el.id),
     onDragMove: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragMove(el.id, e.evt),
     onDragEnd: () => onDragEnd(el.id),
-    onTransformEnd: () => onTransformEnd(el.id),
+    onTransform: (e: { target: Konva.Node }) => {
+      if (el.type !== "text" && e.target instanceof Konva.Group) keepTextUnscaled(e.target, textBase);
+    },
+    onTransformEnd: () => { restoreText(textBase); onTransformEnd(el.id); },
     onDblClick: () => onDblClick(el.id),
     onDblTap: () => onDblClick(el.id),
   };
@@ -322,13 +359,16 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     case "frame":
-      // Only the title bar is a hit target, so you can still click and marquee-select inside a frame.
+      // Only the title bar and the border are hit targets, so you can still click and marquee-select inside a frame.
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={el.fill} stroke={el.stroke} strokeWidth={1.5} cornerRadius={6} listening={false}
             shadowColor="#0f172a" shadowOpacity={0.06} shadowBlur={8} />
+          {/* The border: an invisible band about 12 screen pixels wide, whatever the zoom. */}
+          <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
+            hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
           <Rect y={-30} width={Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24))} height={26} fill="rgba(0,0,0,0)" />
-          {!editing && <Text y={-24} text={el.text || "Frame"} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
+          {!editing && <Text name="outside" y={-24} text={el.text || "Frame"} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
         </Group>
       );
     case "pen": {
