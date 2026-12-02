@@ -2,11 +2,12 @@
 
 import { Line, Shape } from "react-konva";
 import { tipOf } from "@/lib/board/penTips";
-import { pressureOutline } from "@/lib/board/pressure";
+import { pressureOutline, pressureShadeRuns } from "@/lib/board/pressure";
 
 /**
  * One drawn stroke, in the look of its tip. Used for saved strokes and the stroke being drawn. With
- * `pressures` (a stylus stroke) the line's width follows them; without, it is even.
+ * `pressures` (a stylus stroke) the line's width follows them, and the pencil's shade too; without,
+ * it is even.
  */
 export function PenStroke({ points, stroke, width, tip, opacity, pressures }: {
   points: number[]; stroke: string; width: number; tip?: string; opacity: number; pressures?: number[];
@@ -18,9 +19,32 @@ export function PenStroke({ points, stroke, width, tip, opacity, pressures }: {
       <Shape listening={false} opacity={opacity} perfectDrawEnabled={false}
         sceneFunc={(context) => {
           const ctx = context._context;
+          const fill = (def.textured && grainPattern(context, stroke)) || stroke;
+          if (def.pressureShade) {
+            // The pencil: lighter where it was pressed lightly. One run per shade, each leaving out
+            // where it overlaps the run before so the seams don't darken.
+            const runs = pressureShadeRuns(points, pressures, width);
+            if (!runs) return;
+            const base = ctx.globalAlpha;
+            for (const run of runs) {
+              ctx.save();
+              if (run.cut) {
+                const clip = new Path2D();
+                clip.rect(-1e7, -1e7, 2e7, 2e7);
+                clip.moveTo(run.cut.x + run.cut.r, run.cut.y);
+                clip.arc(run.cut.x, run.cut.y, run.cut.r, 0, Math.PI * 2);
+                ctx.clip(clip, "evenodd");
+              }
+              ctx.globalAlpha = Math.min(1, base * run.shade);
+              ctx.fillStyle = fill;
+              ctx.fill(run.path);
+              ctx.restore();
+            }
+            return;
+          }
           const outline = pressureOutline(points, pressures, width);
           if (!outline) return;
-          ctx.fillStyle = (def.textured && grainPattern(context, stroke)) || stroke;
+          ctx.fillStyle = fill;
           ctx.fill(outline);
         }} />
     );

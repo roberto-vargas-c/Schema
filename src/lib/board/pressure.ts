@@ -1,6 +1,6 @@
 /**
  * Pen pressure: a stylus (Apple Pencil, a Wacom-style tablet, a Surface pen) reports how hard it
- * presses, and the line gets thinner or thicker with it. A stroke drawn that way keeps one pressure
+ * presses, and the line gets thinner or thicker with it (and, for the pencil, fainter or darker). A stroke drawn that way keeps one pressure
  * per point (`PenElement.pressures`, 0–1); strokes drawn with a mouse or a finger have none and draw
  * as before, at their even width. `strokeWidth` stays the width at a normal press, so older clients
  * that don't know about pressure still draw the stroke at the width that was picked.
@@ -64,34 +64,89 @@ export function pressureOutline(points: number[], pressures: number[], width: nu
   return path;
 }
 
-type Disc = { x: number; y: number; r: number };
+/**
+ * Ink strength at pressure `p` for tips whose shade follows the press (the pencil): a share of the
+ * stroke's own opacity, 1 at a normal press (0.5), fainter for a light touch, a little darker when
+ * pressed hard (the stroke's opacity times this is capped at fully opaque when drawn).
+ */
+export function pressureShade(p: number): number {
+  const q = Math.max(0, Math.min(1, Number.isFinite(p) ? p : 0.5));
+  return Math.max(0.3, Math.min(1.2, 0.3 + 1.4 * q));
+}
+
+/** Shade steps a stroke is split into: fine enough that the steps don't show. */
+const SHADE_STEPS = 24;
+
+/**
+ * A stroke whose shade follows its pressures, in runs of one shade each. A run's outline overlaps
+ * the previous run's on the disc where they meet (`cut`), which is left out of the run when it is
+ * drawn so the seam doesn't come out darker.
+ */
+export type ShadeRun = { path: Path2D; shade: number; cut?: Disc };
+
+export function pressureShadeRuns(points: number[], pressures: number[], width: number): ShadeRun[] | null {
+  if (typeof Path2D === "undefined") return null;
+  const hit = shadeCache.get(points);
+  if (hit && hit.pressures === pressures && hit.width === width) return hit.runs;
+  const samples = sampleStroke(points, pressures, width, true);
+  const step = (d: Disc) => Math.round(pressureShade(d.p ?? 0.5) * SHADE_STEPS);
+  const runs: ShadeRun[] = [];
+  let i = 0;
+  while (i < samples.length) {
+    const level = step(samples[i]);
+    let j = i;
+    while (j + 1 < samples.length && step(samples[j + 1]) === level) j++;
+    // The run takes its discs plus the next run's first one, so the two meet without a gap.
+    const end = Math.min(j + 1, samples.length - 1);
+    const path = new Path2D();
+    let prev: Disc | null = null;
+    for (let k = i; k <= end; k++) {
+      const d = samples[k];
+      path.moveTo(d.x + d.r, d.y);
+      path.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      if (prev) hull(path, prev, d);
+      prev = d;
+    }
+    runs.push({ path, shade: level / SHADE_STEPS, ...(i > 0 ? { cut: samples[i] } : {}) });
+    i = j + 1;
+  }
+  shadeCache.set(points, { pressures, width, runs });
+  return runs;
+}
+
+const shadeCache = new WeakMap<number[], { pressures: number[]; width: number; runs: ShadeRun[] }>();
+
+type Disc = { x: number; y: number; r: number; p?: number };
 const cache = new WeakMap<number[], Map<string, { pressures: number[]; path: Path2D }>>();
 
 /** Discs along the traced curve, close enough together that the joins between them stay smooth. */
-export function sampleStroke(points: number[], pressures: number[], width: number): Disc[] {
+export function sampleStroke(points: number[], pressures: number[], width: number, withPressure = false): Disc[] {
   const n = points.length / 2;
-  const r = (i: number) => pressureWidth(width, pressures[i] ?? 0.5) / 2;
-  if (n < 2) return n ? [{ x: points[0], y: points[1], r: r(0) }] : [];
+  const pr = (i: number) => pressures[i] ?? 0.5;
+  const disc = (x: number, y: number, p: number): Disc =>
+    withPressure ? { x, y, r: pressureWidth(width, p) / 2, p } : { x, y, r: pressureWidth(width, p) / 2 };
+  if (n < 2) return n ? [disc(points[0], points[1], pr(0))] : [];
   const step = Math.max(0.25, Math.min(4, width * 0.5));
-  const out: Disc[] = [{ x: points[0], y: points[1], r: r(0) }];
-  // A quadratic from (ax,ay,ar) through control (cx,cy,cr) to (bx,by,br), radius blended the same way.
-  const quad = (ax: number, ay: number, ar: number, cx: number, cy: number, cr: number, bx: number, by: number, br: number) => {
+  const out: Disc[] = [disc(points[0], points[1], pr(0))];
+  // A quadratic from (ax,ay) through control (cx,cy) to (bx,by), with the pressure blended the same
+  // way (the width is linear in pressure, so the radius follows it too).
+  const quad = (ax: number, ay: number, ap: number, cx: number, cy: number, cp: number, bx: number, by: number, bp: number) => {
     const len = Math.hypot(cx - ax, cy - ay) + Math.hypot(bx - cx, by - cy);
     const k = Math.max(1, Math.ceil(len / step));
     for (let j = 1; j <= k; j++) {
       const t = j / k, u = 1 - t;
-      out.push({ x: u * u * ax + 2 * u * t * cx + t * t * bx, y: u * u * ay + 2 * u * t * cy + t * t * by, r: u * u * ar + 2 * u * t * cr + t * t * br });
+      out.push(disc(u * u * ax + 2 * u * t * cx + t * t * bx, u * u * ay + 2 * u * t * cy + t * t * by, u * u * ap + 2 * u * t * cp + t * t * bp));
     }
   };
-  let ax = points[0], ay = points[1], ar = r(0);
+  let ax = points[0], ay = points[1], ap = pr(0);
   for (let i = 1; i < n - 1; i++) {
-    const cx = points[2 * i], cy = points[2 * i + 1], cr = r(i);
-    const bx = (cx + points[2 * i + 2]) / 2, by = (cy + points[2 * i + 3]) / 2, br = (cr + r(i + 1)) / 2;
-    quad(ax, ay, ar, cx, cy, cr, bx, by, br);
-    ax = bx; ay = by; ar = br;
+    const cx = points[2 * i], cy = points[2 * i + 1], cp = pr(i);
+    const bx = (cx + points[2 * i + 2]) / 2, by = (cy + points[2 * i + 3]) / 2, bp = (cp + pr(i + 1)) / 2;
+    quad(ax, ay, ap, cx, cy, cp, bx, by, bp);
+    ax = bx; ay = by; ap = bp;
   }
-  const lx = points[2 * n - 2], ly = points[2 * n - 1], lr = r(n - 1);
-  quad(ax, ay, ar, (ax + lx) / 2, (ay + ly) / 2, (ar + lr) / 2, lx, ly, lr);
+  const lx = points[2 * n - 2], ly = points[2 * n - 1], lp = pr(n - 1);
+  quad(ax, ay, ap, (ax + lx) / 2, (ay + ly) / 2, (ap + lp) / 2, lx, ly, lp);
   return out;
 }
 
