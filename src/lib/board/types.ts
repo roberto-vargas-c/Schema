@@ -58,7 +58,10 @@ export interface BaseElement {
 
 /** A room of the brief: its name, how many, and the area of one, in m². */
 export type RoomBrief = { name: string; area: number; count?: number; group?: string };
-export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string };
+/** `texture`: id of a bundled texture (public/textures/<id>.webp) the swatch shows; `color` is what its tags are filled with. */
+export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string; texture?: string };
+/** Where a bundled material texture is served from. */
+export const textureUrl = (id: string) => `/textures/${id}.webp`;
 export type Verdict = "approved" | "revise" | "question";
 export type Precedent = { title: string; architect?: string; year?: string; source?: string; credit?: string; tags: string[] };
 
