@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star } from "lucide-react";
-import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment } from "@/lib/board/types";
+import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -527,6 +527,7 @@ export function BoardApp(p: BoardAppProps) {
 
   // ── Shapes & embeds ──
   const [placingShape, setPlacingShape] = useState("triangle");
+  const [tableSize, setTableSize] = useState<TableSize>(DEFAULT_TABLE_SIZE);
   const [embedDialog, setEmbedDialog] = useState<string | null>(null);
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
   const [playingVideo, setPlayingVideo] = useState<VideoElement | null>(null);
@@ -790,9 +791,9 @@ export function BoardApp(p: BoardAppProps) {
     document.addEventListener("gesturestart", stop);
     return () => document.removeEventListener("gesturestart", stop);
   }, []);
-  const onPlace = (at: { x: number; y: number }) => {
+  const onPlace = (at: { x: number; y: number }, sized: BoardElement) => {
     if (!placing) return;
-    const el = placeTemplate(placing, at);
+    const el = placeTemplate(sized, at);
     if (el.type === "doc") setOpenDoc(el.id);
     setPlacing(null);
   };
@@ -1151,6 +1152,7 @@ export function BoardApp(p: BoardAppProps) {
         unit={unit}
         placingSymbol={placingSymbol}
         placingShape={placingShape}
+        tableSize={tableSize}
         onOpenEmbed={(el) => {
           if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
@@ -1297,6 +1299,7 @@ export function BoardApp(p: BoardAppProps) {
 
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
         onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
+        tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
         onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }} />
@@ -1646,7 +1649,7 @@ const CONNECTOR_STYLES: [ConnectorStyle, string, string][] = [
 ];
 
 const SHAPE_HINT: Partial<Record<Tool, string>> = {
-  rect: "a rectangle", ellipse: "an ellipse", diamond: "a diamond", shape: "the shape", frame: "a frame",
+  rect: "a rectangle", ellipse: "an ellipse", diamond: "a diamond", shape: "the shape", frame: "a frame", table: "the table",
 };
 const WHEEL_LABEL: Record<WheelMode, string> = {
   auto: "mouse wheel zooms, trackpad scrolls",
