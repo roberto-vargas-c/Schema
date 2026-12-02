@@ -1,5 +1,5 @@
 import {
-  makeElement, newId, textureUrl, type BaseElement, type BoardElement, type CardStatus, type ConnectorElement, type Material, type RoomBrief, type TableElement,
+  makeElement, newId, textureUrl, type BaseElement, type BoardElement, type CardStatus, type ConnectorElement, type Material, type RoomProgram, type TableElement,
   type TopicElement,
 } from "./types";
 
@@ -588,7 +588,7 @@ const BUILD: Record<TemplateId, () => BoardElement[]> = {
     b.note(60, 570, "Welcoming from the street", Y.green, 170);
     b.note(250, 570, "Daylight in every room", Y.green, 170);
     b.note(440, 570, "Low running costs", Y.green, 170);
-    const groups: { g: string; c: string; rooms: RoomBrief[] }[] = [
+    const groups: { g: string; c: string; rooms: RoomProgram[] }[] = [
       { g: "Public", c: "#fde68a", rooms: [{ name: "Entrance hall", area: 40 }, { name: "Reading room", area: 180 }, { name: "Children's library", area: 90 }, { name: "Café", area: 60 }] },
       { g: "Staff", c: "#bfdbfe", rooms: [{ name: "Office", area: 30 }, { name: "Workroom", area: 25 }] },
       { g: "Support", c: "#e5e7eb", rooms: [{ name: "WC", area: 6, count: 3 }, { name: "Plant", area: 20 }] },

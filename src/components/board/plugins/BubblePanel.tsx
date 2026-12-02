@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Download, Loader2, Network, Send } from "lucide-react";
-import { makeElement, type BoardElement, type ConnectorElement, type RoomBrief } from "@/lib/board/types";
+import { makeElement, type BoardElement, type ConnectorElement, type RoomProgram } from "@/lib/board/types";
 import { DEFAULT_PX_PER_METER } from "@/lib/board/arch";
 import { adjacencyCsv, bubbleDiagram, bubbleDiameter, downloadText, parseProgram, programCsv } from "@/lib/board/plugins";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
@@ -17,7 +17,7 @@ export const RELATIONS: { w: 3 | 1 | -1; label: string; stroke: string; pattern:
 
 const EXAMPLE = "Entrance and public\nFoyer; 1; 220\nCafeteria; 1; 160\nSeminar room; 4; 60\nOffices\nSingle office; 24; 12,5\nMeeting room; 6; 25";
 
-export const bubbleLabel = (r: RoomBrief) => `${r.name}\n${r.count && r.count > 1 ? `${r.count} × ${r.area} m²` : `${r.area} m²`}`;
+export const bubbleLabel = (r: RoomProgram) => `${r.name}\n${r.count && r.count > 1 ? `${r.count} × ${r.area} m²` : `${r.area} m²`}`;
 
 /**
  * Bubble diagram plug-in: a room program becomes bubbles sized to their area at the board's scale, colored by group. Selected

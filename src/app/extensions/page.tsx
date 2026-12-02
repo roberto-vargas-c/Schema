@@ -41,7 +41,7 @@ const EXTENSIONS: Extension[] = [
   {
     id: "bubble-diagram",
     name: "Bubble diagram",
-    tagline: <>From the brief <em>to bubbles.</em></>,
+    tagline: <>From the program <em>to bubbles.</em></>,
     body: "Paste the room program and every room becomes a bubble sized to its area at the board's scale, colored by group. Then draw the relationships between them.",
     points: ["Reads Name; area, Name; count; m² each, or Keystone's program file", "Must be next to, nice to be near, or keep apart", "Send the program and adjacencies straight to Keystone", "Or download the two CSV files"],
     shot: { src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Brief" },
@@ -50,9 +50,9 @@ const EXTENSIONS: Extension[] = [
     id: "room-schedule",
     name: "Room schedule",
     tagline: <>Areas that <em>check themselves.</em></>,
-    body: "Select a measured area or a closed wall and name it. Its tag shows the room's area at the plan's scale, and the schedule compares every room with the brief.",
-    points: ["Room tags with area and perimeter", "A schedule table that updates in one click", "The brief's area from the bubble diagram, by name", "Rooms more than 10% over or under are marked"],
-    shot: { src: "/landing/room-schedule.webp", alt: "Tagged kitchen and living room areas with a room schedule comparing them to the brief", caption: "Flat · schedule" },
+    body: "Select a measured area or a closed wall and name it. Its tag shows the room's area at the plan's scale, and the schedule compares every room with the program.",
+    points: ["Room tags with area and perimeter", "A schedule table that updates in one click", "The program area from the bubble diagram, by name", "Rooms more than 10% over or under are marked"],
+    shot: { src: "/landing/room-schedule.webp", alt: "Tagged kitchen and living room areas with a room schedule comparing them to the program", caption: "Flat · schedule" },
   },
   {
     id: "material-board",
@@ -150,7 +150,7 @@ export default function ExtensionsPage() {
                 <li>Sheets and views sent from Keystone land in a frame of their own</li>
               </ul>
             </div>
-            <Shot src="/landing/send-to-keystone.webp" alt="A bubble diagram sent to a Keystone project from the Bubble diagram panel" caption="House 7 · brief" tilt="left" />
+            <Shot src="/landing/send-to-keystone.webp" alt="A bubble diagram sent to a Keystone project from the Bubble diagram panel" caption="House 7 · program" tilt="left" />
           </div>
           <div className={styles.wrap} style={{ marginTop: "3.5rem" }}>
             <FeatureList items={[

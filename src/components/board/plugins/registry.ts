@@ -14,7 +14,7 @@ export const PLUGINS: { id: PluginId; name: string; description: string; icon: L
   },
   {
     id: "rooms", name: "Room schedule", icon: ClipboardList,
-    description: "Name measured rooms and keep a schedule of their areas, checked against the brief.",
+    description: "Name measured rooms and keep a schedule of their areas, checked against the program.",
   },
   {
     id: "trace", name: "Tracing paper", icon: Layers,
