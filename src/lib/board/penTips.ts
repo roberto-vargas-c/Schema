@@ -17,12 +17,16 @@ export type PenTipDef = {
   lineCap: "round" | "butt" | "square";
   /** Drawn with a graphite grain instead of solid ink. */
   textured?: boolean;
+  /** Line width follows a stylus's pressure (see pressure.ts). */
+  pressure?: boolean;
+  /** Ink also gets fainter or darker with the pressure, like graphite. */
+  pressureShade?: boolean;
 };
 
 export const PEN_TIPS: PenTipDef[] = [
-  { id: "pen", label: "Pen", widths: [1, 2, 3, 5, 8, 12, 18, 26], defaultWidth: 3, opacity: 1, tension: 0.4, lineCap: "round" },
-  { id: "pencil", label: "Pencil", widths: [1, 1.5, 2, 3, 5, 8], defaultWidth: 2, opacity: 0.85, tension: 0.4, lineCap: "round", textured: true },
-  { id: "fineliner", label: "Fine liner", widths: [0.5, 0.75, 1, 1.5, 2, 3], defaultWidth: 1, opacity: 1, tension: 0.15, lineCap: "round" },
+  { id: "pen", label: "Pen", widths: [1, 2, 3, 5, 8, 12, 18, 26], defaultWidth: 3, opacity: 1, tension: 0.4, lineCap: "round", pressure: true },
+  { id: "pencil", label: "Pencil", widths: [1, 1.5, 2, 3, 5, 8], defaultWidth: 2, opacity: 0.85, tension: 0.4, lineCap: "round", textured: true, pressure: true, pressureShade: true },
+  { id: "fineliner", label: "Fine liner", widths: [0.5, 0.75, 1, 1.5, 2, 3], defaultWidth: 1, opacity: 1, tension: 0.15, lineCap: "round", pressure: true },
   { id: "marker", label: "Marker", widths: [5, 8, 12, 18, 26], defaultWidth: 8, opacity: 0.8, tension: 0.3, lineCap: "butt" },
   { id: "highlighter", label: "Highlighter", widths: [10, 18, 28, 40], defaultWidth: 18, opacity: 0.35, tension: 0.4, lineCap: "round" },
 ];

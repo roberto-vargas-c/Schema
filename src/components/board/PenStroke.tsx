@@ -2,12 +2,53 @@
 
 import { Line, Shape } from "react-konva";
 import { tipOf } from "@/lib/board/penTips";
+import { pressureOutline, pressureShadeRuns } from "@/lib/board/pressure";
 
-/** One drawn stroke, in the look of its tip. Used for saved strokes and the stroke being drawn. */
-export function PenStroke({ points, stroke, width, tip, opacity }: {
-  points: number[]; stroke: string; width: number; tip?: string; opacity: number;
+/**
+ * One drawn stroke, in the look of its tip. Used for saved strokes and the stroke being drawn. With
+ * `pressures` (a stylus stroke) the line's width follows them, and the pencil's shade too; without,
+ * it is even.
+ */
+export function PenStroke({ points, stroke, width, tip, opacity, pressures }: {
+  points: number[]; stroke: string; width: number; tip?: string; opacity: number; pressures?: number[];
 }) {
   const def = tipOf(tip);
+  if (pressures && pressures.length * 2 === points.length && points.length >= 4) {
+    // One filled outline, so a see-through tip doesn't darken where the line overlaps itself.
+    return (
+      <Shape listening={false} opacity={opacity} perfectDrawEnabled={false}
+        sceneFunc={(context) => {
+          const ctx = context._context;
+          const fill = (def.textured && grainPattern(context, stroke)) || stroke;
+          if (def.pressureShade) {
+            // The pencil: lighter where it was pressed lightly. One run per shade, each leaving out
+            // where it overlaps the run before so the seams don't darken.
+            const runs = pressureShadeRuns(points, pressures, width);
+            if (!runs) return;
+            const base = ctx.globalAlpha;
+            for (const run of runs) {
+              ctx.save();
+              if (run.cut) {
+                const clip = new Path2D();
+                clip.rect(-1e7, -1e7, 2e7, 2e7);
+                clip.moveTo(run.cut.x + run.cut.r, run.cut.y);
+                clip.arc(run.cut.x, run.cut.y, run.cut.r, 0, Math.PI * 2);
+                ctx.clip(clip, "evenodd");
+              }
+              ctx.globalAlpha = Math.min(1, base * run.shade);
+              ctx.fillStyle = fill;
+              ctx.fill(run.path);
+              ctx.restore();
+            }
+            return;
+          }
+          const outline = pressureOutline(points, pressures, width);
+          if (!outline) return;
+          ctx.fillStyle = fill;
+          ctx.fill(outline);
+        }} />
+    );
+  }
   if (!def.textured) {
     return <Line points={points} stroke={stroke} strokeWidth={width} lineCap={def.lineCap} lineJoin="round" tension={def.tension} opacity={opacity} />;
   }
@@ -15,15 +56,7 @@ export function PenStroke({ points, stroke, width, tip, opacity }: {
     <Shape listening={false} opacity={opacity} perfectDrawEnabled={false}
       sceneFunc={(context) => {
         const ctx = context._context;
-        const tex = grain(stroke);
-        const pattern = tex ? ctx.createPattern(tex, "repeat") : null;
-        if (pattern && typeof DOMMatrix !== "undefined") {
-          // Keep the grain the same size on screen at any zoom, so a close-up does not turn it into blocks.
-          const m = ctx.getTransform();
-          const ratio = context.canvas.pixelRatio || 1;
-          const k = ratio / (Math.hypot(m.a, m.b) || 1);
-          pattern.setTransform(new DOMMatrix().scale(k, k));
-        }
+        const pattern = grainPattern(context, stroke);
         ctx.lineWidth = width;
         ctx.lineCap = def.lineCap;
         ctx.lineJoin = "round";
@@ -32,6 +65,23 @@ export function PenStroke({ points, stroke, width, tip, opacity }: {
         ctx.stroke();
       }} />
   );
+}
+
+type KonvaContext = { _context: CanvasRenderingContext2D; canvas: { pixelRatio?: number } };
+
+/** The graphite grain as a fill or stroke pattern, kept the same size on screen at any zoom. */
+function grainPattern(context: KonvaContext, color: string): CanvasPattern | null {
+  const ctx = context._context;
+  const tex = grain(color);
+  const pattern = tex ? ctx.createPattern(tex, "repeat") : null;
+  if (pattern && typeof DOMMatrix !== "undefined") {
+    // Keep the grain the same size on screen at any zoom, so a close-up does not turn it into blocks.
+    const m = ctx.getTransform();
+    const ratio = context.canvas.pixelRatio || 1;
+    const k = ratio / (Math.hypot(m.a, m.b) || 1);
+    pattern.setTransform(new DOMMatrix().scale(k, k));
+  }
+  return pattern;
 }
 
 /** A smoothed path through the points (midpoint quadratic curves). */

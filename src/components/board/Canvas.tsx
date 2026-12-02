@@ -31,7 +31,8 @@ import {
 import { ElementNode } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
-import { smoothStroke, type Smoothing } from "@/lib/board/smoothing";
+import { smoothPressureStroke, type Smoothing } from "@/lib/board/smoothing";
+import { eventPressure, keptPressures } from "@/lib/board/pressure";
 import { erasePieces, pieceElements } from "@/lib/board/erase";
 import { loadImage, THUMB_SIDE } from "./imageCache";
 import { stickerUrl } from "@/lib/board/stickers";
@@ -113,6 +114,8 @@ type Props = {
   penTip?: PenTip;
   /** How much pen and highlighter strokes are smoothed (the saved line is the smoothed one). */
   penSmoothing?: Smoothing;
+  /** A stylus's pressure changes the width of pen, pencil and fine liner strokes (mouse and touch draw evenly either way). */
+  penPressure?: boolean;
   /** "precise" wipes only the ink under the eraser (splitting strokes); "stroke" removes whole strokes. */
   eraserMode?: "precise" | "stroke";
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
@@ -171,7 +174,8 @@ type Gesture =
   | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
   | { kind: "connector"; fromId?: string; x0: number; y0: number; x1: number; y1: number }
-  | { kind: "pen"; points: number[]; tip: PenTip }
+  /** `pressures` (one per point) only while a stylus that reports pressure draws with a tip that uses it. */
+  | { kind: "pen"; points: number[]; tip: PenTip; pressures?: number[] }
   /** Eraser drag: strokes it has touched so far (hidden at once, removed together on release). */
   | { kind: "erase"; ids: string[]; x: number; y: number; path: number[] }
   | { kind: "line"; purpose: "measure" | "wall" | "calibrate"; x0: number; y0: number; x1: number; y1: number }
@@ -775,7 +779,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setGesture({ kind: "connector", fromId: hit?.id, x0: p.x, y0: p.y, x1: p.x, y1: p.y });
       return;
     }
-    if (tool === "pen" || tool === "highlighter") { props.onDrawStart?.(); setGesture({ kind: "pen", points: [p.x, p.y], tip: penTip }); return; }
+    if (tool === "pen" || tool === "highlighter") {
+      props.onDrawStart?.();
+      const pr = props.penPressure !== false && TIP_BY_ID[penTip].pressure ? eventPressure(e.evt) : undefined;
+      setGesture({ kind: "pen", points: [p.x, p.y], tip: penTip, ...(pr !== undefined ? { pressures: [pr] } : {}) });
+      return;
+    }
     if (tool === "eraser") {
       props.onDrawStart?.();
       setGesture({ kind: "erase", ids: eraseAlong([], p.x, p.y, p.x, p.y), x: p.x, y: p.y, path: [p.x, p.y] });
@@ -854,7 +863,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   const lastCursor = useRef(0);
-  const onPointerMove = () => {
+  const onPointerMove = (e?: KonvaEventObject<PointerEvent>) => {
     if (pinch.current.start) return;
     const p = pointerWorld();
     const sp = stageRef.current?.getPointerPosition();
@@ -879,10 +888,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         break;
       case "pen":
         // Shift draws a straight line from where the stroke started (15° steps).
+        // A stylus that lifts slightly can report no pressure for an event: it keeps the last one.
+        const pr = gesture.pressures ? eventPressure(e?.evt) ?? gesture.pressures[gesture.pressures.length - 1] : undefined;
         if (shiftDown.current) {
           const q = snapAngle(gesture.points[0], gesture.points[1], p.x, p.y);
-          setGesture({ ...gesture, points: [gesture.points[0], gesture.points[1], q.x, q.y] });
-        } else setGesture({ ...gesture, points: [...gesture.points, p.x, p.y] });
+          setGesture({ ...gesture, points: [gesture.points[0], gesture.points[1], q.x, q.y], ...(gesture.pressures ? { pressures: [gesture.pressures[0], pr!] } : {}) });
+        } else setGesture({ ...gesture, points: [...gesture.points, p.x, p.y], ...(gesture.pressures ? { pressures: [...gesture.pressures, pr!] } : {}) });
         break;
       case "erase": {
         const ids = eraseAlong(gesture.ids, gesture.x, gesture.y, p.x, p.y);
@@ -901,6 +912,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         break;
       }
     }
+  };
+
+  /** The line a pen gesture leaves: smoothed, with its pressures when the stylus really varied them. */
+  const penLine = (g: { points: number[]; pressures?: number[] }) => {
+    const out = smoothPressureStroke(g.points, g.pressures, props.penSmoothing ?? "off", camera.scale);
+    return { points: out.points, pressures: keptPressures(out.pressures, out.points.length / 2) };
   };
 
   const onPointerUp = (e?: KonvaEventObject<PointerEvent>) => {
@@ -986,7 +1003,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setSelection([c.id]);
     } else if (g.kind === "pen") {
       if (g.points.length < 4) return;
-      const pts = smoothStroke(g.points, props.penSmoothing ?? "off", camera.scale);
+      const { points: pts, pressures } = penLine(g);
       const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1);
       const x = Math.min(...xs), y = Math.min(...ys);
       const el = makeElement("pen", x, y) as PenElement;
@@ -996,6 +1013,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         stroke: tipColor(g.tip, penColor),
         strokeWidth: penWidth, opacity: TIP_BY_ID[g.tip].opacity, fill: "transparent",
         ...(g.tip !== "pen" ? { tip: g.tip } : {}),
+        ...(pressures ? { pressures } : {}),
       });
       api.add([el]);
     }
@@ -1388,11 +1406,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               if (!preciseEraser || gesture?.kind !== "erase") return null;
               // Precise eraser: show what will be left of the stroke as the eraser moves over it.
               const pen = shown(raw) as PenElement;
-              const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [pen.points];
+              const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [{ points: pen.points, pressures: pen.pressures }];
               return (
                 <Group key={raw.id} x={pen.x} y={pen.y} rotation={pen.rotation ?? 0} listening={false}>
-                  {left.map((pts, i) => (
-                    <PenStroke key={i} points={pts} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
+                  {left.map((piece, i) => (
+                    <PenStroke key={i} points={piece.points} pressures={piece.pressures} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
                   ))}
                 </Group>
               );
@@ -1472,7 +1490,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           )}
           {gesture?.kind === "pen" && (
             // Shown smoothed as it is drawn, so the line you see is the line that gets saved.
-            <PenStroke points={smoothStroke(gesture.points, props.penSmoothing ?? "off", camera.scale)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
+            <PenStroke {...penLine(gesture)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
               opacity={TIP_BY_ID[gesture.tip].opacity} />
           )}
           {gesture?.kind === "line" && (

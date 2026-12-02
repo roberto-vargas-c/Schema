@@ -376,7 +376,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
-          <PenStroke points={p.points} stroke={p.stroke} width={p.strokeWidth} tip={p.tip} opacity={p.opacity ?? 1} />
+          <PenStroke points={p.points} pressures={p.pressures} stroke={p.stroke} width={p.strokeWidth} tip={p.tip} opacity={p.opacity ?? 1} />
         </Group>
       );
     }

@@ -110,6 +110,8 @@ export interface PenElement extends BaseElement {
   strokeWidth: number;
   /** Pen tip it was drawn with ("pencil", "marker", …); none for the plain pen. See penTips.ts. */
   tip?: string;
+  /** Stylus pressure (0–1) at each point, for strokes drawn with pressure; none for mouse and touch. See pressure.ts. */
+  pressures?: number[];
 }
 
 /** Real-world scale of a plan: `metersPerPx` meters per world pixel when the element is `refWidth` wide. */
