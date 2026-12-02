@@ -21,6 +21,8 @@ export type BoardPrefs = {
   autoImageQuality: boolean;
   /** How much pen strokes are smoothed (set in the pen menu). */
   penSmoothing: Smoothing;
+  /** A stylus's pressure changes the width of pen strokes (set in the pen menu). */
+  penPressure: boolean;
   /** Eraser wipes only the ink under it ("precise") or whole strokes ("stroke"). */
   eraserMode: "precise" | "stroke";
 };
@@ -37,6 +39,7 @@ export const DEFAULT_PREFS: BoardPrefs = {
   reduceMotion: false,
   autoImageQuality: true,
   penSmoothing: "off",
+  penPressure: true,
   eraserMode: "precise",
 };
 

@@ -14,12 +14,13 @@ const PLACE = "absolute left-3 top-[4.25rem] z-10 sm:left-16 sm:top-1/2 sm:ml-2 
 
 /**
  * Side palette for the pen and highlighter: tips, the eraser, colors, a color wheel with eyedropper,
- * stroke widths and smoothing. `tip` is "eraser" while the eraser is on (it has no colors, widths or smoothing).
+ * stroke widths, smoothing and stylus pressure. `tip` is "eraser" while the eraser is on (it has no colors, widths or smoothing).
  */
-export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing, eraserMode = "precise", setEraserMode }: {
+export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing, pressure = true, setPressure, eraserMode = "precise", setEraserMode }: {
   tip: PenTip | "eraser"; setTip: (t: PenTip | "eraser") => void;
   color: string; setColor: (c: string) => void; width: number; setWidth: (w: number) => void;
   smoothing?: Smoothing; setSmoothing?: (s: Smoothing) => void;
+  pressure?: boolean; setPressure?: (on: boolean) => void;
   eraserMode?: EraserMode; setEraserMode?: (m: EraserMode) => void;
 }) {
   const [wheel, setWheel] = useState(false);
@@ -61,6 +62,20 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
               </button>
             ))}
           </div>
+        </>}
+        {setPressure && !erasing && def.pressure && <>
+          <div className="mx-1 my-0.5 h-px bg-slate-100" />
+          <button role="switch" aria-checked={pressure} aria-label="Pen pressure"
+            title={pressure ? "Pressure on: with a stylus, pressing harder draws a thicker line" : "Pressure off: the line keeps an even width"}
+            onClick={() => setPressure(!pressure)}
+            className={`flex h-9 w-9 flex-col items-center justify-center gap-0.5 rounded-md ${pressure ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "text-slate-500 hover:bg-slate-100"}`}>
+            <svg width="20" height="10" viewBox="0 0 20 10" fill="currentColor" aria-hidden>
+              {pressure
+                ? <path d="M1 6.5 C5 6.3 8 2.5 12 2.6 C15.5 2.7 17.5 4.6 19 5.2 C17.5 5.8 15.5 7.6 12 7.6 C8 7.5 5 6.9 1 6.5 Z" />
+                : <rect x="1" y="4" width="18" height="2.2" rx="1.1" />}
+            </svg>
+            <span className="text-[8px] font-medium leading-none tracking-tight">Pressure</span>
+          </button>
         </>}
       </div>
       {erasing && setEraserMode && (
