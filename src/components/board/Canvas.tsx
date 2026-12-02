@@ -181,6 +181,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const penWidth = props.penWidth ?? TIP_BY_ID[penTip].defaultWidth;
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  /** Holds the in-place text editor, so a live zoom moves and scales it together with the canvas. */
+  const editLayerRef = useRef<HTMLDivElement>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const [gesture, setGesture] = useState<Gesture | null>(null);
@@ -299,6 +301,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const showLive = useCallback(() => {
     const l = live.current, el = stageRef.current?.container(), box = containerRef.current;
     if (!el) return;
+    // The text editor is placed from the drawn camera like the canvas, so it gets the same on-screen transform.
+    const layers = [el, editLayerRef.current].filter((n): n is HTMLDivElement => !!n);
     const base = cameraRef.current;
     // HTML pinned to the board (comment pins, reactions) is placed from these variables, so it moves with the scaled canvas
     // while staying the same size on screen.
@@ -306,10 +310,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     box?.style.setProperty("--cam-x", `${cssNum(cam.x)}px`);
     box?.style.setProperty("--cam-y", `${cssNum(cam.y)}px`);
     box?.style.setProperty("--cam-s", cssNum(cam.scale, 6));
-    if (!l || l.cam === base) { el.style.transform = ""; el.style.transformOrigin = ""; return; }
+    if (!l || l.cam === base) {
+      for (const n of layers) { n.style.transform = ""; n.style.transformOrigin = ""; }
+      return;
+    }
     const k = l.cam.scale / base.scale;
-    el.style.transformOrigin = "0 0";
-    el.style.transform = `matrix(${k}, 0, 0, ${k}, ${l.cam.x - base.x * k}, ${l.cam.y - base.y * k})`;
+    for (const n of layers) {
+      n.style.transformOrigin = "0 0";
+      n.style.transform = `matrix(${k}, 0, 0, ${k}, ${l.cam.x - base.x * k}, ${l.cam.y - base.y * k})`;
+    }
     if (box) {
       const g = gridStep(l.cam.scale);
       box.style.backgroundSize = `${g}px ${g}px`;
@@ -436,15 +445,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     endExport: () => setExportRects(null),
   }), [zoomAround, size, camera, elements, setCamera, toWorld, byId]);
 
-  const onWheel = (e: KonvaEventObject<WheelEvent>) => {
-    e.evt.preventDefault();
-    const p = stageRef.current?.getPointerPosition();
-    if (!p) return;
-    onManualCamera?.();
-    const ev = e.evt;
+  const onWheel = (e: KonvaEventObject<WheelEvent>) => wheel(e.evt);
+  const wheel = (ev: WheelEvent) => {
+    ev.preventDefault();
     // The point under the pointer on screen (the canvas may be scaled on screen mid-zoom, so not Konva's pointer position).
     const box = containerRef.current?.getBoundingClientRect();
-    const sx = box ? ev.clientX - box.left : p.x, sy = box ? ev.clientY - box.top : p.y;
+    if (!box) return;
+    onManualCamera?.();
+    const sx = ev.clientX - box.left, sy = ev.clientY - box.top;
     // Pinch on a trackpad arrives as ctrl+wheel. Otherwise the setting decides: "auto" zooms with a
     // mouse wheel and pans with two fingers on a trackpad, which is told apart by its small, smooth deltas.
     const mouseWheel = ev.deltaMode === 1 || (ev.deltaX === 0 && Math.abs(ev.deltaY) >= 40 && Number.isInteger(ev.deltaY));
@@ -458,6 +466,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       queueCamera((c) => ({ ...c, x: c.x - ev.deltaX, y: c.y - ev.deltaY }));
     }
   };
+
+  // The text editor sits above the canvas, so wheel and pinch over it would never reach the stage: zoom and pan from there too.
+  const wheelRef = useRef(wheel);
+  wheelRef.current = wheel;
+  useEffect(() => {
+    const el = editLayerRef.current;
+    if (!el) return;
+    const f = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener("wheel", f, { passive: false });
+    return () => el.removeEventListener("wheel", f);
+  }, []);
 
   // ── Touch: two-finger pinch to zoom and pan (iPad, touch screens); Safari trackpad pinch ──
   const pinch = useRef<{ pts: Map<number, { x: number; y: number }>; start?: { d: number; mx: number; my: number; cam: Camera } }>({ pts: new Map() });
@@ -1463,6 +1482,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         </Layer>
       </Stage>
 
+      {/* Zero-size layer at the canvas origin: it takes the live-zoom transform without covering the board. */}
+      <div ref={editLayerRef} className="absolute left-0 top-0 h-0 w-0">
       {editing && (
         <textarea
           ref={textareaRef}
@@ -1491,6 +1512,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           style={editorStyle()}
         />
       )}
+      </div>
 
       {sizedBox && (
         <div className="pointer-events-none absolute left-0 top-0 z-[5] whitespace-nowrap rounded bg-slate-800/85 px-1.5 py-0.5 text-[11px] tabular-nums text-white"
