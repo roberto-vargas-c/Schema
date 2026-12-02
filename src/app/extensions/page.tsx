@@ -89,6 +89,7 @@ const EXTENSIONS: Extension[] = [
       "Match the materials and light of a reference picture",
       "Up to four options at once, then variations of the one you like",
       "Circle a part with the pen and repaint just that part",
+      "Upscale a render 2× with Magnific, for print",
     ],
   },
 ];

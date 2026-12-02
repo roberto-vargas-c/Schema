@@ -85,7 +85,7 @@ export interface PluginMeta {
   /** A sheet (or the frame of sheets) sent from a Keystone project, so markup on it can go back there. */
   keystone?: { project: string; projectName?: string; sheet?: string };
   /** AI render: a picture made from the board (a render, a variation or a repaint), what it was asked for, and what it started from. */
-  render?: { kind: "render" | "variation" | "edit"; prompt: string; style?: string; of?: string };
+  render?: { kind: "render" | "variation" | "edit" | "upscale"; prompt: string; style?: string; of?: string };
   /** When this sheet's markup was last sent to Keystone (ISO time). */
   sentToKeystone?: string;
 }

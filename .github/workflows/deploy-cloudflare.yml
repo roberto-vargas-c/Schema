@@ -76,6 +76,7 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           FAL_KEY: ${{ secrets.FAL_KEY }}
+          MAGNIFIC_API_KEY: ${{ secrets.MAGNIFIC_API_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -88,7 +89,7 @@ jobs:
         run: |
           has_auth=$(npx wrangler secret list --format json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).some(x=>x.name==="AUTH_SECRET")?1:0)}catch{console.log(0)}})')
           node -e '
-            const keys = ["AUTH_SECRET","ANTHROPIC_API_KEY","FAL_KEY","RESEND_API_KEY","EMAIL_FROM","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","MIRO_CLIENT_ID","MIRO_CLIENT_SECRET"];
+            const keys = ["AUTH_SECRET","ANTHROPIC_API_KEY","FAL_KEY","MAGNIFIC_API_KEY","RESEND_API_KEY","EMAIL_FROM","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","MIRO_CLIENT_ID","MIRO_CLIENT_SECRET"];
             const out = Object.fromEntries(keys.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
             if (!out.AUTH_SECRET && process.argv[1] !== "1") out.AUTH_SECRET = require("crypto").randomBytes(32).toString("base64url");
             require("fs").writeFileSync(process.env.RUNNER_TEMP + "/worker-secrets.json", JSON.stringify(out));
