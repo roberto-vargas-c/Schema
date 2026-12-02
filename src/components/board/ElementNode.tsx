@@ -116,18 +116,32 @@ function ImageShape({ el, small }: { el: ImageElement; small: boolean }) {
   );
 }
 
+const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+let emojiMeasure: CanvasRenderingContext2D | null = null;
+/** Width of an emoji drawn at 100px. Fonts differ a lot: Segoe UI Emoji (Windows) is about 137px wide, Noto about 117px. */
+function emojiWidthAt100(emoji: string) {
+  emojiMeasure ??= document.createElement("canvas").getContext("2d");
+  if (!emojiMeasure) return 100;
+  emojiMeasure.font = `100px ${EMOJI_FONT}`;
+  return emojiMeasure.measureText(emoji).width || 100;
+}
+
+/** A big emoji, sized to fit its box. Konva drops a line that is wider than the text box, so the font size must keep the emoji inside it. */
+function EmojiSticker({ el, emoji }: { el: StickerElement; emoji: string }) {
+  const w100 = useMemo(() => emojiWidthAt100(emoji), [emoji]);
+  const fs = Math.min(Math.min(el.width, el.height) * 0.8, (el.width * 0.98 * 100) / w100);
+  return (
+    <>
+      <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
+      <Text text={emoji} width={el.width} height={el.height} fontSize={fs} lineHeight={1} wrap="none" align="center" verticalAlign="middle"
+        fontFamily={EMOJI_FONT} fill="#111827" listening={false} />
+    </>
+  );
+}
+
 function StickerShape({ el }: { el: StickerElement }) {
   const img = useImage(el.sticker ? stickerUrl(el.sticker) ?? "" : "");
-  if (el.emoji) {
-    const fs = Math.min(el.width, el.height) * 0.8;
-    return (
-      <>
-        <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
-        <Text text={el.emoji} width={el.width} height={el.height} fontSize={fs} lineHeight={1} wrap="none" align="center" verticalAlign="middle"
-          fontFamily="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif" fill="#111827" listening={false} />
-      </>
-    );
-  }
+  if (el.emoji) return <EmojiSticker el={el} emoji={el.emoji} />;
   return img ? <KImage image={img} width={el.width} height={el.height} /> : <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />;
 }
 
