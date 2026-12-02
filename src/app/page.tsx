@@ -59,7 +59,7 @@ export default async function Home() {
           title={<>Pencil, liner, marker.<br /><em>Like on paper.</em></>}
           body="Draw the way you would on a roll of trace: a grainy pencil, a fine liner, a felt marker and a highlighter, in any color from the palette or the wheel. Hold Shift for a straight line, and the eraser takes back what you don't want."
           points={["Pencil, liner, marker, highlighter and eraser", "Color wheel and eyedropper", "Smart guides snap items into line"]}
-          shot={{ src: "/landing/pens.webp", alt: "The pen menu open on a board, with pencil, liner, marker and highlighter strokes", caption: "Pens · 1:1" }}
+          shot={{ src: "/landing/clips/draw.webp", clip: "/landing/clips/draw", alt: "Sketching a house with the pencil, a tree with the marker and a ground line with the fine liner, then adding a sticky note with an arrow to the door", caption: "Pens · 1:1" }}
         />
 
         <Feature
@@ -68,7 +68,7 @@ export default async function Home() {
           title={<>Lay one plan<br /><em>over another.</em></>}
           body="Select two plans and Tracing paper stacks them at the same real scale, each in its own color on see-through paper. Slide the opacity, nudge the top sheet into place, or add a sheet of yellow trace to sketch the next move."
           points={["Overlay at real scale", "A color and opacity per layer", "Side by side in one click"]}
-          shot={{ src: "/landing/tracing-paper.webp", alt: "Two floor plan options overlaid in red and blue with the Tracing paper panel open", caption: "Ground floor · 1:100" }}
+          shot={{ src: "/landing/clips/trace.webp", clip: "/landing/clips/trace", alt: "Two floor plan options overlaid in red and blue with Tracing paper, faded, then sketched over on a sheet of yellow trace", caption: "Ground floor · 1:100" }}
           more={{ href: "/extensions#tracing-paper", label: "Tracing paper" }}
         />
 
@@ -77,7 +77,7 @@ export default async function Home() {
           title={<>From the brief<br /><em>to bubbles.</em></>}
           body="Paste the room program and every room becomes a bubble sized to its area at the board's scale. Link them as must be next to, nice to be near or keep apart, then send the program and its adjacencies to Keystone to lay out the massing."
           points={["Bubbles sized to real area", "Three kinds of adjacency", "Send to Keystone"]}
-          shot={{ src: "/landing/bubble-diagram.webp", alt: "A bubble diagram of a research building, with rooms sized by area and linked by adjacency", caption: "Brief" }}
+          shot={{ src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Brief" }}
           more={{ href: "/extensions#bubble-diagram", label: "Bubble diagram" }}
         />
 
@@ -87,7 +87,7 @@ export default async function Home() {
           title={<>Pin it up.<br /><em>Talk it through.</em></>}
           body="Put the sheets up as a crit wall, stamp each one Approved, Revise or Question with a note, and keep a decision log of every verdict. Then present the wall frame by frame, with everyone following along."
           points={["Stamps with notes", "A decision log that keeps every verdict", "Present to everyone"]}
-          shot={{ src: "/landing/crit-wall.webp", alt: "Three plan options pinned on a crit wall, stamped Revise and Approved, above a decision log", caption: "Crit" }}
+          shot={{ src: "/landing/clips/crit.webp", clip: "/landing/clips/crit", alt: "Three plan options pinned up as a crit wall and stamped Revise, Question and Approved, filling the decision log", caption: "Crit" }}
           more={{ href: "/extensions#crit-wall", label: "Crit wall" }}
         />
 
@@ -104,7 +104,7 @@ export default async function Home() {
               </p>
             </div>
             <div className={styles.split}>
-              <Shot src="/landing/voting.webp" alt="A retrospective board during a vote, following a colleague's view" caption="Retro · live" tilt="right" />
+              <Shot src="/landing/clips/together.webp" clip="/landing/clips/together" alt="A colleague's named cursor adds a sticky note live while a comment is pinned to another note" caption="Crit notes · live" tilt="right" />
               <ul className={styles.miniGrid}>
                 <Mini title="Live cursors" text="Names on every pointer, and highlights of what others have selected." />
                 <Mini title="Comments" text="Pinned to the canvas, with replies and resolve." />
@@ -168,7 +168,7 @@ function Feature({ sheet, title, body, points, shot, flip, more }: {
   title: React.ReactNode;
   body: string;
   points: string[];
-  shot: { src: string; alt: string; caption: string };
+  shot: { src: string; clip?: string; alt: string; caption: string };
   flip?: boolean;
   more?: { href: string; label: string };
 }) {

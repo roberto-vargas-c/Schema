@@ -26,7 +26,7 @@ type Group = {
   title: React.ReactNode;
   body: string;
   items: FeatureItem[];
-  shot?: { src: string; alt: string; caption: string };
+  shot?: { src: string; clip?: string; alt: string; caption: string };
 };
 
 const GROUPS: Group[] = [
@@ -35,7 +35,7 @@ const GROUPS: Group[] = [
     label: "Draw",
     title: <>Draw and <em>sketch.</em></>,
     body: "An endless canvas with the tools of a drawing desk, plus the notes, shapes and connectors of a whiteboard.",
-    shot: { src: "/landing/pens.webp", alt: "Pencil, liner, marker and highlighter strokes with the pen menu open", caption: "Pens · 1:1" },
+    shot: { src: "/landing/clips/draw.webp", clip: "/landing/clips/draw", alt: "Sketching a house with the pencil, a tree with the marker and a ground line with the fine liner, then adding a sticky note with an arrow to the door", caption: "Pens · 1:1" },
     items: [
       { icon: <Pencil size={I} />, title: "Pencil, liner and marker", text: "Three pen tips with real texture, in several thicknesses. Hold Shift for a straight line." },
       { icon: <Highlighter size={I} />, title: "Highlighter", text: "See-through strokes to pick out what matters on a plan." },
@@ -53,6 +53,7 @@ const GROUPS: Group[] = [
     label: "Plans",
     title: <>Plans <em>at scale.</em></>,
     body: "Bring the drawings in, tell the board their scale, and measure, draw walls and redline on top.",
+    shot: { src: "/landing/clips/plans.webp", clip: "/landing/clips/plans", alt: "On a scaled floor plan, the living room's area is measured, furniture and a toilet are placed at real size, and a bedroom is measured across", caption: "Flat · 1:100" },
     items: [
       { icon: <FileUp size={I} />, title: "Import PDF plans", text: "Every page becomes a locked sheet, rendered right in the browser." },
       { icon: <Scale size={I} />, title: "Set the scale", text: "Enter 1:100 for a PDF, or draw over a dimension you know." },
@@ -67,7 +68,7 @@ const GROUPS: Group[] = [
     label: "Together",
     title: <>Work <em>together.</em></>,
     body: "Everyone on the same board at once, with the tools to run a workshop or a crit.",
-    shot: { src: "/landing/voting.webp", alt: "A retrospective board during a vote, following a colleague's view", caption: "Retro · live" },
+    shot: { src: "/landing/clips/together.webp", clip: "/landing/clips/together", alt: "A colleague's named cursor adds a sticky note live while a comment is pinned to another note", caption: "Crit notes · live" },
     items: [
       { icon: <MousePointer2 size={I} />, title: "Live cursors", text: "Real-time editing, with names on cursors and who is selecting what." },
       { icon: <MessageSquare size={I} />, title: "Comments", text: "Pinned to the canvas, with replies and resolve." },
@@ -113,6 +114,7 @@ const GROUPS: Group[] = [
     label: "Workspace",
     title: <>Your studio's <em>workspace.</em></>,
     body: "Workspaces, teams and folders to keep projects apart, with the controls an office needs.",
+    shot: { src: "/landing/clips/templates.webp", clip: "/landing/clips/templates", alt: "The template gallery open on Architecture, and the Brief and room program template added to the board", caption: "Templates" },
     items: [
       { icon: <Users size={I} />, title: "Workspaces and teams", text: "Owner, admin, member and viewer roles, and teams with leads." },
       { icon: <Folder size={I} />, title: "Folders", text: "Group a workspace's boards by project." },
@@ -171,7 +173,7 @@ export default function FeaturesPage() {
               </p>
               <Link className={styles.more} href="/extensions">See the extensions <ArrowRight size={14} aria-hidden /></Link>
             </div>
-            <Shot src="/landing/tracing-paper.webp" alt="Two floor plan options overlaid with the Tracing paper panel open" caption="Overlay · 1:100" tilt="right" />
+            <Shot src="/landing/clips/trace.webp" clip="/landing/clips/trace" alt="Two floor plan options overlaid in red and blue with Tracing paper, faded, then sketched over on a sheet of yellow trace" caption="Overlay · 1:100" tilt="right" />
           </div>
         </section>
 
