@@ -16,9 +16,12 @@ import { fetchPublic, readLimited } from "@/lib/safeFetch";
 //  fal.ai (https://fal.ai), with FAL_KEY: Nano Banana edit for renders, variations and whole-picture edits, FLUX.1 [pro] Fill for
 //  repaints. No upscaling.
 //
-// With both keys, Magnific is used unless RENDER_PROVIDER is "fal".
+// With both keys, Magnific is used unless RENDER_PROVIDER is "fal". Someone who connected their own Magnific account (their API key,
+// see MagnificConnection) renders with that key instead, on their own credits.
 
 export type Provider = "magnific" | "fal";
+/** Which service a render goes to, and with whose key. */
+export type Creds = { provider: Provider; key: string; own?: boolean };
 
 export function renderProvider(): Provider | null {
   const m = !!process.env.MAGNIFIC_API_KEY, f = !!process.env.FAL_KEY;
@@ -26,6 +29,12 @@ export function renderProvider(): Provider | null {
   return m ? "magnific" : f ? "fal" : null;
 }
 export const renderEnabled = () => renderProvider() !== null;
+
+/** The server's own key, if it has one. */
+export function serverCreds(): Creds | null {
+  const p = renderProvider();
+  return p ? { provider: p, key: (p === "magnific" ? process.env.MAGNIFIC_API_KEY : process.env.FAL_KEY)! } : null;
+}
 
 export class RenderError extends Error {
   constructor(message: string, public status = 502) { super(message); }
@@ -87,8 +96,8 @@ async function several(n: number, one: () => Promise<string[]>) {
 const magnificUrl = (path: string) => `${process.env.MAGNIFIC_API_URL || "https://api.magnific.com"}${path}`;
 
 /** Starts a Magnific task and waits for it (Magnific's tasks are asynchronous: CREATED → IN_PROGRESS → COMPLETED or FAILED). */
-async function magnific(path: string, body: Record<string, unknown>): Promise<string[]> {
-  const headers = { "x-magnific-api-key": process.env.MAGNIFIC_API_KEY!, "content-type": "application/json", accept: "application/json" };
+async function magnific(key: string, path: string, body: Record<string, unknown>): Promise<string[]> {
+  const headers = { "x-magnific-api-key": key, "content-type": "application/json", accept: "application/json" };
   const res = await post("magnific", magnificUrl(path), { headers, body: JSON.stringify(body) }, 60_000);
   if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
   type Task = { data?: { task_id?: string; status?: string; generated?: string[]; has_nsfw?: boolean[] } };
@@ -140,10 +149,10 @@ function mysticPrompt(o: { prompt: string; style?: string; variation: boolean })
 const FAL_RENDER_MODEL = () => process.env.RENDER_MODEL || "fal-ai/nano-banana/edit";
 const FAL_EDIT_MODEL = () => process.env.RENDER_EDIT_MODEL || "fal-ai/flux-pro/v1/fill";
 
-async function fal(model: string, input: Record<string, unknown>): Promise<string[]> {
+async function fal(key: string, model: string, input: Record<string, unknown>): Promise<string[]> {
   // FAL_RUN_URL only for testing against a stand-in service
   const res = await post("fal", `${process.env.FAL_RUN_URL || "https://fal.run"}/${model}`, {
-    headers: { Authorization: `Key ${process.env.FAL_KEY}`, "content-type": "application/json" },
+    headers: { Authorization: `Key ${key}`, "content-type": "application/json" },
     // sync_mode: the pictures come back in the answer and fal doesn't keep them in its request history.
     body: JSON.stringify({ ...input, sync_mode: true }),
   }, 150_000);
@@ -175,10 +184,10 @@ export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fide
 type RenderIn = { image: string; reference?: string; prompt: string; style?: string; fidelity: Fidelity; variation: boolean; aspect: string; count: number };
 
 /** Renders (or variations of a render) from the picture of the selection, and an optional reference picture for the look. */
-export async function render(o: RenderIn): Promise<string[]> {
-  if (renderProvider() === "magnific") {
+export async function render(o: RenderIn, c: Creds): Promise<string[]> {
+  if (c.provider === "magnific") {
     const style = o.variation ? o.image : o.reference;
-    return several(o.count, () => magnific("/v1/ai/mystic", {
+    return several(o.count, () => magnific(c.key, "/v1/ai/mystic", {
       prompt: mysticPrompt(o),
       structure_reference: base64Of(o.image),
       structure_strength: o.variation ? 80 : STRUCTURE[o.fidelity],
@@ -188,7 +197,7 @@ export async function render(o: RenderIn): Promise<string[]> {
       aspect_ratio: nearestNamed(o.aspect, MYSTIC_RATIOS),
     }));
   }
-  return fal(FAL_RENDER_MODEL(), {
+  return fal(c.key, FAL_RENDER_MODEL(), {
     prompt: renderPrompt({ ...o, reference: !!o.reference && !o.variation }),
     image_urls: o.reference && !o.variation ? [o.image, o.reference] : [o.image],
     num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg",
@@ -199,11 +208,11 @@ export async function render(o: RenderIn): Promise<string[]> {
  * Repaints what the mask marks (white, same size as the picture) as the prompt says; without a mask, edits the whole picture.
  * `marked` is the picture with the marked part highlighted in magenta, for a service that has no masks.
  */
-export async function repaint(o: { image: string; mask?: string; marked?: string; prompt: string; aspect: string; count: number }) {
+export async function repaint(o: { image: string; mask?: string; marked?: string; prompt: string; aspect: string; count: number }, c: Creds) {
   const whole = clean(`Edit this architectural image: ${o.prompt}. Keep everything else, the building, the viewpoint and the framing exactly as it is.`);
-  if (renderProvider() === "magnific") {
+  if (c.provider === "magnific") {
     const marked = o.mask && o.marked;
-    return several(o.count, () => magnific("/v1/ai/text-to-image/flux-2-klein", {
+    return several(o.count, () => magnific(c.key, "/v1/ai/text-to-image/flux-2-klein", {
       prompt: marked
         ? clean(`Edit the first image. Change only the area that is highlighted in magenta in the second image: ${o.prompt}.
             Keep everything outside that area exactly as it is, with the same viewpoint, framing, light and style. The result shows no magenta.`)
@@ -216,17 +225,17 @@ export async function repaint(o: { image: string; mask?: string; marked?: string
       safety_tolerance: 2,
     }));
   }
-  if (!o.mask) return fal(FAL_RENDER_MODEL(), { prompt: whole, image_urls: [o.image], num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg" });
-  return fal(FAL_EDIT_MODEL(), {
+  if (!o.mask) return fal(c.key, FAL_RENDER_MODEL(), { prompt: whole, image_urls: [o.image], num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg" });
+  return fal(c.key, FAL_EDIT_MODEL(), {
     prompt: clean(`${o.prompt}. Match the style, light and perspective of the rest of the image.`),
     image_url: o.image, mask_url: o.mask, num_images: o.count, output_format: "jpeg", safety_tolerance: "2",
   });
 }
 
 /** Upscales a picture 2× with Magnific's creative upscaler, keeping it close to the original. Magnific only. */
-export async function upscale(o: { image: string; prompt: string }) {
-  if (renderProvider() !== "magnific") throw new RenderError("Upscaling needs Magnific. An admin needs to add MAGNIFIC_API_KEY.", 503);
-  return magnific("/v1/ai/image-upscaler", {
+export async function upscale(o: { image: string; prompt: string }, c: Creds) {
+  if (c.provider !== "magnific") throw new RenderError("Upscaling needs Magnific. Connect your Magnific account in the AI render panel.", 503);
+  return magnific(c.key, "/v1/ai/image-upscaler", {
     image: base64Of(o.image),
     scale_factor: "2x",
     optimized_for: "standard",
@@ -234,4 +243,22 @@ export async function upscale(o: { image: string; prompt: string }) {
     creativity: 0,
     resemblance: 3,
   });
+}
+
+/**
+ * Checks a Magnific API key without spending credits (listing its FLUX.2 Klein tasks): true when Magnific accepts it, false when it
+ * rejects it. Throws when Magnific can't be reached.
+ */
+export async function magnificKeyWorks(key: string): Promise<boolean> {
+  let res: Response;
+  try {
+    res = await fetch(magnificUrl("/v1/ai/text-to-image/flux-2-klein"), {
+      headers: { "x-magnific-api-key": key, accept: "application/json" }, signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new RenderError("Couldn't reach Magnific. Try again.");
+  }
+  if (res.status === 401 || res.status === 403) return false;
+  if (!res.ok) throw new RenderError("Magnific couldn't check the key right now. Try again.");
+  return true;
 }

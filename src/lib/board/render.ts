@@ -59,3 +59,25 @@ export function renderCaption(kind: "render" | "variation" | "edit" | "upscale",
   const p = prompt.trim().replace(/\s+/g, " ");
   return [what, s, p.length > 90 ? `${p.slice(0, 88)}…` : p].filter(Boolean).join(" · ");
 }
+
+export type RenderKind = "render" | "variation" | "edit" | "upscale";
+export type Cost = { credits?: number; cents?: number };
+
+/**
+ * What one picture is estimated to cost. Magnific: its published credit table (magnific.com/ai/docs/ai-image-generator-credits):
+ * Mystic 50 a picture, 100 with a style reference (variations always use one), FLUX.2 Klein 10 to 45 (counted as 45); it publishes no
+ * credit figure for the upscaler. fal.ai: its prices in US cents (Nano Banana edit $0.04, FLUX Fill about $0.09 at 1536 px).
+ */
+export function costOf(provider: "magnific" | "fal", kind: RenderKind, withReference = false): Cost {
+  if (provider === "fal") return kind === "upscale" ? {} : { cents: kind === "edit" ? 9 : 4 };
+  if (kind === "upscale") return {};
+  if (kind === "edit") return { credits: 45 };
+  return { credits: kind === "variation" || withReference ? 100 : 50 };
+}
+
+/** "≈ 100 credits", "≈ $0.08" or "" for a number of pictures. */
+export function costLabel(c: Cost, n = 1) {
+  if (c.credits != null) return `≈ ${(c.credits * n).toLocaleString("en")} credits`;
+  if (c.cents != null) return `≈ $${((c.cents * n) / 100).toFixed(2)}`;
+  return "";
+}

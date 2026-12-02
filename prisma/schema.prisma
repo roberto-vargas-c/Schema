@@ -62,6 +62,8 @@ model User {
   miro        MiroConnection[]
   appTokens   AppToken[]
   keystone    KeystoneConnection?
+  magnific    MagnificConnection?
+  renderUses  RenderUse[]
 }
 
 model Workspace {
@@ -402,4 +404,42 @@ model KeystoneConnection {
   updatedAt    DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The person's own Magnific account ("Connect Magnific" in the AI render plug-in): AI renders they make use its credits.
+/// Magnific's API has no sign-in flow for apps, only API keys, so this is the key they pasted. One per person.
+model MagnificConnection {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  /// Sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
+  keyEnc    String
+  /// The key's last 4 characters, to tell keys apart
+  keyHint   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One AI render request (render, variations, repaint, upscale): what it made and what it is estimated to have cost. Feeds the credits
+/// counter in the AI render plug-in and the daily limit on the server's own key. Magnific doesn't report the cost of a call, so
+/// `credits` is the estimate from its published credit table (see src/lib/board/render.ts).
+model RenderUse {
+  id        String   @id @default(cuid())
+  userId    String
+  boardId   String
+  kind      String
+  provider  String
+  images    Int
+  /// Estimated Magnific credits; null when the service bills in money (fal.ai) or publishes no figure (upscaler)
+  credits   Int?
+  /// Estimated US cents, for fal.ai
+  cents     Int?
+  /// Made with the person's own connected key rather than the server's
+  own       Boolean
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

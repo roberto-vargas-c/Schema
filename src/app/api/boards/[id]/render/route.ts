@@ -1,23 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { RENDER_STYLES } from "@/lib/board/render";
-import { RenderError, dataUri, render, renderEnabled, renderProvider, repaint, upscale } from "@/lib/render";
+import { RENDER_STYLES, costOf, type RenderKind } from "@/lib/board/render";
+import { RenderError, dataUri, render, repaint, upscale } from "@/lib/render";
+import { PER_DAY, credsFor, usageSummary, usedToday } from "@/lib/renderUsage";
 
-const PER_DAY = Number(process.env.RENDER_IMAGES_PER_DAY ?? 100);
 const MAX_BYTES = 8 * 1024 * 1024;
 const PICTURE = new Set(["image/png", "image/jpeg", "image/webp"]);
-const made = new Map<string, number[]>();
-
-/** Pictures this person made in the last 24 hours (per server process, like the AI assist limit). */
-function used(userId: string) {
-  const now = Date.now();
-  const list = made.get(userId) ?? [];
-  // trimmed in place, so requests running at the same time share one list
-  while (list.length && now - list[0] >= 86_400_000) list.shift();
-  made.set(userId, list);
-  return list;
-}
+/** Pictures asked for and not yet made, per person, so requests running side by side can't pass the daily limit together. */
+const pending = new Map<string, number>();
 
 const fields = z.object({
   action: z.enum(["render", "vary", "edit", "upscale"]),
@@ -28,26 +20,38 @@ const fields = z.object({
   aspect: z.string().regex(/^\d{1,2}:\d{1,2}$/).default("1:1"),
 });
 
-/** Whether renders are set up, and how many pictures this person has left today. */
+/**
+ * What the panel needs: whether renders work for this person and through which service, whether they connected their own Magnific
+ * account, how many pictures they have left today on the server's key, and their credits counter.
+ */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const r = await boardAndAccess(id, new URL(req.url).searchParams.get("share"));
-  const provider = renderProvider();
-  if (!r?.access.canEdit || !r.user) return NextResponse.json({ enabled: renderEnabled(), provider, signedIn: false, left: 0, perDay: PER_DAY });
-  return NextResponse.json({ enabled: renderEnabled(), provider, signedIn: true, left: Math.max(0, PER_DAY - used(r.user.id).length), perDay: PER_DAY });
+  if (!r?.access.canEdit || !r.user) return NextResponse.json({ enabled: false, provider: null, signedIn: false, left: 0, perDay: PER_DAY });
+  const [creds, conn, used, usage] = await Promise.all([
+    credsFor(r.user.id), db.magnificConnection.findUnique({ where: { userId: r.user.id }, select: { keyHint: true, createdAt: true } }),
+    usedToday(r.user.id), usageSummary(r.user.id),
+  ]);
+  return NextResponse.json({
+    enabled: !!creds, provider: creds?.provider ?? null, own: !!creds?.own, signedIn: true,
+    connected: conn ? { hint: conn.keyHint, since: conn.createdAt.toISOString() } : null,
+    left: creds?.own ? null : Math.max(0, PER_DAY - used), perDay: PER_DAY, usage,
+  });
 }
 
 /**
- * Makes AI renders (and upscales, with Magnific). A form with the action, prompt, style, fidelity, count and aspect, and the pictures: `image` (the selection as the
- * board shows it, or the picture to change), optionally `reference` (a picture whose look to match), `mask` (white where to repaint) and `marked` (the picture with the
- * part to repaint highlighted, for Magnific, which has no masks).
- * Answers with the new pictures as data URIs; the board uploads them like any other picture.
+ * Makes AI renders (and upscales, with Magnific). A form with the action, prompt, style, fidelity, count and aspect, and the pictures:
+ * `image` (the selection as the board shows it, or the picture to change), optionally `reference` (a picture whose look to match),
+ * `mask` (white where to repaint) and `marked` (the picture with the part to repaint highlighted, for Magnific, which has no masks).
+ * Answers with the new pictures as data URIs (the board uploads them like any other picture) and the estimated cost.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!renderEnabled()) return NextResponse.json({ error: "AI renders aren't set up on this server. An admin needs to add MAGNIFIC_API_KEY (or FAL_KEY)." }, { status: 503 });
   const r = await boardAndAccess(id, new URL(req.url).searchParams.get("share"));
   if (!r?.access.canEdit || !r.user) return NextResponse.json({ error: "Sign in with edit access to render on this board." }, { status: 403 });
+  const userId = r.user.id;
+  const creds = await credsFor(userId);
+  if (!creds) return NextResponse.json({ error: "AI renders aren't set up yet. Connect your Magnific account, or ask an admin to add MAGNIFIC_API_KEY." }, { status: 503 });
 
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
@@ -58,6 +62,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   const f = parsed.data;
   if (f.action === "upscale") f.count = 1;
+  const kind: RenderKind = f.action === "vary" ? "variation" : f.action;
 
   const picture = async (name: string) => {
     const file = form.get(name);
@@ -68,34 +73,38 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return dataUri(await file.arrayBuffer(), file.type);
   };
 
+  let reserved = 0;
   try {
     const [image, reference, mask, marked] = [await picture("image"), await picture("reference"), await picture("mask"), await picture("marked")];
     if (!image) return NextResponse.json({ error: "Nothing to render: select something on the board." }, { status: 400 });
     if (f.action === "edit" && !f.prompt) return NextResponse.json({ error: "Say what to change." }, { status: 400 });
-    const list = used(r.user.id);
-    if (list.length + f.count > PER_DAY) {
-      return NextResponse.json({ error: list.length >= PER_DAY ? `You've made ${PER_DAY} AI pictures today. Try again tomorrow.`
-        : `You have ${PER_DAY - list.length} AI pictures left today. Ask for fewer.` }, { status: 429 });
+    if (!creds.own) {
+      const used = (await usedToday(userId)) + (pending.get(userId) ?? 0);
+      if (used + f.count > PER_DAY) {
+        return NextResponse.json({ error: used >= PER_DAY ? `You've made ${PER_DAY} AI pictures today. Try again tomorrow, or connect your own Magnific account.`
+          : `You have ${PER_DAY - used} AI pictures left today. Ask for fewer.` }, { status: 429 });
+      }
+      reserved = f.count;
+      pending.set(userId, (pending.get(userId) ?? 0) + reserved);
     }
-    // Counted before the call, so parallel requests can't go over the limit; given back if nothing comes out.
-    const stamps = Array.from({ length: f.count }, () => Date.now());
-    list.push(...stamps);
-    try {
-      const images = f.action === "upscale" ? await upscale({ image, prompt: f.prompt })
-        : f.action === "edit" ? await repaint({ image, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count })
-        : await render({
-          image, reference: f.action === "render" ? reference : undefined, aspect: f.aspect, count: f.count,
-          prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary",
-        });
-      list.splice(list.length - f.count + images.length, f.count - images.length);
-      return NextResponse.json({ images, left: Math.max(0, PER_DAY - list.length) });
-    } catch (e) {
-      for (const s of stamps) { const i = list.lastIndexOf(s); if (i >= 0) list.splice(i, 1); }
-      throw e;
-    }
+    const withReference = f.action === "render" && !!reference;
+    const images = f.action === "upscale" ? await upscale({ image, prompt: f.prompt }, creds)
+      : f.action === "edit" ? await repaint({ image, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count }, creds)
+      : await render({
+        image, reference: f.action === "render" ? reference : undefined, aspect: f.aspect, count: f.count,
+        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary",
+      }, creds);
+    const each = costOf(creds.provider, kind, withReference);
+    const cost = { credits: each.credits != null ? each.credits * images.length : null, cents: each.cents != null ? each.cents * images.length : null };
+    await db.renderUse.create({
+      data: { userId, boardId: id, kind, provider: creds.provider, images: images.length, credits: cost.credits, cents: cost.cents, own: !!creds.own },
+    });
+    return NextResponse.json({ images, cost, own: !!creds.own });
   } catch (e) {
     if (e instanceof RenderError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error("[render]", e);
     return NextResponse.json({ error: "Something went wrong." }, { status: 500 });
+  } finally {
+    if (reserved) pending.set(userId, Math.max(0, (pending.get(userId) ?? 0) - reserved));
   }
 }

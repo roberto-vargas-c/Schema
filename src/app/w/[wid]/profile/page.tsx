@@ -3,15 +3,16 @@ import { avatarUrl } from "@/lib/avatar";
 import { db } from "@/lib/db";
 import { APPS } from "@/lib/apps";
 import { ProfileForm } from "@/components/ProfileForm";
-import { disconnectApp, disconnectKeystone } from "@/app/actions/apps";
+import { disconnectApp, disconnectKeystone, disconnectMagnific } from "@/app/actions/apps";
 
 const day = (d: Date) => d.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" });
 
 export default async function ProfilePage() {
   const user = await requireUser();
-  const [tokens, keystone] = await Promise.all([
+  const [tokens, keystone, magnific] = await Promise.all([
     db.appToken.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
     db.keystoneConnection.findUnique({ where: { userId: user.id } }),
+    db.magnificConnection.findUnique({ where: { userId: user.id } }),
   ]);
   return (
     <div className="max-w-xl">
@@ -21,8 +22,8 @@ export default async function ProfilePage() {
 
       <h2 className="mb-1 mt-10 text-lg font-semibold">Connected apps</h2>
       <p className="mb-3 text-sm text-slate-500">Apps you allowed to add to your boards, and accounts your boards read from.</p>
-      {tokens.length === 0 && !keystone ? (
-        <p className="text-sm text-slate-500">None yet. Keystone can send its sheets and views here (Send to Schema), and the embed dialog on a board adds Keystone 3D models.</p>
+      {tokens.length === 0 && !keystone && !magnific ? (
+        <p className="text-sm text-slate-500">None yet. Keystone can send its sheets and views here (Send to Schema), the embed dialog on a board adds Keystone 3D models, and the AI render plug-in connects your Magnific account.</p>
       ) : (
         <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
           {tokens.map((t) => (
@@ -41,6 +42,15 @@ export default async function ProfilePage() {
                 <span className="block text-xs text-slate-500">Connected {day(keystone.createdAt)}{keystone.accountEmail ? ` · ${keystone.accountEmail}` : ""}</span>
               </span>
               <form action={disconnectKeystone}><button className="btn-ghost border border-slate-200">Disconnect</button></form>
+            </li>
+          )}
+          {magnific && (
+            <li className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+              <span>
+                AI renders use your <b>Magnific</b> credits
+                <span className="block text-xs text-slate-500">Connected {day(magnific.createdAt)} · key ending {magnific.keyHint}</span>
+              </span>
+              <form action={disconnectMagnific}><button className="btn-ghost border border-slate-200">Disconnect</button></form>
             </li>
           )}
         </ul>

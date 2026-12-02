@@ -30,7 +30,7 @@ export default function PrivacyPage() {
               <li><strong>Files you upload:</strong> pictures, PDFs and videos you add to boards.</li>
               <li><strong>Invitations:</strong> the email addresses you invite and which workspace or team they are for.</li>
               <li><strong>Workspace activity:</strong> a log of actions such as sign-ins and membership changes, with the IP address they came from, visible to workspace admins.</li>
-              <li><strong>Connected apps:</strong> if you connect Miro or Keystone, the access token for that connection, encrypted, so Schema can act for you there. You can disconnect at any time.</li>
+              <li><strong>Connected apps:</strong> if you connect Miro, Keystone or Magnific, the access token or API key for that connection, encrypted, so Schema can act for you there. You can disconnect at any time.</li>
             </ul>
           </section>
 

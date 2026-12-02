@@ -1,13 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Brush, Copy, ImagePlus, Maximize2, Sparkles, X } from "lucide-react";
+import { Brush, Coins, Copy, ExternalLink, ImagePlus, KeyRound, Maximize2, Sparkles, X } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement } from "@/lib/board/types";
-import { FIDELITY, RENDER_STYLES, nearestRatio, pixelsFor, renderCaption, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
+import { FIDELITY, RENDER_STYLES, costLabel, costOf, nearestRatio, pixelsFor, renderCaption, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 
 type Kind = "render" | "variation" | "edit" | "upscale";
-type Status = { enabled: boolean; provider: "magnific" | "fal" | null; signedIn: boolean; left: number; perDay: number };
+type Use = { kind: Kind; images: number; credits: number | null; cents: number | null; provider: string; createdAt: string };
+type Status = {
+  enabled: boolean; provider: "magnific" | "fal" | null; own?: boolean; signedIn: boolean; left: number | null; perDay: number;
+  connected?: { hint: string; since: string } | null;
+  usage?: { month: { credits: number; cents: number; images: number }; recent: Use[] };
+};
+/** "≈ 1,250 credits", "≈ $0.40", both, or "Nothing yet". */
+const monthLabel = (m: { credits: number; cents: number }) =>
+  [m.credits ? costLabel({ credits: m.credits }) : "", m.cents ? costLabel({ cents: m.cents }) : ""].filter(Boolean).join(" + ") || "Nothing yet";
+const KIND_NAME: Record<Kind, string> = { render: "Render", variation: "Variation", edit: "Repaint", upscale: "Upscale" };
+const MAGNIFIC_KEYS = "https://www.magnific.com/user/organization/api-keys";
 
 const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
   const img = new window.Image();
@@ -165,12 +175,39 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
   const [busy, setBusy] = useState<Kind | null>(null);
   const [error, setError] = useState<string | null>(null);
   const refInput = useRef<HTMLInputElement>(null);
+  const [connecting, setConnecting] = useState(false);
+  const lastCost = useRef("");
+  const [key, setKey] = useState("");
+  const [keyBusy, setKeyBusy] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
 
+  const refresh = () => fetch(`/api/boards/${ctx.boardId}/render${query}`).then((r) => r.json()).then((s: Status) => setStatus(s)).catch(() => {});
   useEffect(() => {
     let live = true;
     fetch(`/api/boards/${ctx.boardId}/render${query}`).then((r) => r.json()).then((s: Status) => live && setStatus(s)).catch(() => {});
     return () => { live = false; };
   }, [ctx.boardId, query]);
+
+  const connect = async () => {
+    setKeyBusy(true); setKeyError(null);
+    try {
+      const res = await fetch("/api/me/magnific", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: key.trim() }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "Couldn't connect");
+      setKey(""); setConnecting(false);
+      ctx.toast("Magnific connected. Your renders now use your own credits.");
+      await refresh();
+    } catch (e) {
+      setKeyError(e instanceof Error ? e.message : "Couldn't connect");
+    } finally { setKeyBusy(false); }
+  };
+  const disconnect = async () => {
+    await fetch("/api/me/magnific", { method: "DELETE" }).catch(() => {});
+    ctx.toast("Magnific disconnected.");
+    await refresh();
+  };
+  /** The estimated cost of an action, for the label next to its button. */
+  const priceOf = (kind: Kind, n: number) => (status?.provider ? costLabel(costOf(status.provider, kind, kind === "render" && !!reference), n) : "");
 
   const sel = ctx.selected.filter((e) => e.type !== "connector");
   const images = sel.filter((e): e is ImageElement => e.type === "image" && !(e as ImageElement).animated);
@@ -182,8 +219,10 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
   const call = async (kind: Kind, form: FormData) => {
     const res = await fetch(`/api/boards/${ctx.boardId}/render${query}`, { method: "POST", body: form });
     const data = await res.json().catch(() => ({}));
-    if (typeof data.left === "number") setStatus((s) => (s ? { ...s, left: data.left } : s));
     if (!res.ok) throw new Error(data.error ?? "Something went wrong");
+    refresh();
+    const c = data.cost as { credits: number | null; cents: number | null } | undefined;
+    lastCost.current = c ? costLabel({ credits: c.credits ?? undefined, cents: c.cents ?? undefined }) : "";
     return data.images as string[];
   };
 
@@ -228,7 +267,8 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
     }
     ctx.api.add(added);
     ctx.focus([...source, ...added]);
-    ctx.toast(kind === "upscale" ? "Upscaled picture added." : `${uris.length} AI ${kind === "edit" ? "repaint" : kind === "variation" ? "variation" : "render"}${uris.length > 1 ? "s" : ""} added.`);
+    const spent = lastCost.current ? ` (${lastCost.current})` : "";
+    ctx.toast(kind === "upscale" ? `Upscaled picture added${spent}.` : `${uris.length} AI ${kind === "edit" ? "repaint" : kind === "variation" ? "variation" : "render"}${uris.length > 1 ? "s" : ""} added${spent}.`);
   };
 
   const run = async (kind: Kind) => {
@@ -284,7 +324,6 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
     } finally { setBusy(null); }
   };
 
-  const off = status && !status.enabled;
   const can = !!status?.enabled && status.signedIn && !busy;
   const counter = (
     <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -299,12 +338,66 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
 
   return (
     <PluginPanel icon={Sparkles} title="AI render" onClose={onClose}>
-      {off && (
-        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
-          AI renders aren&apos;t set up on this server yet. An admin needs to add a Magnific API key as <code>MAGNIFIC_API_KEY</code>.
-        </p>
+      {status && !status.signedIn && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to render.</p>}
+      {status?.signedIn && (
+        <div className="space-y-2 rounded-lg border border-slate-200 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5 text-xs">
+              <KeyRound size={14} className="shrink-0 text-slate-500" />
+              {status.connected
+                ? <span className="truncate" title={`Key ending ${status.connected.hint}`}>Your Magnific <span className="text-slate-400">· …{status.connected.hint}</span></span>
+                : status.enabled
+                  ? <span className="truncate text-slate-600">Using the studio&apos;s {status.provider === "fal" ? "fal.ai" : "Magnific"} account</span>
+                  : <span className="text-slate-600">Connect Magnific to render</span>}
+            </span>
+            {status.connected
+              ? <button className="btn-ghost shrink-0 px-2 py-1 text-xs" onClick={disconnect}>Disconnect</button>
+              : !connecting && <button className="btn-outline shrink-0 px-2 py-1 text-xs" onClick={() => setConnecting(true)}>Connect Magnific</button>}
+          </div>
+          {connecting && !status.connected && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] text-slate-500">
+                Your renders then use your own Magnific credits. Magnific connects apps with an API key: create one under{" "}
+                <a className="underline" href={MAGNIFIC_KEYS} target="_blank" rel="noreferrer">Organization → API keys</a> and paste it here.
+                It&apos;s stored encrypted and only used for your renders.
+              </p>
+              <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" placeholder="Magnific API key" aria-label="Magnific API key"
+                value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && key.trim()) connect(); }} />
+              {keyError && <p className="text-[11px] text-red-700">{keyError}</p>}
+              <div className="flex gap-1">
+                <button className="btn-primary flex-1 py-1 text-xs" disabled={!key.trim() || keyBusy} onClick={connect}>{keyBusy ? "Checking…" : "Connect"}</button>
+                <button className="btn-ghost py-1 text-xs" onClick={() => { setConnecting(false); setKeyError(null); }}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {status.usage && (
+            <div className="border-t border-slate-100 pt-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-medium"><Coins size={14} className="text-amber-600" /> This month</span>
+                <span className="tabular-nums">{monthLabel(status.usage.month)}
+                  <span className="text-slate-400"> · {status.usage.month.images} picture{status.usage.month.images === 1 ? "" : "s"}</span>
+                </span>
+              </div>
+              {status.usage.recent.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-[11px] text-slate-500">
+                  {status.usage.recent.slice(0, 4).map((u, i) => (
+                    <li key={i} className="flex justify-between gap-2">
+                      <span>{KIND_NAME[u.kind] ?? u.kind}{u.images > 1 ? ` × ${u.images}` : ""}</span>
+                      <span className="tabular-nums">{costLabel({ credits: u.credits ?? undefined, cents: u.cents ?? undefined }) || "cost not published"}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {status.provider === "magnific" && (
+                <p className="mt-1.5 text-[11px] text-slate-400">
+                  Estimates from Magnific&apos;s credit table. Magnific&apos;s API doesn&apos;t report the balance:{" "}
+                  <a className="inline-flex items-center gap-0.5 underline" href="https://www.magnific.com" target="_blank" rel="noreferrer">see it on Magnific <ExternalLink size={10} /></a>
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       )}
-      {status && status.enabled && !status.signedIn && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to render.</p>}
 
       <Section title="Render the selection"
         hint={box ? `${sel.length} item${sel.length > 1 ? "s" : ""} selected. They're rendered as the board shows them.` : "Select a sketch, massing model, plan view or photo."}>
@@ -337,12 +430,14 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         {counter}
         <button className="btn-primary w-full" disabled={!can || !box} onClick={() => run("render")}>
           <Sparkles size={15} /> {busy === "render" ? "Rendering… (up to a minute)" : `Render ${count > 1 ? `${count} options` : ""}`}
+          {busy !== "render" && priceOf("render", count) && <span className="text-xs opacity-75">{priceOf("render", count)}</span>}
         </button>
       </Section>
 
       <Section title="Variations" divided hint={target ? "New takes on the selected picture: same building and view, different light and details." : "Select a render to get more takes on it."}>
         <button className="btn-outline w-full" disabled={!can || !target} onClick={() => run("variation")}>
           <Copy size={15} /> {busy === "variation" ? "Making variations…" : `Make ${count} variation${count > 1 ? "s" : ""}`}
+          {busy !== "variation" && priceOf("variation", count) && <span className="text-xs text-slate-400">{priceOf("variation", count)}</span>}
         </button>
       </Section>
 
@@ -354,6 +449,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
           onChange={(e) => setChange(e.target.value)} maxLength={2000} onKeyDown={(e) => { if (e.key === "Enter" && can && target && change.trim()) run("edit"); }} />
         <button className="btn-outline w-full" disabled={!can || !target || !change.trim()} onClick={() => run("edit")}>
           <Brush size={15} /> {busy === "edit" ? "Repainting…" : marks.length ? "Repaint the marked part" : "Change the picture"}
+          {busy !== "edit" && priceOf("edit", count) && <span className="text-xs text-slate-400">{priceOf("edit", count)}</span>}
         </button>
       </Section>
 
@@ -369,8 +465,8 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       <p className="text-[11px] text-slate-400">
         {status?.provider === "fal"
           ? `Pictures of the selection go to fal.ai to be rendered, at most ${RENDER_MAX_SIDE} px. About $0.04 a render or variation, $0.05–0.12 a repaint.`
-          : `Pictures of the selection go to Magnific to be rendered, at most ${RENDER_MAX_SIDE} px. Each picture uses credits from the studio's Magnific account.`}
-        {status?.enabled && status.signedIn ? ` ${status.left} of ${status.perDay} left today.` : ""}
+          : `Pictures of the selection go to Magnific to be rendered, at most ${RENDER_MAX_SIDE} px, using credits from ${status?.own ? "your" : "the studio's"} Magnific account.`}
+        {status?.enabled && status.signedIn && status.left != null ? ` ${status.left} of ${status.perDay} pictures left today on the studio's account.` : ""}
       </p>
     </PluginPanel>
   );
