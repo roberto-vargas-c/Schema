@@ -198,6 +198,8 @@ export interface EmbedElement extends BaseElement {
   title?: string;
   site?: string;
   description?: string;
+  /** The page's preview picture, copied to the board's own files (an /api/assets/ address). */
+  image?: string;
 }
 
 export type BoardElement =

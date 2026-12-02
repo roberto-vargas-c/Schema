@@ -570,9 +570,22 @@ export function BoardApp(p: BoardAppProps) {
       if (r.ok) {
         const m = await r.json();
         api.update(el.id, { title: m.title ?? undefined, description: m.description ?? undefined, site: m.site ?? undefined } as Partial<BoardElement>);
+        // The preview picture is copied to the board's own files, so it keeps showing if the site moves it, viewers of a shared
+        // board see it too, and the board can still be exported (a picture straight from another site would block that).
+        if (typeof m.image === "string") {
+          const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
+          const pic = await fetch(`/api/boards/${p.boardId}/fetch?url=${encodeURIComponent(m.image)}${share}`);
+          const blob = pic.ok ? await pic.blob() : null;
+          if (blob && /^image\/(png|jpeg|webp|gif)$/.test(blob.type) && blob.size <= 5 * 1024 * 1024) {
+            const small = (await thumbFromBlob(blob).catch(() => null)) ?? blob;
+            const src = await uploadBlob(small, `preview.${small.type.split("/")[1]}`);
+            api.update(el.id, { image: src } as Partial<BoardElement>);
+          }
+        }
       }
-    } catch { /* keep the bare link */ }
-  }, [api, setSelection]);
+    } catch { /* keep the card as it is: the placeholder icon stays */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, setSelection, p.boardId, p.shareToken]);
 
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
