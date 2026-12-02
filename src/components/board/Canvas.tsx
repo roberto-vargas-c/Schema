@@ -190,11 +190,23 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [guides, setGuides] = useState<number[][]>([]);
   const dark = useDarkMode();
   const [shiftHeld, setShiftHeld] = useState(false);
-  // Ghost preview of what a click will put down: a picked sticker/doc, or the sticky, card, text or symbol tool.
+  /** The shape a shape-tool drag puts down: the dragged box, or the default size centered on a plain click or tap. */
+  const shapeFromDrag = (g: { type: ElementType; x0: number; y0: number; x1: number; y1: number }): BoardElement => {
+    let r = normRect(g.x0, g.y0, g.x1, g.y1);
+    const el = makeElement(g.type, 0, 0);
+    if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
+    Object.assign(el, r);
+    if (g.type === "cloud") Object.assign(el, { fill: "transparent", stroke: "#dc2626", fontSize: 16, text: "" });
+    if (g.type === "shape") (el as { shape?: string }).shape = placingShape;
+    return el;
+  };
+  // Ghost preview of what a click will put down: a picked sticker/doc, a shape, or the sticky, card, text or symbol tool.
   const [ghostPt, setGhostPt] = useState<{ x: number; y: number } | null>(null);
   const ghostFor = useMemo((): BoardElement | null => {
     if (!canEdit) return null;
     if (props.placing) return props.placing;
+    const shapeType = tool === "cloud" ? "cloud" : SHAPE_TOOLS[tool];
+    if (shapeType) return shapeFromDrag({ type: shapeType, x0: 0, y0: 0, x1: 0, y1: 0 });
     if (tool === "sticky" || tool === "text" || tool === "card" || tool === "mindmap") {
       const el = makeElement(tool === "mindmap" ? "topic" : tool, 0, 0);
       return { ...el, x: -el.width / 2, y: -el.height / 2 };
@@ -209,7 +221,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.placing, tool, placingSymbol, canEdit, boardScale, elements.length]);
+  }, [props.placing, tool, placingSymbol, placingShape, canEdit, boardScale, elements.length]);
   // Touch screens have no hover: show a freshly picked item in the middle of the view so it is
   // visible before it is put down. A mouse shows it under the pointer as soon as it moves.
   const lastPointerType = useRef("mouse");
@@ -900,13 +912,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const grouped = withGroups(hits, elements);
       setSelection(g.additive ? Array.from(new Set([...selection, ...grouped])) : grouped);
     } else if (g.kind === "shape") {
-      let r = normRect(g.x0, g.y0, g.x1, g.y1);
-      const el = makeElement(g.type, 0, 0);
-      if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
-      Object.assign(el, r);
+      const el = shapeFromDrag(g);
       if (g.type === "frame") el.z = minZ() - 1;
-      if (g.type === "cloud") Object.assign(el, { fill: "transparent", stroke: "#dc2626", fontSize: 16, text: "" });
-      if (g.type === "shape") (el as { shape?: string }).shape = placingShape;
       api.add([el]);
       setSelection([el.id]);
       setTool("select");
@@ -1385,10 +1392,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           {gesture?.kind === "marquee" && (
             <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={1 / s} />
           )}
-          {gesture?.kind === "shape" && (
-            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} stroke="#0f8573" dash={[6 / s, 4 / s]} strokeWidth={1.5 / s}
-              cornerRadius={gesture.type === "ellipse" ? 999 : 6} />
-          )}
+          {gesture?.kind === "shape" && (() => {
+            // While dragging (or holding a finger down on a phone), the ghost is the real shape at the size it will be put down.
+            const el = shapeFromDrag(gesture);
+            return (
+              <Group listening={false}>
+                <Group opacity={0.55}>
+                  <ElementNode el={el} draggable={false} editing={false} selected={false} zoom={s}
+                    onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+                </Group>
+                <Rect x={el.x} y={el.y} width={el.width} height={el.height} stroke="#0f8573" dash={[6 / s, 4 / s]} strokeWidth={1.5 / s} />
+              </Group>
+            );
+          })()}
           {gesture?.kind === "connector" && (() => {
             const to = hitElement(elements, { x: gesture.x1, y: gesture.y1 }, gesture.fromId);
             const preview = { from: { id: gesture.fromId, x: gesture.x0, y: gesture.y0 }, to: { id: to?.id, x: gesture.x1, y: gesture.y1 }, style: props.connectorStyle } as ConnectorElement;
