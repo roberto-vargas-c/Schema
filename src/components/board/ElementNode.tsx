@@ -116,18 +116,32 @@ function ImageShape({ el, small }: { el: ImageElement; small: boolean }) {
   );
 }
 
+const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+let emojiMeasure: CanvasRenderingContext2D | null = null;
+/** Width of an emoji drawn at 100px. Fonts differ a lot: Segoe UI Emoji (Windows) is about 137px wide, Noto about 117px. */
+function emojiWidthAt100(emoji: string) {
+  emojiMeasure ??= document.createElement("canvas").getContext("2d");
+  if (!emojiMeasure) return 100;
+  emojiMeasure.font = `100px ${EMOJI_FONT}`;
+  return emojiMeasure.measureText(emoji).width || 100;
+}
+
+/** A big emoji, sized to fit its box. Konva drops a line that is wider than the text box, so the font size must keep the emoji inside it. */
+function EmojiSticker({ el, emoji }: { el: StickerElement; emoji: string }) {
+  const w100 = useMemo(() => emojiWidthAt100(emoji), [emoji]);
+  const fs = Math.min(Math.min(el.width, el.height) * 0.8, (el.width * 0.98 * 100) / w100);
+  return (
+    <>
+      <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
+      <Text text={emoji} width={el.width} height={el.height} fontSize={fs} lineHeight={1} wrap="none" align="center" verticalAlign="middle"
+        fontFamily={EMOJI_FONT} fill="#111827" listening={false} />
+    </>
+  );
+}
+
 function StickerShape({ el }: { el: StickerElement }) {
   const img = useImage(el.sticker ? stickerUrl(el.sticker) ?? "" : "");
-  if (el.emoji) {
-    const fs = Math.min(el.width, el.height) * 0.8;
-    return (
-      <>
-        <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
-        <Text text={el.emoji} width={el.width} height={el.height} fontSize={fs} lineHeight={1} wrap="none" align="center" verticalAlign="middle"
-          fontFamily="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif" fill="#111827" listening={false} />
-      </>
-    );
-  }
+  if (el.emoji) return <EmojiSticker el={el} emoji={el.emoji} />;
   return img ? <KImage image={img} width={el.width} height={el.height} /> : <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />;
 }
 
@@ -239,7 +253,41 @@ type Props = {
   onDblClick: (id: string) => void;
 };
 
+type TextBase = { x: number; y: number; width?: number; height?: number };
+
+/**
+ * While the transformer resizes an element it scales the whole group, which would stretch its text. Undo that on the text
+ * so it keeps its size and only its box grows or shrinks; the real layout is drawn again once the resize ends.
+ * Free text is left alone: resizing it is how you make it bigger.
+ */
+function keepTextUnscaled(group: Konva.Group, saved: Map<Konva.Text, TextBase>) {
+  const sx = group.scaleX() || 1, sy = group.scaleY() || 1;
+  for (const t of group.find<Konva.Text>("Text")) {
+    let b = saved.get(t);
+    if (!b) {
+      b = { x: t.x(), y: t.y(), width: t.getAttr("width"), height: t.getAttr("height") };
+      saved.set(t, b);
+    }
+    t.scale({ x: 1 / sx, y: 1 / sy });
+    // Titles drawn outside the element (a frame's name above it) keep their distance from it.
+    if (t.name() === "outside") t.position({ x: b.x / sx, y: b.y / sy });
+    if (typeof b.width === "number") t.width(b.width * sx);
+    if (typeof b.height === "number") t.height(b.height * sy);
+  }
+}
+
+function restoreText(saved: Map<Konva.Text, TextBase>) {
+  saved.forEach((b, t) => {
+    t.scale({ x: 1, y: 1 });
+    t.position({ x: b.x, y: b.y });
+    if (typeof b.width === "number") t.width(b.width);
+    if (typeof b.height === "number") t.height(b.height);
+  });
+  saved.clear();
+}
+
 export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick }: Props) {
+  const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const common = {
     id: el.id,
     name: "element",
@@ -252,7 +300,10 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     onDragStart: () => onDragStart(el.id),
     onDragMove: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragMove(el.id, e.evt),
     onDragEnd: () => onDragEnd(el.id),
-    onTransformEnd: () => onTransformEnd(el.id),
+    onTransform: (e: { target: Konva.Node }) => {
+      if (el.type !== "text" && e.target instanceof Konva.Group) keepTextUnscaled(e.target, textBase);
+    },
+    onTransformEnd: () => { restoreText(textBase); onTransformEnd(el.id); },
     onDblClick: () => onDblClick(el.id),
     onDblTap: () => onDblClick(el.id),
   };
@@ -308,13 +359,16 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     case "frame":
-      // Only the title bar is a hit target, so you can still click and marquee-select inside a frame.
+      // Only the title bar and the border are hit targets, so you can still click and marquee-select inside a frame.
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={el.fill} stroke={el.stroke} strokeWidth={1.5} cornerRadius={6} listening={false}
             shadowColor="#0f172a" shadowOpacity={0.06} shadowBlur={8} />
+          {/* The border: an invisible band about 12 screen pixels wide, whatever the zoom. */}
+          <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
+            hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
           <Rect y={-30} width={Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24))} height={26} fill="rgba(0,0,0,0)" />
-          {!editing && <Text y={-24} text={el.text || "Frame"} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
+          {!editing && <Text name="outside" y={-24} text={el.text || "Frame"} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
         </Group>
       );
     case "pen": {
@@ -322,7 +376,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
-          <PenStroke points={p.points} stroke={p.stroke} width={p.strokeWidth} tip={p.tip} opacity={p.opacity ?? 1} />
+          <PenStroke points={p.points} pressures={p.pressures} stroke={p.stroke} width={p.strokeWidth} tip={p.tip} opacity={p.opacity ?? 1} />
         </Group>
       );
     }
@@ -501,28 +555,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     }
-    case "embed": {
-      const e = el as EmbedElement;
-      const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
-      const file = e.url.startsWith("/api/assets/");
-      const keystone = isKeystoneEmbed(e.url);
-      const icon = file ? "📄" : video ? "▶" : keystone ? "⬢" : /figma\.com/.test(e.url) ? "✦" : /maps\.|goo\.gl\/maps/.test(e.url) ? "⌖" : "🔗";
-      return (
-        <Group {...common}>
-          <Rect width={el.width} height={el.height} fill="#ffffff" stroke={el.stroke} cornerRadius={10}
-            shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
-          <Rect x={12} y={12} width={el.height - 24} height={el.height - 24} cornerRadius={8} fill={video ? "#fee2e2" : "#e0f2fe"} listening={false} />
-          <Text x={12} y={12} width={el.height - 24} height={el.height - 24} align="center" verticalAlign="middle" text={icon}
-            fontSize={(el.height - 24) * 0.4} fill={video ? "#dc2626" : "#0369a1"} listening={false} />
-          <Text x={el.height} y={16} width={el.width - el.height - 12} text={e.title || e.url} fontSize={15} fontStyle="600"
-            fill="#0f172a" wrap="word" ellipsis height={40} listening={false} />
-          <Text x={el.height} y={60} width={el.width - el.height - 12} text={e.description ?? ""} fontSize={12} fill="#475569"
-            ellipsis wrap="word" height={Math.max(0, el.height - 92)} listening={false} />
-          <Text x={el.height} y={el.height - 26} width={el.width - el.height - 12} text={e.site || hostOf(e.url)} fontSize={11} fill="#94a3b8"
-            ellipsis wrap="none" listening={false} />
-        </Group>
-      );
-    }
+    case "embed":
+      return <Group {...common}><EmbedCard el={el as EmbedElement} /></Group>;
     case "symbol": {
       const def = SYMBOL_BY_ID.get((el as SymbolElement).symbol);
       if (!def) return null;
@@ -539,6 +573,59 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return null;
   }
 });
+
+/** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
+function EmbedCard({ el: e }: { el: EmbedElement }) {
+  const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
+  const file = e.url.startsWith("/api/assets/");
+  const keystone = isKeystoneEmbed(e.url);
+  const icon = file ? "📄" : video ? "▶" : keystone ? "⬢" : /figma\.com/.test(e.url) ? "✦" : /maps\.|goo\.gl\/maps/.test(e.url) ? "⌖" : "🔗";
+  const pic = useImage(e.image ?? "");
+  const side = Math.max(0, e.height - 24);
+  // A picture gets a wider, landscape frame (most previews are 1.91:1 or 16:9), but leaves the text at least half the card.
+  const thumbW = pic ? Math.max(side, Math.min(Math.round(side * 16 / 9), Math.round(e.width * 0.5) - 12)) : side;
+  const textX = 12 + thumbW + 12;
+  const textW = Math.max(0, e.width - textX - 12);
+  let crop: { x: number; y: number; width: number; height: number } | undefined;
+  if (pic && side > 0) {
+    // Cover the frame, cropping the middle of the picture.
+    const want = thumbW / side, have = pic.width / pic.height;
+    crop = have > want
+      ? { x: (pic.width - pic.height * want) / 2, y: 0, width: pic.height * want, height: pic.height }
+      : { x: 0, y: (pic.height - pic.width / want) / 2, width: pic.width, height: pic.width / want };
+  }
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill="#ffffff" stroke={e.stroke} cornerRadius={10}
+        shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      {pic ? (
+        <Group x={12} y={12} listening={false}
+          clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, thumbW, side, 8); ctx.closePath(); }}>
+          <Rect width={thumbW} height={side} fill="#f1f5f9" />
+          <KImage image={pic} crop={crop} width={thumbW} height={side} />
+          {video && (
+            <>
+              <Ellipse x={thumbW / 2} y={side / 2} radiusX={side * 0.2} radiusY={side * 0.2} fill="rgba(15,23,42,0.6)" />
+              <Path x={thumbW / 2} y={side / 2} data={`M${-side * 0.06} ${-side * 0.09} L${side * 0.1} 0 L${-side * 0.06} ${side * 0.09} Z`} fill="#ffffff" />
+            </>
+          )}
+        </Group>
+      ) : (
+        <>
+          <Rect x={12} y={12} width={side} height={side} cornerRadius={8} fill={video ? "#fee2e2" : "#e0f2fe"} listening={false} />
+          <Text x={12} y={12} width={side} height={side} align="center" verticalAlign="middle" text={icon}
+            fontSize={side * 0.4} fill={video ? "#dc2626" : "#0369a1"} listening={false} />
+        </>
+      )}
+      <Text x={textX} y={16} width={textW} text={e.title || e.url} fontSize={15} fontStyle="600"
+        fill="#0f172a" wrap="word" ellipsis height={40} listening={false} />
+      <Text x={textX} y={60} width={textW} text={e.description ?? ""} fontSize={12} fill="#475569"
+        ellipsis wrap="word" height={Math.max(0, e.height - 92)} listening={false} />
+      <Text x={textX} y={e.height - 26} width={textW} text={e.site || hostOf(e.url)} fontSize={11} fill="#94a3b8"
+        ellipsis wrap="none" listening={false} />
+    </>
+  );
+}
 
 export const CARD_STATUS: Record<string, { label: string; color: string; bg: string }> = {
   todo: { label: "To do", color: "#475569", bg: "#f1f5f9" },

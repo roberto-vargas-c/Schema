@@ -20,6 +20,8 @@ import {
   type WallElement,
   type ConnectorStyle,
   type TableElement,
+  type TableSize,
+  DEFAULT_TABLE_SIZE,
   type TopicElement,
   type ImageElement,
   type StickerElement,
@@ -29,7 +31,8 @@ import {
 import { ElementNode } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
-import { smoothStroke, type Smoothing } from "@/lib/board/smoothing";
+import { smoothPressureStroke, type Smoothing } from "@/lib/board/smoothing";
+import { eventPressure, keptPressures } from "@/lib/board/pressure";
 import { erasePieces, pieceElements } from "@/lib/board/erase";
 import { loadImage, THUMB_SIDE } from "./imageCache";
 import { stickerUrl } from "@/lib/board/stickers";
@@ -111,6 +114,8 @@ type Props = {
   penTip?: PenTip;
   /** How much pen and highlighter strokes are smoothed (the saved line is the smoothed one). */
   penSmoothing?: Smoothing;
+  /** A stylus's pressure changes the width of pen, pencil and fine liner strokes (mouse and touch draw evenly either way). */
+  penPressure?: boolean;
   /** "precise" wipes only the ink under the eraser (splitting strokes); "stroke" removes whole strokes. */
   eraserMode?: "precise" | "stroke";
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
@@ -119,7 +124,8 @@ type Props = {
   onOpenDoc?: (id: string) => void;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
-  onPlace?: (at: { x: number; y: number }) => void;
+  /** Puts the picked item down centered at `at`, sized as its ghost (`el`) shows it. */
+  onPlace?: (at: { x: number; y: number }, el: BoardElement) => void;
   onCancelPlace?: () => void;
   showAuthors?: boolean;
   /** A document was duplicated or pasted: copy its content to the new one. */
@@ -135,6 +141,8 @@ type Props = {
   onCalibrate?: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   /** Shape id for the "shape" tool (triangle, cylinder, …). */
   placingShape?: string;
+  /** Rows and columns (including the header row) of the table the table tool adds. */
+  tableSize?: TableSize;
   onOpenEmbed?: (el: EmbedElement) => void;
   onComment: (p: { x: number; y: number }) => void;
   overlay?: React.ReactNode;
@@ -154,7 +162,9 @@ type Props = {
   showDimensions?: boolean;
 };
 
-const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape" };
+const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape", table: "table" };
+/** Default cell size of a new table, in board pixels. */
+const TABLE_CELL = { width: 160, height: 40 };
 const TEXT_TYPES = new Set<ElementType>(["sticky", "rect", "ellipse", "diamond", "text", "frame", "cloud", "card", "topic", "shape"]);
 
 type Gesture =
@@ -164,7 +174,8 @@ type Gesture =
   | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
   | { kind: "connector"; fromId?: string; x0: number; y0: number; x1: number; y1: number }
-  | { kind: "pen"; points: number[]; tip: PenTip }
+  /** `pressures` (one per point) only while a stylus that reports pressure draws with a tip that uses it. */
+  | { kind: "pen"; points: number[]; tip: PenTip; pressures?: number[] }
   /** Eraser drag: strokes it has touched so far (hidden at once, removed together on release). */
   | { kind: "erase"; ids: string[]; x: number; y: number; path: number[] }
   | { kind: "line"; purpose: "measure" | "wall" | "calibrate"; x0: number; y0: number; x1: number; y1: number }
@@ -173,7 +184,7 @@ type Gesture =
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const { elements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
     onManualCamera, onVote, badges, hiddenIds, presenting, boardScale = null, unit = "m", placingSymbol, onCalibrate,
-    placingShape = "triangle", onOpenEmbed, onOpenVideo } = props;
+    placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo } = props;
   const wheelMode = props.wheelMode ?? "auto";
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -181,6 +192,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const penWidth = props.penWidth ?? TIP_BY_ID[penTip].defaultWidth;
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  /** Holds the in-place text editor, so a live zoom moves and scales it together with the canvas. */
+  const editLayerRef = useRef<HTMLDivElement>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const [gesture, setGesture] = useState<Gesture | null>(null);
@@ -190,13 +203,48 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [guides, setGuides] = useState<number[][]>([]);
   const dark = useDarkMode();
   const [shiftHeld, setShiftHeld] = useState(false);
-  // Ghost preview of what a click will put down: a picked sticker/doc, or the sticky, card, text or symbol tool.
+  // New items keep the same size on screen whatever the zoom: zoomed out they are added bigger, zoomed in smaller.
+  // At 100% they are their usual size. (Plan symbols keep their real-world size instead.)
+  const zoomK = Math.min(20, Math.max(0.05, 1 / camera.scale));
+  // Something wider or taller than most of the view (a big table on a phone) is shrunk to fit it.
+  const fitZoom = <T extends BoardElement>(el: T): T => {
+    const fit = Math.min(1, (0.8 * size.width) / (el.width * zoomK * camera.scale), (0.8 * size.height) / (el.height * zoomK * camera.scale));
+    const k = zoomK * fit;
+    if (Math.abs(k - 1) < 0.01) return el;
+    el.width *= k;
+    el.height *= k;
+    if (el.fontSize) el.fontSize = Math.max(1, Math.round(el.fontSize * k));
+    return el;
+  };
+  /** The shape a shape-tool drag puts down: the dragged box, or the default size centered on a plain click or tap. */
+  const shapeFromDrag = (g: { type: ElementType; x0: number; y0: number; x1: number; y1: number }): BoardElement => {
+    let r = normRect(g.x0, g.y0, g.x1, g.y1);
+    const el = g.type === "table"
+      ? makeElement("table", 0, 0, {
+          width: tableSize.cols * TABLE_CELL.width, height: tableSize.rows * TABLE_CELL.height,
+          cells: Array.from({ length: tableSize.rows }, () => Array(tableSize.cols).fill("")),
+        } as Partial<BoardElement>)
+      : makeElement(g.type, 0, 0);
+    if (g.type === "cloud") Object.assign(el, { fill: "transparent", stroke: "#dc2626", fontSize: 16, text: "" });
+    if (g.type === "shape") (el as { shape?: string }).shape = placingShape;
+    fitZoom(el);
+    if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
+    Object.assign(el, r);
+    return el;
+  };
+  // Ghost preview of what a click will put down: a picked sticker/doc, a shape, or the sticky, card, text or symbol tool.
   const [ghostPt, setGhostPt] = useState<{ x: number; y: number } | null>(null);
   const ghostFor = useMemo((): BoardElement | null => {
     if (!canEdit) return null;
-    if (props.placing) return props.placing;
+    if (props.placing) {
+      const el = fitZoom({ ...props.placing });
+      return { ...el, x: -el.width / 2, y: -el.height / 2 };
+    }
+    const shapeType = tool === "cloud" ? "cloud" : SHAPE_TOOLS[tool];
+    if (shapeType) return shapeFromDrag({ type: shapeType, x0: 0, y0: 0, x1: 0, y1: 0 });
     if (tool === "sticky" || tool === "text" || tool === "card" || tool === "mindmap") {
       const el = makeElement(tool === "mindmap" ? "topic" : tool, 0, 0);
+      if (tool !== "mindmap") fitZoom(el);
       return { ...el, x: -el.width / 2, y: -el.height / 2 };
     }
     if (tool === "symbol" && placingSymbol) {
@@ -209,7 +257,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.placing, tool, placingSymbol, canEdit, boardScale, elements.length]);
+  }, [props.placing, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
   // Touch screens have no hover: show a freshly picked item in the middle of the view so it is
   // visible before it is put down. A mouse shows it under the pointer as soon as it moves.
   const lastPointerType = useRef("mouse");
@@ -224,6 +272,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     setGhostPt({ x: (size.width / 2 - c.x) / c.scale, y: (size.height / 2 - c.y) / c.scale });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.placing]);
+  // Zooming or panning without moving the pointer (zoom buttons, keys, a pinch) keeps the ghost where it was on screen,
+  // under the pointer, at the board's new zoom, so it always shows the size it will be put down at.
+  const ghostCam = useRef(camera);
+  useEffect(() => {
+    const o = ghostCam.current;
+    ghostCam.current = camera;
+    if (o === camera || !ghostFor) return;
+    setGhostPt((g) => {
+      if (!g) return g;
+      const sx = g.x * o.scale + o.x, sy = g.y * o.scale + o.y;
+      return { x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera]);
   /** Element under the pointer while the connector tool is active (its connection points are shown). */
   const [hoverId, setHoverId] = useState<string | null>(null);
   useEffect(() => { if (tool !== "connector") setHoverId(null); }, [tool]);
@@ -299,6 +361,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const showLive = useCallback(() => {
     const l = live.current, el = stageRef.current?.container(), box = containerRef.current;
     if (!el) return;
+    // The text editor is placed from the drawn camera like the canvas, so it gets the same on-screen transform.
+    const layers = [el, editLayerRef.current].filter((n): n is HTMLDivElement => !!n);
     const base = cameraRef.current;
     // HTML pinned to the board (comment pins, reactions) is placed from these variables, so it moves with the scaled canvas
     // while staying the same size on screen.
@@ -306,10 +370,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     box?.style.setProperty("--cam-x", `${cssNum(cam.x)}px`);
     box?.style.setProperty("--cam-y", `${cssNum(cam.y)}px`);
     box?.style.setProperty("--cam-s", cssNum(cam.scale, 6));
-    if (!l || l.cam === base) { el.style.transform = ""; el.style.transformOrigin = ""; return; }
+    if (!l || l.cam === base) {
+      for (const n of layers) { n.style.transform = ""; n.style.transformOrigin = ""; }
+      return;
+    }
     const k = l.cam.scale / base.scale;
-    el.style.transformOrigin = "0 0";
-    el.style.transform = `matrix(${k}, 0, 0, ${k}, ${l.cam.x - base.x * k}, ${l.cam.y - base.y * k})`;
+    for (const n of layers) {
+      n.style.transformOrigin = "0 0";
+      n.style.transform = `matrix(${k}, 0, 0, ${k}, ${l.cam.x - base.x * k}, ${l.cam.y - base.y * k})`;
+    }
     if (box) {
       const g = gridStep(l.cam.scale);
       box.style.backgroundSize = `${g}px ${g}px`;
@@ -436,15 +505,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     endExport: () => setExportRects(null),
   }), [zoomAround, size, camera, elements, setCamera, toWorld, byId]);
 
-  const onWheel = (e: KonvaEventObject<WheelEvent>) => {
-    e.evt.preventDefault();
-    const p = stageRef.current?.getPointerPosition();
-    if (!p) return;
-    onManualCamera?.();
-    const ev = e.evt;
+  const onWheel = (e: KonvaEventObject<WheelEvent>) => wheel(e.evt);
+  const wheel = (ev: WheelEvent) => {
+    ev.preventDefault();
     // The point under the pointer on screen (the canvas may be scaled on screen mid-zoom, so not Konva's pointer position).
     const box = containerRef.current?.getBoundingClientRect();
-    const sx = box ? ev.clientX - box.left : p.x, sy = box ? ev.clientY - box.top : p.y;
+    if (!box) return;
+    onManualCamera?.();
+    const sx = ev.clientX - box.left, sy = ev.clientY - box.top;
     // Pinch on a trackpad arrives as ctrl+wheel. Otherwise the setting decides: "auto" zooms with a
     // mouse wheel and pans with two fingers on a trackpad, which is told apart by its small, smooth deltas.
     const mouseWheel = ev.deltaMode === 1 || (ev.deltaX === 0 && Math.abs(ev.deltaY) >= 40 && Number.isInteger(ev.deltaY));
@@ -458,6 +526,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       queueCamera((c) => ({ ...c, x: c.x - ev.deltaX, y: c.y - ev.deltaY }));
     }
   };
+
+  // The text editor sits above the canvas, so wheel and pinch over it would never reach the stage: zoom and pan from there too.
+  const wheelRef = useRef(wheel);
+  wheelRef.current = wheel;
+  useEffect(() => {
+    const el = editLayerRef.current;
+    if (!el) return;
+    const f = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener("wheel", f, { passive: false });
+    return () => el.removeEventListener("wheel", f);
+  }, []);
 
   // ── Touch: two-finger pinch to zoom and pan (iPad, touch screens); Safari trackpad pinch ──
   const pinch = useRef<{ pts: Map<number, { x: number; y: number }>; start?: { d: number; mx: number; my: number; cam: Camera } }>({ pts: new Map() });
@@ -643,7 +722,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (p && props.placing && canEdit && e.evt.button === 0) {
       // Touch has no hover, so the ghost follows the finger and lifting it puts the item down.
       if (e.evt.pointerType !== "mouse") { setGhostPt(p); setGesture({ kind: "place" }); return; }
-      props.onPlace?.(p); return;
+      if (ghostFor) props.onPlace?.(p, ghostFor); return;
     }
     const sp = stageRef.current?.getPointerPosition();
     if (!p || !sp) return;
@@ -682,17 +761,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
 
-    if (tool === "table") {
-      const el = makeElement("table", 0, 0);
-      el.x = p.x - el.width / 2;
-      el.y = p.y - el.height / 2;
-      api.add([el]);
-      setSelection([el.id]);
-      setTool("select");
-      return;
-    }
     if (tool === "sticky" || tool === "text" || tool === "card" || tool === "mindmap") {
       const el = makeElement(tool === "mindmap" ? "topic" : tool, 0, 0);
+      if (tool !== "mindmap") fitZoom(el);
       el.x = p.x - el.width / 2;
       el.y = p.y - el.height / 2;
       api.add([el]);
@@ -708,7 +779,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setGesture({ kind: "connector", fromId: hit?.id, x0: p.x, y0: p.y, x1: p.x, y1: p.y });
       return;
     }
-    if (tool === "pen" || tool === "highlighter") { props.onDrawStart?.(); setGesture({ kind: "pen", points: [p.x, p.y], tip: penTip }); return; }
+    if (tool === "pen" || tool === "highlighter") {
+      props.onDrawStart?.();
+      const pr = props.penPressure !== false && TIP_BY_ID[penTip].pressure ? eventPressure(e.evt) : undefined;
+      setGesture({ kind: "pen", points: [p.x, p.y], tip: penTip, ...(pr !== undefined ? { pressures: [pr] } : {}) });
+      return;
+    }
     if (tool === "eraser") {
       props.onDrawStart?.();
       setGesture({ kind: "erase", ids: eraseAlong([], p.x, p.y, p.x, p.y), x: p.x, y: p.y, path: [p.x, p.y] });
@@ -787,7 +863,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   const lastCursor = useRef(0);
-  const onPointerMove = () => {
+  const onPointerMove = (e?: KonvaEventObject<PointerEvent>) => {
     if (pinch.current.start) return;
     const p = pointerWorld();
     const sp = stageRef.current?.getPointerPosition();
@@ -812,10 +888,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         break;
       case "pen":
         // Shift draws a straight line from where the stroke started (15° steps).
+        // A stylus that lifts slightly can report no pressure for an event: it keeps the last one.
+        const pr = gesture.pressures ? eventPressure(e?.evt) ?? gesture.pressures[gesture.pressures.length - 1] : undefined;
         if (shiftDown.current) {
           const q = snapAngle(gesture.points[0], gesture.points[1], p.x, p.y);
-          setGesture({ ...gesture, points: [gesture.points[0], gesture.points[1], q.x, q.y] });
-        } else setGesture({ ...gesture, points: [...gesture.points, p.x, p.y] });
+          setGesture({ ...gesture, points: [gesture.points[0], gesture.points[1], q.x, q.y], ...(gesture.pressures ? { pressures: [gesture.pressures[0], pr!] } : {}) });
+        } else setGesture({ ...gesture, points: [...gesture.points, p.x, p.y], ...(gesture.pressures ? { pressures: [...gesture.pressures, pr!] } : {}) });
         break;
       case "erase": {
         const ids = eraseAlong(gesture.ids, gesture.x, gesture.y, p.x, p.y);
@@ -836,6 +914,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
   };
 
+  /** The line a pen gesture leaves: smoothed, with its pressures when the stylus really varied them. */
+  const penLine = (g: { points: number[]; pressures?: number[] }) => {
+    const out = smoothPressureStroke(g.points, g.pressures, props.penSmoothing ?? "off", camera.scale);
+    return { points: out.points, pressures: keptPressures(out.pressures, out.points.length / 2) };
+  };
+
   const onPointerUp = (e?: KonvaEventObject<PointerEvent>) => {
     // A finger has no hover: drop the eraser ring when it lifts.
     if (e && e.evt.pointerType !== "mouse") setEraserPt(null);
@@ -845,7 +929,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!g) return;
     if (g.kind === "place") {
       const p = pointerWorld() ?? ghostPt;
-      if (p && props.placing) props.onPlace?.(p);
+      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor);
       return;
     }
     if (g.kind === "erase") {
@@ -900,13 +984,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const grouped = withGroups(hits, elements);
       setSelection(g.additive ? Array.from(new Set([...selection, ...grouped])) : grouped);
     } else if (g.kind === "shape") {
-      let r = normRect(g.x0, g.y0, g.x1, g.y1);
-      const el = makeElement(g.type, 0, 0);
-      if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
-      Object.assign(el, r);
+      const el = shapeFromDrag(g);
       if (g.type === "frame") el.z = minZ() - 1;
-      if (g.type === "cloud") Object.assign(el, { fill: "transparent", stroke: "#dc2626", fontSize: 16, text: "" });
-      if (g.type === "shape") (el as { shape?: string }).shape = placingShape;
       api.add([el]);
       setSelection([el.id]);
       setTool("select");
@@ -924,7 +1003,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setSelection([c.id]);
     } else if (g.kind === "pen") {
       if (g.points.length < 4) return;
-      const pts = smoothStroke(g.points, props.penSmoothing ?? "off", camera.scale);
+      const { points: pts, pressures } = penLine(g);
       const xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1);
       const x = Math.min(...xs), y = Math.min(...ys);
       const el = makeElement("pen", x, y) as PenElement;
@@ -934,6 +1013,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         stroke: tipColor(g.tip, penColor),
         strokeWidth: penWidth, opacity: TIP_BY_ID[g.tip].opacity, fill: "transparent",
         ...(g.tip !== "pen" ? { tip: g.tip } : {}),
+        ...(pressures ? { pressures } : {}),
       });
       api.add([el]);
     }
@@ -1326,11 +1406,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               if (!preciseEraser || gesture?.kind !== "erase") return null;
               // Precise eraser: show what will be left of the stroke as the eraser moves over it.
               const pen = shown(raw) as PenElement;
-              const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [pen.points];
+              const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [{ points: pen.points, pressures: pen.pressures }];
               return (
                 <Group key={raw.id} x={pen.x} y={pen.y} rotation={pen.rotation ?? 0} listening={false}>
-                  {left.map((pts, i) => (
-                    <PenStroke key={i} points={pts} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
+                  {left.map((piece, i) => (
+                    <PenStroke key={i} points={piece.points} pressures={piece.pressures} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
                   ))}
                 </Group>
               );
@@ -1350,7 +1430,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             }
             return (
               <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
-                zoom={el.type === "dimension" || el.type === "area" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
+                zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
                 draggable={canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting}
                 hidden={hiddenIds?.has(el.id) ?? false}
                 onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
@@ -1385,10 +1465,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           {gesture?.kind === "marquee" && (
             <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={1 / s} />
           )}
-          {gesture?.kind === "shape" && (
-            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} stroke="#0f8573" dash={[6 / s, 4 / s]} strokeWidth={1.5 / s}
-              cornerRadius={gesture.type === "ellipse" ? 999 : 6} />
-          )}
+          {gesture?.kind === "shape" && (() => {
+            // While dragging (or holding a finger down on a phone), the ghost is the real shape at the size it will be put down.
+            const el = shapeFromDrag(gesture);
+            return (
+              <Group listening={false}>
+                <Group opacity={0.55}>
+                  <ElementNode el={el} draggable={false} editing={false} selected={false} zoom={s}
+                    onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+                </Group>
+                <Rect x={el.x} y={el.y} width={el.width} height={el.height} stroke="#0f8573" dash={[6 / s, 4 / s]} strokeWidth={1.5 / s} />
+              </Group>
+            );
+          })()}
           {gesture?.kind === "connector" && (() => {
             const to = hitElement(elements, { x: gesture.x1, y: gesture.y1 }, gesture.fromId);
             const preview = { from: { id: gesture.fromId, x: gesture.x0, y: gesture.y0 }, to: { id: to?.id, x: gesture.x1, y: gesture.y1 }, style: props.connectorStyle } as ConnectorElement;
@@ -1401,7 +1490,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           )}
           {gesture?.kind === "pen" && (
             // Shown smoothed as it is drawn, so the line you see is the line that gets saved.
-            <PenStroke points={smoothStroke(gesture.points, props.penSmoothing ?? "off", camera.scale)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
+            <PenStroke {...penLine(gesture)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
               opacity={TIP_BY_ID[gesture.tip].opacity} />
           )}
           {gesture?.kind === "line" && (
@@ -1463,6 +1552,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         </Layer>
       </Stage>
 
+      {/* Zero-size layer at the canvas origin: it takes the live-zoom transform without covering the board. */}
+      <div ref={editLayerRef} className="absolute left-0 top-0 h-0 w-0">
       {editing && (
         <textarea
           ref={textareaRef}
@@ -1491,6 +1582,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           style={editorStyle()}
         />
       )}
+      </div>
 
       {sizedBox && (
         <div className="pointer-events-none absolute left-0 top-0 z-[5] whitespace-nowrap rounded bg-slate-800/85 px-1.5 py-0.5 text-[11px] tabular-nums text-white"

@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
-import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment } from "@/lib/board/types";
+import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -534,6 +534,7 @@ export function BoardApp(p: BoardAppProps) {
 
   // ── Shapes & embeds ──
   const [placingShape, setPlacingShape] = useState("triangle");
+  const [tableSize, setTableSize] = useState<TableSize>(DEFAULT_TABLE_SIZE);
   const [embedDialog, setEmbedDialog] = useState<string | null>(null);
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
   const [playingVideo, setPlayingVideo] = useState<VideoElement | null>(null);
@@ -577,9 +578,22 @@ export function BoardApp(p: BoardAppProps) {
       if (r.ok) {
         const m = await r.json();
         api.update(el.id, { title: m.title ?? undefined, description: m.description ?? undefined, site: m.site ?? undefined } as Partial<BoardElement>);
+        // The preview picture is copied to the board's own files, so it keeps showing if the site moves it, viewers of a shared
+        // board see it too, and the board can still be exported (a picture straight from another site would block that).
+        if (typeof m.image === "string") {
+          const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
+          const pic = await fetch(`/api/boards/${p.boardId}/fetch?url=${encodeURIComponent(m.image)}${share}`);
+          const blob = pic.ok ? await pic.blob() : null;
+          if (blob && /^image\/(png|jpeg|webp|gif)$/.test(blob.type) && blob.size <= 5 * 1024 * 1024) {
+            const small = (await thumbFromBlob(blob).catch(() => null)) ?? blob;
+            const src = await uploadBlob(small, `preview.${small.type.split("/")[1]}`);
+            api.update(el.id, { image: src } as Partial<BoardElement>);
+          }
+        }
       }
-    } catch { /* keep the bare link */ }
-  }, [api, setSelection]);
+    } catch { /* keep the card as it is: the placeholder icon stays */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, setSelection, p.boardId, p.shareToken]);
 
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
@@ -784,9 +798,9 @@ export function BoardApp(p: BoardAppProps) {
     document.addEventListener("gesturestart", stop);
     return () => document.removeEventListener("gesturestart", stop);
   }, []);
-  const onPlace = (at: { x: number; y: number }) => {
+  const onPlace = (at: { x: number; y: number }, sized: BoardElement) => {
     if (!placing) return;
-    const el = placeTemplate(placing, at);
+    const el = placeTemplate(sized, at);
     if (el.type === "doc") setOpenDoc(el.id);
     setPlacing(null);
   };
@@ -1125,6 +1139,7 @@ export function BoardApp(p: BoardAppProps) {
         penWidth={tipWidths[activeTip]}
         penTip={penTip}
         penSmoothing={prefs.penSmoothing}
+        penPressure={prefs.penPressure}
         eraserMode={prefs.eraserMode}
         onDrawStart={closePenMenu}
         connectorStyle={connectorStyle}
@@ -1145,6 +1160,7 @@ export function BoardApp(p: BoardAppProps) {
         unit={unit}
         placingSymbol={placingSymbol}
         placingShape={placingShape}
+        tableSize={tableSize}
         onOpenEmbed={(el) => {
           if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
@@ -1315,6 +1331,7 @@ export function BoardApp(p: BoardAppProps) {
 
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
         onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
+        tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
         onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }} />
@@ -1368,6 +1385,7 @@ export function BoardApp(p: BoardAppProps) {
           setTip={(t) => { if (t === "highlighter" || t === "eraser") setTool(t); else { setPenTip(t); setTool("pen"); } }}
           width={tipWidths[activeTip]} setWidth={(w) => setTipWidths((m) => ({ ...m, [activeTip]: w }))}
           smoothing={prefs.penSmoothing} setSmoothing={(v) => setPref("penSmoothing", v)}
+          pressure={prefs.penPressure} setPressure={(v) => setPref("penPressure", v)}
           eraserMode={prefs.eraserMode} setEraserMode={(v) => setPref("eraserMode", v)} />
       ) : (
         <PenMenuButton tip={tool === "eraser" ? "eraser" : activeTip} color={penColor} onOpen={() => setPenMenuOpen(true)} />
@@ -1680,7 +1698,7 @@ const CONNECTOR_STYLES: [ConnectorStyle, string, string][] = [
 ];
 
 const SHAPE_HINT: Partial<Record<Tool, string>> = {
-  rect: "a rectangle", ellipse: "an ellipse", diamond: "a diamond", shape: "the shape", frame: "a frame",
+  rect: "a rectangle", ellipse: "an ellipse", diamond: "a diamond", shape: "the shape", frame: "a frame", table: "the table",
 };
 const WHEEL_LABEL: Record<WheelMode, string> = {
   auto: "mouse wheel zooms, trackpad scrolls",

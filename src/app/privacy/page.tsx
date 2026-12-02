@@ -30,7 +30,7 @@ export default function PrivacyPage() {
               <li><strong>Files you upload:</strong> pictures, PDFs and videos you add to boards.</li>
               <li><strong>Invitations:</strong> the email addresses you invite and which workspace or team they are for.</li>
               <li><strong>Workspace activity:</strong> a log of actions such as sign-ins and membership changes, with the IP address they came from, visible to workspace admins.</li>
-              <li><strong>Connected apps:</strong> if you connect Miro or Keystone, the access token for that connection, encrypted, so Schema can act for you there. You can disconnect at any time.</li>
+              <li><strong>Connected apps:</strong> if you connect Miro, Keystone or Magnific, the access token or API key for that connection, encrypted, so Schema can act for you there. You can disconnect at any time.</li>
             </ul>
           </section>
 
@@ -63,9 +63,9 @@ export default function PrivacyPage() {
             </p>
             <p>
               When you use the AI render plug-in, a picture of what you selected on the board (at most 1536 pixels across), the prompt you
-              typed and, if you add one, a reference picture are sent to fal.ai, which runs the image models, to make the new pictures. They
-              are sent so that fal.ai does not keep them in its request history. The pictures that come back are stored with the board like any
-              other upload.
+              typed and, if you add one, a reference picture are sent to Magnific (or, on some installations, fal.ai), which runs the image
+              models, to make the new pictures. When you upscale a picture, that picture is sent. The pictures that come back are stored with the
+              board like any other upload.
             </p>
           </section>
 
@@ -75,7 +75,7 @@ export default function PrivacyPage() {
               <li><strong>Cloudflare</strong> hosts the app and sends its emails.</li>
               <li><strong>The database host</strong> stores accounts, boards and uploaded files.</li>
               <li><strong>Anthropic</strong>, only for the AI features above.</li>
-              <li><strong>fal.ai</strong>, only for AI renders.</li>
+              <li><strong>Magnific</strong> (or fal.ai), only for AI renders.</li>
               <li><strong>Google</strong>, only if you sign in with Google.</li>
             </ul>
           </section>

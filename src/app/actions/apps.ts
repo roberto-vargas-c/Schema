@@ -39,3 +39,10 @@ export async function disconnectKeystone() {
   await db.keystoneConnection.deleteMany({ where: { userId: user.id } });
   revalidatePath("/w", "layout");
 }
+
+/** Forget the Magnific key connected for AI renders. */
+export async function disconnectMagnific() {
+  const user = await requireUser();
+  await db.magnificConnection.deleteMany({ where: { userId: user.id } });
+  revalidatePath("/w", "layout");
+}

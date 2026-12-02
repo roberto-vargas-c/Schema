@@ -58,7 +58,10 @@ export interface BaseElement {
 
 /** A room of the brief: its name, how many, and the area of one, in m². */
 export type RoomBrief = { name: string; area: number; count?: number; group?: string };
-export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string };
+/** `texture`: id of a bundled texture (public/textures/<id>.webp) the swatch shows; `color` is what its tags are filled with. */
+export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string; texture?: string };
+/** Where a bundled material texture is served from. */
+export const textureUrl = (id: string) => `/textures/${id}.webp`;
 export type Verdict = "approved" | "revise" | "question";
 export type Precedent = { title: string; architect?: string; year?: string; source?: string; credit?: string; tags: string[] };
 
@@ -82,7 +85,7 @@ export interface PluginMeta {
   /** A sheet (or the frame of sheets) sent from a Keystone project, so markup on it can go back there. */
   keystone?: { project: string; projectName?: string; sheet?: string };
   /** AI render: a picture made from the board (a render, a variation or a repaint), what it was asked for, and what it started from. */
-  render?: { kind: "render" | "variation" | "edit"; prompt: string; style?: string; of?: string };
+  render?: { kind: "render" | "variation" | "edit" | "upscale"; prompt: string; style?: string; of?: string };
   /** When this sheet's markup was last sent to Keystone (ISO time). */
   sentToKeystone?: string;
 }
@@ -110,6 +113,8 @@ export interface PenElement extends BaseElement {
   strokeWidth: number;
   /** Pen tip it was drawn with ("pencil", "marker", …); none for the plain pen. See penTips.ts. */
   tip?: string;
+  /** Stylus pressure (0–1) at each point, for strokes drawn with pressure; none for mouse and touch. See pressure.ts. */
+  pressures?: number[];
 }
 
 /** Real-world scale of a plan: `metersPerPx` meters per world pixel when the element is `refWidth` wide. */
@@ -180,6 +185,10 @@ export interface TableElement extends BaseElement {
   header: boolean;
 }
 
+/** Rows (including the header row) and columns of a new table. */
+export type TableSize = { rows: number; cols: number };
+export const DEFAULT_TABLE_SIZE: TableSize = { rows: 4, cols: 3 };
+
 export interface TopicElement extends BaseElement {
   type: "topic";
   /** Root topic of the mind map this node belongs to (its own id for a root). */
@@ -198,6 +207,8 @@ export interface EmbedElement extends BaseElement {
   title?: string;
   site?: string;
   description?: string;
+  /** The page's preview picture, copied to the board's own files (an /api/assets/ address). */
+  image?: string;
 }
 
 export type BoardElement =

@@ -19,7 +19,7 @@ type Extension = {
   tagline: React.ReactNode;
   body: string;
   points: string[];
-  shot?: { src: string; alt: string; caption: string };
+  shot?: { src: string; clip?: string; alt: string; caption: string };
 };
 
 const EXTENSIONS: Extension[] = [
@@ -29,7 +29,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Lay one plan <em>over another.</em></>,
     body: "Select two or more plans and they stack on the lowest one, at the same real scale when both are scaled. Each layer is drawn as lines in its own color on see-through paper.",
     points: ["A color, opacity slider and hide button per layer", "Nudge the top sheet into place with the arrow keys", "Side by side to lay them out again", "Add a sheet of yellow trace to sketch on"],
-    shot: { src: "/landing/tracing-paper.webp", alt: "Two floor plan options overlaid in red and blue with the Tracing paper panel open", caption: "Ground floor · 1:100" },
+    shot: { src: "/landing/clips/trace.webp", clip: "/landing/clips/trace", alt: "Two floor plan options overlaid in red and blue with Tracing paper, faded, then sketched over on a sheet of yellow trace", caption: "Ground floor · 1:100" },
   },
   {
     id: "site-analysis",
@@ -44,7 +44,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>From the brief <em>to bubbles.</em></>,
     body: "Paste the room program and every room becomes a bubble sized to its area at the board's scale, colored by group. Then draw the relationships between them.",
     points: ["Reads Name; area, Name; count; m² each, or Keystone's program file", "Must be next to, nice to be near, or keep apart", "Send the program and adjacencies straight to Keystone", "Or download the two CSV files"],
-    shot: { src: "/landing/bubble-diagram.webp", alt: "A bubble diagram of a research building with rooms sized by area and linked by adjacency", caption: "Brief" },
+    shot: { src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Brief" },
   },
   {
     id: "room-schedule",
@@ -58,8 +58,8 @@ const EXTENSIONS: Extension[] = [
     id: "material-board",
     name: "Material board",
     tagline: <>Finishes, <em>coded and counted.</em></>,
-    body: "Make swatches from a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
-    points: ["A starter library, or type your own", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
+    body: "Make swatches from a library of material textures, a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
+    points: ["Textured starter library: wood, stone, brick, metal, glass…", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
     shot: { src: "/landing/material-board.webp", alt: "A plan tagged with oak flooring, material swatches and a finishes schedule", caption: "Finishes" },
   },
   {
@@ -68,7 +68,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Pin it up. <em>Decide.</em></>,
     body: "Pin the selected sheets up as a wall in a frame of their own, stamp each one, and keep a decision log of every verdict, who gave it and when.",
     points: ["Approved, Revise or Question, with a note", "A new stamp replaces the sheet's last one", "The decision log keeps them all", "Present the wall frame by frame"],
-    shot: { src: "/landing/crit-wall.webp", alt: "Three plan options pinned on a crit wall, stamped Revise and Approved, above a decision log", caption: "Crit" },
+    shot: { src: "/landing/clips/crit.webp", clip: "/landing/clips/crit", alt: "Three plan options pinned up as a crit wall and stamped Revise, Question and Approved, filling the decision log", caption: "Crit" },
   },
   {
     id: "precedents",
@@ -89,6 +89,7 @@ const EXTENSIONS: Extension[] = [
       "Match the materials and light of a reference picture",
       "Up to four options at once, then variations of the one you like",
       "Circle a part with the pen and repaint just that part",
+      "Upscale a render 2× with Magnific, for print",
     ],
   },
 ];

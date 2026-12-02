@@ -2,7 +2,7 @@
 
 import { memo, useMemo } from "react";
 import { templateElements, type TemplateId } from "@/lib/board/templates";
-import type { BoardElement, CardElement, ConnectorElement, StickerElement, TableElement } from "@/lib/board/types";
+import type { BoardElement, CardElement, ConnectorElement, ImageElement, StickerElement, TableElement } from "@/lib/board/types";
 
 const cache = new Map<string, BoardElement[]>();
 /** A template's elements, built once per page for previews. */
@@ -132,6 +132,8 @@ function Shape({ el, byId }: { el: BoardElement; byId: Map<string, BoardElement>
           {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i === 0 ? 0.6 : i % 3 === 2 ? 0.7 : 1)} height={i === 0 ? 18 : 10} rx={4} fill={i === 0 ? "#334155" : "#e2e8f0"} />)}
         </g>
       );
+    case "image":
+      return <image href={(el as ImageElement).src} x={el.x} y={el.y} width={el.width} height={el.height} preserveAspectRatio="xMidYMid slice" />;
     case "sticker": {
       const s = el as StickerElement;
       return s.emoji ? <text x={el.x + el.width / 2} y={el.y + el.height * 0.8} fontSize={el.height * 0.8} textAnchor="middle">{s.emoji}</text> : null;
