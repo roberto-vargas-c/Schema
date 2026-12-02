@@ -53,8 +53,8 @@ export function nearestRatio(width: number, height: number): string {
 export const pixelsFor = (w: number, h: number) => Math.min(4, RENDER_MAX_SIDE / Math.max(1, w, h));
 
 /** The caption under a render on the board. */
-export function renderCaption(kind: "render" | "variation" | "edit", prompt: string, style?: string) {
-  const what = kind === "edit" ? "AI repaint" : kind === "variation" ? "AI variation" : "AI render";
+export function renderCaption(kind: "render" | "variation" | "edit" | "upscale", prompt: string, style?: string) {
+  const what = kind === "edit" ? "AI repaint" : kind === "variation" ? "AI variation" : kind === "upscale" ? "AI upscale 2×" : "AI render";
   const s = styleById(style)?.name;
   const p = prompt.trim().replace(/\s+/g, " ");
   return [what, s, p.length > 90 ? `${p.slice(0, 88)}…` : p].filter(Boolean).join(" · ");

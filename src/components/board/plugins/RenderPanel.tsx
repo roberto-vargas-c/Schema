@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Brush, Copy, ImagePlus, Sparkles, X } from "lucide-react";
+import { Brush, Copy, ImagePlus, Maximize2, Sparkles, X } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement } from "@/lib/board/types";
 import { FIDELITY, RENDER_STYLES, nearestRatio, pixelsFor, renderCaption, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 
-type Kind = "render" | "variation" | "edit";
-type Status = { enabled: boolean; signedIn: boolean; left: number; perDay: number };
+type Kind = "render" | "variation" | "edit" | "upscale";
+type Status = { enabled: boolean; provider: "magnific" | "fal" | null; signedIn: boolean; left: number; perDay: number };
 
 const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
   const img = new window.Image();
@@ -45,6 +45,41 @@ async function onWhite(blob: Blob): Promise<Blob> {
   } finally { URL.revokeObjectURL(url); }
 }
 
+/** A see-through canvas the size of `mask` whose opacity follows the mask's white, softened by `feather` pixels. */
+function alphaOf(mask: CanvasImageSource & { width: number; height: number }, feather: number, color = "#000") {
+  const c = canvas(mask.width, mask.height);
+  const g = c.getContext("2d")!;
+  if (feather > 0) g.filter = `blur(${feather}px)`;
+  g.drawImage(mask, 0, 0);
+  g.filter = "none";
+  const d = g.getImageData(0, 0, c.width, c.height);
+  const [r, gr, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  for (let i = 0; i < d.data.length; i += 4) { d.data[i + 3] = d.data[i]; d.data[i] = r; d.data[i + 1] = gr; d.data[i + 2] = b; }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+
+/**
+ * Keeps the original outside the marked part: the edited picture (scaled to the original's size) shows through the mask, with a soft
+ * edge. Services without masks can change the whole picture a little; this puts back everything that wasn't marked.
+ */
+export async function keepUnmarked(original: Blob, mask: Blob, edited: string): Promise<Blob> {
+  const ou = URL.createObjectURL(original), mu = URL.createObjectURL(mask);
+  try {
+    const [o, m, e] = await Promise.all([loadImage(ou), loadImage(mu), loadImage(edited)]);
+    const out = canvas(o.width, o.height);
+    const g = out.getContext("2d")!;
+    g.drawImage(o, 0, 0);
+    const layer = canvas(o.width, o.height);
+    const l = layer.getContext("2d")!;
+    l.drawImage(e, 0, 0, o.width, o.height);
+    l.globalCompositeOperation = "destination-in";
+    l.drawImage(alphaOf(m, Math.max(2, Math.round(Math.max(o.width, o.height) / 150))), 0, 0);
+    g.drawImage(layer, 0, 0);
+    return await toBlob(out, "image/jpeg");
+  } finally { URL.revokeObjectURL(ou); URL.revokeObjectURL(mu); }
+}
+
 const overlaps = (a: BoardElement, b: { x: number; y: number; width: number; height: number }) =>
   a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
@@ -67,7 +102,7 @@ export async function pictureAndMask(img: ImageElement, marks: BoardElement[]) {
   g.drawImage(source, c.x * source.width, c.y * source.height, c.width * source.width, c.height * source.height, 0, 0, pic.width, pic.height);
   g.restore();
 
-  if (!marks.length) return { picture: await toBlob(pic, "image/jpeg"), mask: null, k };
+  if (!marks.length) return { picture: await toBlob(pic, "image/jpeg"), mask: null, marked: null, k };
   const mask = canvas(pic.width, pic.height);
   const m = mask.getContext("2d")!;
   m.fillStyle = "#000";
@@ -105,13 +140,19 @@ export async function pictureAndMask(img: ImageElement, marks: BoardElement[]) {
   let any = false;
   for (let i = 0; i < px.length && !any; i += 4 * 7) any = px[i] > 127;
   if (!any) throw new Error("The marks don't touch the picture. Draw over the part to change.");
-  return { picture: await toBlob(pic, "image/jpeg"), mask: await toBlob(mask, "image/png"), k };
+  // the picture with the marked part tinted magenta, for services that take no mask
+  const marked = canvas(pic.width, pic.height);
+  const mk = marked.getContext("2d")!;
+  mk.drawImage(pic, 0, 0);
+  mk.globalAlpha = 0.6;
+  mk.drawImage(alphaOf(mask, 0, "#ff00ff"), 0, 0);
+  return { picture: await toBlob(pic, "image/jpeg"), mask: await toBlob(mask, "image/png"), marked: await toBlob(marked, "image/jpeg"), k };
 }
 
 /**
  * AI render plug-in: turns the selection (a sketch, a massing model, a plan, a photo) into renders in a chosen look, makes variations of a
- * render, and repaints the part of a picture someone has drawn over. The pictures are made on the server (fal.ai) and land next to what they
- * came from, each with a caption that says it is AI-made.
+ * render, repaints the part of a picture someone has drawn over, and upscales renders (Magnific). The pictures are made on the server
+ * (Magnific, or fal.ai) and land next to what they came from, each with a caption that says it is AI-made.
  */
 export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query: string; onClose: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
@@ -148,7 +189,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
 
   /** Puts the new pictures in a row to the right of what they came from (after earlier ones from the same source), each with a caption. */
   const place = async (kind: Kind, uris: string[], from: { x: number; y: number; width: number; height: number }, of: string, text: string,
-    look: string | undefined, source: BoardElement[]) => {
+    look: string | undefined, source: BoardElement[], finish?: (uri: string) => Promise<Blob>) => {
     const h = from.height, added: BoardElement[] = [];
     // on empty space: right of the source, stepping past anything in the way (frames don't count, the source may sit in one)
     const obstacles = ctx.elements.filter((e) => e.type !== "frame" && e.type !== "connector");
@@ -165,7 +206,13 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
     const cap = renderCaption(kind, text, look);
     let z = Date.now();
     for (const [i, uri] of uris.entries()) {
-      const blob = await (await fetch(uri)).blob();
+      let blob = finish ? await finish(uri) : await (await fetch(uri)).blob();
+      // very big results (an upscale as PNG) go up as JPEG, under the upload limit
+      if (blob.size > 20 * 1024 * 1024) {
+        const im = await loadImage(uri), c = canvas(im.width, im.height);
+        c.getContext("2d")!.drawImage(im, 0, 0);
+        blob = await toBlob(c, "image/jpeg");
+      }
       const url = await ctx.upload(blob, `ai-${kind}-${i + 1}.${blob.type === "image/png" ? "png" : "jpg"}`);
       const im = await loadImage(url);
       const w = (im.width / Math.max(1, im.height)) * h;
@@ -181,7 +228,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
     }
     ctx.api.add(added);
     ctx.focus([...source, ...added]);
-    ctx.toast(`${uris.length} AI ${kind === "edit" ? "repaint" : kind === "variation" ? "variation" : "render"}${uris.length > 1 ? "s" : ""} added.`);
+    ctx.toast(kind === "upscale" ? "Upscaled picture added." : `${uris.length} AI ${kind === "edit" ? "repaint" : kind === "variation" ? "variation" : "render"}${uris.length > 1 ? "s" : ""} added.`);
   };
 
   const run = async (kind: Kind) => {
@@ -191,11 +238,25 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       form.set("action", kind === "variation" ? "vary" : kind);
       form.set("count", String(count));
       let from: { x: number; y: number; width: number; height: number }, of: string, text: string, look: string | undefined, source: BoardElement[];
-      if (kind === "edit") {
+      let finish: ((uri: string) => Promise<Blob>) | undefined;
+      if (kind === "upscale") {
         if (!target) throw new Error("Select a render or a picture first.");
-        const { picture, mask } = await pictureAndMask(target, marks);
+        // the stored picture itself when it can go as it is (no re-encoding), else as the board shows it
+        const stored = await fetch(target.src).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+        const plain = !target.crop && !target.flipX && !target.flipY;
+        const pic = plain && stored && ["image/png", "image/jpeg", "image/webp"].includes(stored.type) && stored.size < 16 * 1024 * 1024
+          ? stored : (await pictureAndMask(target, [])).picture;
+        form.set("image", pic, "picture");
+        form.set("count", "1");
+        text = target.meta?.render?.prompt ?? "";
+        from = { x: target.x, y: target.y, width: target.width, height: target.height }; of = target.id; look = target.meta?.render?.style; source = [target];
+      } else if (kind === "edit") {
+        if (!target) throw new Error("Select a render or a picture first.");
+        const { picture, mask, marked } = await pictureAndMask(target, marks);
         form.set("image", picture, "picture.jpg");
         if (mask) form.set("mask", mask, "mask.png");
+        if (marked) form.set("marked", marked, "marked.jpg");
+        if (mask) finish = (uri) => keepUnmarked(picture, mask, uri);
         text = change.trim();
         from = { x: target.x, y: target.y, width: target.width, height: target.height }; of = target.id; look = undefined; source = [target];
       } else {
@@ -217,7 +278,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       }
       form.set("prompt", text);
       form.set("aspect", nearestRatio(from.width, from.height));
-      await place(kind, await call(kind, form), from, of, text, look, source);
+      await place(kind, await call(kind, form), from, of, text, look, source, finish);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally { setBusy(null); }
@@ -240,7 +301,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
     <PluginPanel icon={Sparkles} title="AI render" onClose={onClose}>
       {off && (
         <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
-          AI renders aren&apos;t set up on this server yet. An admin needs to add a fal.ai key as <code>FAL_KEY</code>.
+          AI renders aren&apos;t set up on this server yet. An admin needs to add a Magnific API key as <code>MAGNIFIC_API_KEY</code>.
         </p>
       )}
       {status && status.enabled && !status.signedIn && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to render.</p>}
@@ -296,9 +357,19 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         </button>
       </Section>
 
+      {status?.provider === "magnific" && (
+        <Section title="Upscale" divided hint={target ? "Twice the pixels for the selected picture, with sharper detail, for print or a closer look." : "Select a render to upscale it."}>
+          <button className="btn-outline w-full" disabled={!can || !target} onClick={() => run("upscale")}>
+            <Maximize2 size={15} /> {busy === "upscale" ? "Upscaling… (up to a minute)" : "Upscale 2×"}
+          </button>
+        </Section>
+      )}
+
       {error && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{error}</p>}
       <p className="text-[11px] text-slate-400">
-        Pictures of the selection go to fal.ai to be rendered, at most {RENDER_MAX_SIDE} px. About $0.04 a render or variation, $0.05–0.12 a repaint.
+        {status?.provider === "fal"
+          ? `Pictures of the selection go to fal.ai to be rendered, at most ${RENDER_MAX_SIDE} px. About $0.04 a render or variation, $0.05–0.12 a repaint.`
+          : `Pictures of the selection go to Magnific to be rendered, at most ${RENDER_MAX_SIDE} px. Each picture uses credits from the studio's Magnific account.`}
         {status?.enabled && status.signedIn ? ` ${status.left} of ${status.perDay} left today.` : ""}
       </p>
     </PluginPanel>

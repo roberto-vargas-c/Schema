@@ -1,71 +1,160 @@
 import "server-only";
 import { FIDELITY, styleById, type Fidelity } from "@/lib/board/render";
+import { fetchPublic, readLimited } from "@/lib/safeFetch";
 
-// AI renders go through fal.ai (https://fal.ai), which hosts the image models behind one key. The key stays on the server.
-//  - Renders and variations: Google's Nano Banana image editor (fal-ai/nano-banana/edit), about $0.04 a picture.
-//  - Repainting a marked part of a picture: FLUX.1 [pro] Fill (fal-ai/flux-pro/v1/fill), about $0.05 a megapixel.
-// Either can be swapped for another fal model with the same inputs through RENDER_MODEL and RENDER_EDIT_MODEL.
+// AI renders go through one of two image services, with the key kept on the server:
+//
+//  Magnific (https://www.magnific.com, the former Freepik API), with MAGNIFIC_API_KEY:
+//   - Renders: Mystic, with the selection as its structure reference (how closely it follows comes from "Follow the drawing")
+//     and the reference picture, if any, as its style reference.
+//   - Variations: Mystic again, with the render as both structure and style reference.
+//   - Repaints and whole-picture edits: FLUX.2 Klein, which edits from up to 4 pictures. Magnific has no masked inpainting, so the
+//     marked part is shown to it in a second picture, highlighted, and the board keeps the rest of the original (see RenderPanel).
+//   - Upscale: Magnific's creative upscaler, 2×.
+//   Each call uses credits from the Magnific organization's API balance.
+//
+//  fal.ai (https://fal.ai), with FAL_KEY: Nano Banana edit for renders, variations and whole-picture edits, FLUX.1 [pro] Fill for
+//  repaints. No upscaling.
+//
+// With both keys, Magnific is used unless RENDER_PROVIDER is "fal".
 
-export const renderEnabled = () => !!process.env.FAL_KEY;
+export type Provider = "magnific" | "fal";
 
-const RENDER_MODEL = () => process.env.RENDER_MODEL || "fal-ai/nano-banana/edit";
-const EDIT_MODEL = () => process.env.RENDER_EDIT_MODEL || "fal-ai/flux-pro/v1/fill";
+export function renderProvider(): Provider | null {
+  const m = !!process.env.MAGNIFIC_API_KEY, f = !!process.env.FAL_KEY;
+  if (process.env.RENDER_PROVIDER === "fal" && f) return "fal";
+  return m ? "magnific" : f ? "fal" : null;
+}
+export const renderEnabled = () => renderProvider() !== null;
 
 export class RenderError extends Error {
   constructor(message: string, public status = 502) { super(message); }
 }
 
-/** A picture as fal takes it inline. */
-export const dataUri = (bytes: ArrayBuffer, type: string) => `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
+export const dataUri = (bytes: ArrayBuffer | Uint8Array, type: string) => `data:${type};base64,${Buffer.from(bytes as ArrayBuffer).toString("base64")}`;
+const base64Of = (uri: string) => uri.slice(uri.indexOf(",") + 1);
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const NAME = { magnific: "Magnific", fal: "fal.ai" };
+const KEY = { magnific: "MAGNIFIC_API_KEY", fal: "FAL_KEY" };
 
-type FalImage = { url: string; content_type?: string };
+/** Turns a service's error answer into a message people can act on. */
+function failure(p: Provider, status: number, detail: string): RenderError {
+  console.error("[render]", p, status, detail.slice(0, 500));
+  if (status === 401 || status === 403) return new RenderError(`The server's ${NAME[p]} key was rejected. An admin needs to check ${KEY[p]}.`, 503);
+  if (status === 402 || /balance|billing|credit|quota|plan/i.test(detail)) return new RenderError(`The ${NAME[p]} account is out of credit. An admin needs to add credit.`, 503);
+  if (status === 429) return new RenderError("The render service is busy. Try again in a minute.", 429);
+  if (status === 400 || status === 422) return new RenderError("The render service couldn't use that picture or prompt. Try other words.", 422);
+  return new RenderError("The render service had a problem. Try again.");
+}
 
-async function fal(model: string, input: Record<string, unknown>): Promise<FalImage[]> {
-  let res: Response;
+async function post(p: Provider, url: string, init: RequestInit, timeout: number) {
   try {
-    // FAL_RUN_URL only for testing against a stand-in service
-    res = await fetch(`${process.env.FAL_RUN_URL || "https://fal.run"}/${model}`, {
-      method: "POST",
-      headers: { Authorization: `Key ${process.env.FAL_KEY}`, "content-type": "application/json" },
-      // sync_mode: the pictures come back in the answer and fal doesn't keep them in its request history.
-      body: JSON.stringify({ ...input, sync_mode: true }),
-      signal: AbortSignal.timeout(150_000),
-    });
+    return await fetch(url, { ...init, method: "POST", signal: AbortSignal.timeout(timeout) });
   } catch (e) {
     if (e instanceof Error && e.name === "TimeoutError") throw new RenderError("The render took too long. Try again, or with fewer pictures.", 504);
-    throw new RenderError("Couldn't reach the render service.");
+    throw new RenderError(`Couldn't reach ${NAME[p]}.`);
   }
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    console.error("[render]", model, res.status, detail.slice(0, 500));
-    if (res.status === 401 || res.status === 403) throw new RenderError("The server's fal.ai key was rejected. An admin needs to check FAL_KEY.", 503);
-    if (res.status === 402 || /balance|billing|credit/i.test(detail)) throw new RenderError("The render account is out of credit. An admin needs to top up fal.ai.", 503);
-    if (res.status === 429) throw new RenderError("The render service is busy. Try again in a minute.", 429);
-    if (res.status === 422 || res.status === 400) throw new RenderError("The render service couldn't use that picture or prompt. Try other words.", 422);
-    throw new RenderError("The render service had a problem. Try again.");
-  }
-  const out = (await res.json().catch(() => null)) as { images?: FalImage[]; has_nsfw_concepts?: boolean[] } | null;
-  const images = (out?.images ?? []).filter((im, i) => im?.url && !out?.has_nsfw_concepts?.[i]);
-  if (!images.length) throw new RenderError("The render service returned no picture for this prompt (it may have been filtered). Try other words.", 422);
-  return images;
 }
 
-/** The pictures as data URIs; ones fal returns as links are fetched from its own media hosts only. */
-async function inline(images: FalImage[]): Promise<string[]> {
-  return Promise.all(images.map(async (im) => {
-    if (im.url.startsWith("data:image/")) return im.url;
-    const u = new URL(im.url);
-    if (u.protocol !== "https:" || !/(^|\.)fal\.(media|run|ai)$/.test(u.hostname)) throw new RenderError("The render service answered with an unexpected link.");
-    const r = await fetch(u, { signal: AbortSignal.timeout(30_000) });
-    if (!r.ok) throw new RenderError("Couldn't download the render.");
-    const type = (r.headers.get("content-type") ?? im.content_type ?? "image/png").split(";")[0];
-    return dataUri(await r.arrayBuffer(), type);
-  }));
+/** A picture the service answered with, as a data URI; links are downloaded (public addresses only, at most 40 MB). */
+async function inline(url: string): Promise<string> {
+  if (url.startsWith("data:image/")) return url;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") throw new Error("not https");
+    const { res } = await fetchPublic(u, { timeoutMs: 60_000 });
+    if (!res.ok) throw new Error(String(res.status));
+    const type = (res.headers.get("content-type") ?? "image/png").split(";")[0];
+    return dataUri(await readLimited(res, 40 * 1024 * 1024), type.startsWith("image/") ? type : "image/png");
+  } catch (e) {
+    console.error("[render] download", e);
+    throw new RenderError("Couldn't download the picture the render service made.");
+  }
 }
 
-const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+/** Runs `n` calls side by side and keeps the pictures that came out; fails only if none did. */
+async function several(n: number, one: () => Promise<string[]>) {
+  const all = await Promise.allSettled(Array.from({ length: n }, one));
+  const ok = all.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  if (!ok.length) throw (all.find((r) => r.status === "rejected") as PromiseRejectedResult).reason;
+  return ok;
+}
 
-/** The words sent with a render: what the drawing is, the look, how closely to follow it, and the person's own prompt. */
+// ── Magnific ────────────────────────────────────────────────────────────────
+
+// MAGNIFIC_API_URL only for testing against a stand-in service
+const magnificUrl = (path: string) => `${process.env.MAGNIFIC_API_URL || "https://api.magnific.com"}${path}`;
+
+/** Starts a Magnific task and waits for it (Magnific's tasks are asynchronous: CREATED → IN_PROGRESS → COMPLETED or FAILED). */
+async function magnific(path: string, body: Record<string, unknown>): Promise<string[]> {
+  const headers = { "x-magnific-api-key": process.env.MAGNIFIC_API_KEY!, "content-type": "application/json", accept: "application/json" };
+  const res = await post("magnific", magnificUrl(path), { headers, body: JSON.stringify(body) }, 60_000);
+  if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
+  type Task = { data?: { task_id?: string; status?: string; generated?: string[]; has_nsfw?: boolean[] } };
+  let task = ((await res.json().catch(() => null)) as Task | null)?.data;
+  const id = task?.task_id;
+  if (!id) throw new RenderError("Magnific didn't start the render. Try again.");
+  const deadline = Date.now() + 170_000;
+  for (let wait = 1500; task?.status !== "COMPLETED" && task?.status !== "FAILED"; wait = Math.min(4000, wait * 1.3)) {
+    if (Date.now() > deadline) throw new RenderError("The render took too long. Try again, or with fewer pictures.", 504);
+    await sleep(wait);
+    const r = await fetch(magnificUrl(`${path}/${id}`), { headers, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (!r) continue;
+    if (!r.ok) {
+      if (r.status >= 500 || r.status === 429) continue;
+      throw failure("magnific", r.status, await r.text().catch(() => ""));
+    }
+    task = ((await r.json().catch(() => null)) as Task | null)?.data;
+  }
+  if (task.status === "FAILED") throw new RenderError("Magnific couldn't make this picture. Try other words or another picture.", 422);
+  const urls = (task.generated ?? []).filter((u, i) => u && !task!.has_nsfw?.[i]);
+  if (!urls.length) throw new RenderError("Magnific returned no picture for this prompt (it may have been filtered). Try other words.", 422);
+  return Promise.all(urls.map(inline));
+}
+
+/** The nearest of a service's named aspect ratios to "w:h". */
+function nearestNamed(aspect: string, names: [string, number][]) {
+  const [w, h] = aspect.split(":").map(Number);
+  const r = Math.log(w / h);
+  return names.reduce((a, b) => (Math.abs(Math.log(b[1]) - r) < Math.abs(Math.log(a[1]) - r) ? b : a))[0];
+}
+const MYSTIC_RATIOS: [string, number][] = [["square_1_1", 1], ["classic_4_3", 4 / 3], ["traditional_3_4", 3 / 4], ["widescreen_16_9", 16 / 9],
+  ["social_story_9_16", 9 / 16], ["smartphone_horizontal_20_9", 20 / 9], ["smartphone_vertical_9_20", 9 / 20], ["standard_3_2", 3 / 2],
+  ["portrait_2_3", 2 / 3], ["horizontal_2_1", 2], ["vertical_1_2", 1 / 2], ["social_5_4", 5 / 4], ["social_post_4_5", 4 / 5]];
+const KLEIN_RATIOS: [string, number][] = [["square_1_1", 1], ["widescreen_16_9", 16 / 9], ["social_story_9_16", 9 / 16], ["portrait_2_3", 2 / 3],
+  ["traditional_3_4", 3 / 4], ["vertical_1_2", 1 / 2], ["horizontal_2_1", 2], ["social_post_4_5", 4 / 5], ["standard_3_2", 3 / 2], ["classic_4_3", 4 / 3]];
+
+/** How strongly Mystic keeps to the drawing, for each "Follow the drawing" choice. */
+const STRUCTURE: Record<Fidelity, number> = { exact: 90, balanced: 65, free: 40 };
+
+/** Mystic is told what the picture is, not what to do: the look, the person's words, and what to leave out. */
+function mysticPrompt(o: { prompt: string; style?: string; variation: boolean }) {
+  const look = styleById(o.style)?.prompt ?? "a photorealistic architectural visualization";
+  return clean(`${o.variation ? "An alternative take on this architectural image, with slightly different light, planting and details: " : ""}${look}.
+    ${o.prompt ? `${o.prompt}.` : ""} Clean architectural image, no text, labels, annotations, watermarks or drawing borders.`);
+}
+
+// ── fal.ai ──────────────────────────────────────────────────────────────────
+
+const FAL_RENDER_MODEL = () => process.env.RENDER_MODEL || "fal-ai/nano-banana/edit";
+const FAL_EDIT_MODEL = () => process.env.RENDER_EDIT_MODEL || "fal-ai/flux-pro/v1/fill";
+
+async function fal(model: string, input: Record<string, unknown>): Promise<string[]> {
+  // FAL_RUN_URL only for testing against a stand-in service
+  const res = await post("fal", `${process.env.FAL_RUN_URL || "https://fal.run"}/${model}`, {
+    headers: { Authorization: `Key ${process.env.FAL_KEY}`, "content-type": "application/json" },
+    // sync_mode: the pictures come back in the answer and fal doesn't keep them in its request history.
+    body: JSON.stringify({ ...input, sync_mode: true }),
+  }, 150_000);
+  if (!res.ok) throw failure("fal", res.status, await res.text().catch(() => ""));
+  const out = (await res.json().catch(() => null)) as { images?: { url: string }[]; has_nsfw_concepts?: boolean[] } | null;
+  const urls = (out?.images ?? []).filter((im, i) => im?.url && !out?.has_nsfw_concepts?.[i]).map((im) => im.url);
+  if (!urls.length) throw new RenderError("The render service returned no picture for this prompt (it may have been filtered). Try other words.", 422);
+  return Promise.all(urls.map(inline));
+}
+
+/** The instruction fal's editing model gets for a render: what the drawing is, the look, how closely to follow it, the brief. */
 export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fidelity; reference: boolean; variation: boolean }) {
   const look = styleById(o.style)?.prompt;
   const keep = FIDELITY.find((f) => f.id === o.fidelity)!.prompt;
@@ -81,27 +170,68 @@ export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fide
     Show no text, labels, annotations, watermarks or drawing borders.`);
 }
 
-/** A render or variations from the picture of the selection (and an optional reference picture for the look). */
-export async function render(o: { image: string; reference?: string; prompt: string; aspect: string; count: number }) {
-  return inline(await fal(RENDER_MODEL(), {
-    prompt: o.prompt,
-    image_urls: o.reference ? [o.image, o.reference] : [o.image],
-    num_images: o.count,
-    aspect_ratio: o.aspect,
-    output_format: "jpeg",
-  }));
-}
+// ── What the route calls ────────────────────────────────────────────────────
 
-/** Repaints the white part of the mask (same size as the picture) as the prompt says; without a mask, edits the whole picture. */
-export async function repaint(o: { image: string; mask?: string; prompt: string; aspect: string; count: number }) {
-  if (!o.mask) {
-    return inline(await fal(RENDER_MODEL(), {
-      prompt: clean(`Edit this architectural image: ${o.prompt}. Keep everything else, the building, the viewpoint and the framing exactly as it is.`),
-      image_urls: [o.image], num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg",
+type RenderIn = { image: string; reference?: string; prompt: string; style?: string; fidelity: Fidelity; variation: boolean; aspect: string; count: number };
+
+/** Renders (or variations of a render) from the picture of the selection, and an optional reference picture for the look. */
+export async function render(o: RenderIn): Promise<string[]> {
+  if (renderProvider() === "magnific") {
+    const style = o.variation ? o.image : o.reference;
+    return several(o.count, () => magnific("/v1/ai/mystic", {
+      prompt: mysticPrompt(o),
+      structure_reference: base64Of(o.image),
+      structure_strength: o.variation ? 80 : STRUCTURE[o.fidelity],
+      ...(style && { style_reference: base64Of(style), adherence: o.variation ? 75 : 60 }),
+      model: "realism",
+      resolution: process.env.MAGNIFIC_RESOLUTION === "1k" || process.env.MAGNIFIC_RESOLUTION === "4k" ? process.env.MAGNIFIC_RESOLUTION : "2k",
+      aspect_ratio: nearestNamed(o.aspect, MYSTIC_RATIOS),
     }));
   }
-  return inline(await fal(EDIT_MODEL(), {
+  return fal(FAL_RENDER_MODEL(), {
+    prompt: renderPrompt({ ...o, reference: !!o.reference && !o.variation }),
+    image_urls: o.reference && !o.variation ? [o.image, o.reference] : [o.image],
+    num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg",
+  });
+}
+
+/**
+ * Repaints what the mask marks (white, same size as the picture) as the prompt says; without a mask, edits the whole picture.
+ * `marked` is the picture with the marked part highlighted in magenta, for a service that has no masks.
+ */
+export async function repaint(o: { image: string; mask?: string; marked?: string; prompt: string; aspect: string; count: number }) {
+  const whole = clean(`Edit this architectural image: ${o.prompt}. Keep everything else, the building, the viewpoint and the framing exactly as it is.`);
+  if (renderProvider() === "magnific") {
+    const marked = o.mask && o.marked;
+    return several(o.count, () => magnific("/v1/ai/text-to-image/flux-2-klein", {
+      prompt: marked
+        ? clean(`Edit the first image. Change only the area that is highlighted in magenta in the second image: ${o.prompt}.
+            Keep everything outside that area exactly as it is, with the same viewpoint, framing, light and style. The result shows no magenta.`)
+        : whole,
+      input_image: base64Of(o.image),
+      ...(marked && { input_image_2: base64Of(o.marked!) }),
+      aspect_ratio: nearestNamed(o.aspect, KLEIN_RATIOS),
+      resolution: "2k",
+      output_format: "jpeg",
+      safety_tolerance: 2,
+    }));
+  }
+  if (!o.mask) return fal(FAL_RENDER_MODEL(), { prompt: whole, image_urls: [o.image], num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg" });
+  return fal(FAL_EDIT_MODEL(), {
     prompt: clean(`${o.prompt}. Match the style, light and perspective of the rest of the image.`),
     image_url: o.image, mask_url: o.mask, num_images: o.count, output_format: "jpeg", safety_tolerance: "2",
-  }));
+  });
+}
+
+/** Upscales a picture 2× with Magnific's creative upscaler, keeping it close to the original. Magnific only. */
+export async function upscale(o: { image: string; prompt: string }) {
+  if (renderProvider() !== "magnific") throw new RenderError("Upscaling needs Magnific. An admin needs to add MAGNIFIC_API_KEY.", 503);
+  return magnific("/v1/ai/image-upscaler", {
+    image: base64Of(o.image),
+    scale_factor: "2x",
+    optimized_for: "standard",
+    ...(o.prompt && { prompt: o.prompt }),
+    creativity: 0,
+    resemblance: 3,
+  });
 }

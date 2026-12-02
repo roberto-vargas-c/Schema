@@ -6,7 +6,7 @@ export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "c
 export const PLUGINS: { id: PluginId; name: string; description: string; icon: LucideIcon }[] = [
   {
     id: "render", name: "AI render", icon: Sparkles,
-    description: "Turn a sketch, massing model or photo into renders in a chosen look, make variations, and repaint marked parts.",
+    description: "Turn a sketch, massing model or photo into renders in a chosen look, make variations, repaint marked parts and upscale.",
   },
   {
     id: "bubbles", name: "Bubble diagram", icon: Network,
