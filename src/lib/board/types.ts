@@ -180,6 +180,10 @@ export interface TableElement extends BaseElement {
   header: boolean;
 }
 
+/** Rows (including the header row) and columns of a new table. */
+export type TableSize = { rows: number; cols: number };
+export const DEFAULT_TABLE_SIZE: TableSize = { rows: 4, cols: 3 };
+
 export interface TopicElement extends BaseElement {
   type: "topic";
   /** Root topic of the mind map this node belongs to (its own id for a root). */

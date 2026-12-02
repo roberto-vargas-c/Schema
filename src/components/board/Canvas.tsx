@@ -20,6 +20,8 @@ import {
   type WallElement,
   type ConnectorStyle,
   type TableElement,
+  type TableSize,
+  DEFAULT_TABLE_SIZE,
   type TopicElement,
   type ImageElement,
   type StickerElement,
@@ -119,7 +121,8 @@ type Props = {
   onOpenDoc?: (id: string) => void;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
-  onPlace?: (at: { x: number; y: number }) => void;
+  /** Puts the picked item down centered at `at`, sized as its ghost (`el`) shows it. */
+  onPlace?: (at: { x: number; y: number }, el: BoardElement) => void;
   onCancelPlace?: () => void;
   showAuthors?: boolean;
   /** A document was duplicated or pasted: copy its content to the new one. */
@@ -135,6 +138,8 @@ type Props = {
   onCalibrate?: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   /** Shape id for the "shape" tool (triangle, cylinder, …). */
   placingShape?: string;
+  /** Rows and columns (including the header row) of the table the table tool adds. */
+  tableSize?: TableSize;
   onOpenEmbed?: (el: EmbedElement) => void;
   onComment: (p: { x: number; y: number }) => void;
   overlay?: React.ReactNode;
@@ -154,7 +159,9 @@ type Props = {
   showDimensions?: boolean;
 };
 
-const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape" };
+const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape", table: "table" };
+/** Default cell size of a new table, in board pixels. */
+const TABLE_CELL = { width: 160, height: 40 };
 const TEXT_TYPES = new Set<ElementType>(["sticky", "rect", "ellipse", "diamond", "text", "frame", "cloud", "card", "topic", "shape"]);
 
 type Gesture =
@@ -173,7 +180,7 @@ type Gesture =
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const { elements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
     onManualCamera, onVote, badges, hiddenIds, presenting, boardScale = null, unit = "m", placingSymbol, onCalibrate,
-    placingShape = "triangle", onOpenEmbed, onOpenVideo } = props;
+    placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo } = props;
   const wheelMode = props.wheelMode ?? "auto";
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -190,25 +197,48 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [guides, setGuides] = useState<number[][]>([]);
   const dark = useDarkMode();
   const [shiftHeld, setShiftHeld] = useState(false);
+  // New items keep the same size on screen whatever the zoom: zoomed out they are added bigger, zoomed in smaller.
+  // At 100% they are their usual size. (Plan symbols keep their real-world size instead.)
+  const zoomK = Math.min(20, Math.max(0.05, 1 / camera.scale));
+  // Something wider or taller than most of the view (a big table on a phone) is shrunk to fit it.
+  const fitZoom = <T extends BoardElement>(el: T): T => {
+    const fit = Math.min(1, (0.8 * size.width) / (el.width * zoomK * camera.scale), (0.8 * size.height) / (el.height * zoomK * camera.scale));
+    const k = zoomK * fit;
+    if (Math.abs(k - 1) < 0.01) return el;
+    el.width *= k;
+    el.height *= k;
+    if (el.fontSize) el.fontSize = Math.max(1, Math.round(el.fontSize * k));
+    return el;
+  };
   /** The shape a shape-tool drag puts down: the dragged box, or the default size centered on a plain click or tap. */
   const shapeFromDrag = (g: { type: ElementType; x0: number; y0: number; x1: number; y1: number }): BoardElement => {
     let r = normRect(g.x0, g.y0, g.x1, g.y1);
-    const el = makeElement(g.type, 0, 0);
-    if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
-    Object.assign(el, r);
+    const el = g.type === "table"
+      ? makeElement("table", 0, 0, {
+          width: tableSize.cols * TABLE_CELL.width, height: tableSize.rows * TABLE_CELL.height,
+          cells: Array.from({ length: tableSize.rows }, () => Array(tableSize.cols).fill("")),
+        } as Partial<BoardElement>)
+      : makeElement(g.type, 0, 0);
     if (g.type === "cloud") Object.assign(el, { fill: "transparent", stroke: "#dc2626", fontSize: 16, text: "" });
     if (g.type === "shape") (el as { shape?: string }).shape = placingShape;
+    fitZoom(el);
+    if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
+    Object.assign(el, r);
     return el;
   };
   // Ghost preview of what a click will put down: a picked sticker/doc, a shape, or the sticky, card, text or symbol tool.
   const [ghostPt, setGhostPt] = useState<{ x: number; y: number } | null>(null);
   const ghostFor = useMemo((): BoardElement | null => {
     if (!canEdit) return null;
-    if (props.placing) return props.placing;
+    if (props.placing) {
+      const el = fitZoom({ ...props.placing });
+      return { ...el, x: -el.width / 2, y: -el.height / 2 };
+    }
     const shapeType = tool === "cloud" ? "cloud" : SHAPE_TOOLS[tool];
     if (shapeType) return shapeFromDrag({ type: shapeType, x0: 0, y0: 0, x1: 0, y1: 0 });
     if (tool === "sticky" || tool === "text" || tool === "card" || tool === "mindmap") {
       const el = makeElement(tool === "mindmap" ? "topic" : tool, 0, 0);
+      if (tool !== "mindmap") fitZoom(el);
       return { ...el, x: -el.width / 2, y: -el.height / 2 };
     }
     if (tool === "symbol" && placingSymbol) {
@@ -221,7 +251,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.placing, tool, placingSymbol, placingShape, canEdit, boardScale, elements.length]);
+  }, [props.placing, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
   // Touch screens have no hover: show a freshly picked item in the middle of the view so it is
   // visible before it is put down. A mouse shows it under the pointer as soon as it moves.
   const lastPointerType = useRef("mouse");
@@ -236,6 +266,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     setGhostPt({ x: (size.width / 2 - c.x) / c.scale, y: (size.height / 2 - c.y) / c.scale });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.placing]);
+  // Zooming or panning without moving the pointer (zoom buttons, keys, a pinch) keeps the ghost where it was on screen,
+  // under the pointer, at the board's new zoom, so it always shows the size it will be put down at.
+  const ghostCam = useRef(camera);
+  useEffect(() => {
+    const o = ghostCam.current;
+    ghostCam.current = camera;
+    if (o === camera || !ghostFor) return;
+    setGhostPt((g) => {
+      if (!g) return g;
+      const sx = g.x * o.scale + o.x, sy = g.y * o.scale + o.y;
+      return { x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera]);
   /** Element under the pointer while the connector tool is active (its connection points are shown). */
   const [hoverId, setHoverId] = useState<string | null>(null);
   useEffect(() => { if (tool !== "connector") setHoverId(null); }, [tool]);
@@ -655,7 +699,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (p && props.placing && canEdit && e.evt.button === 0) {
       // Touch has no hover, so the ghost follows the finger and lifting it puts the item down.
       if (e.evt.pointerType !== "mouse") { setGhostPt(p); setGesture({ kind: "place" }); return; }
-      props.onPlace?.(p); return;
+      if (ghostFor) props.onPlace?.(p, ghostFor); return;
     }
     const sp = stageRef.current?.getPointerPosition();
     if (!p || !sp) return;
@@ -694,17 +738,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
 
-    if (tool === "table") {
-      const el = makeElement("table", 0, 0);
-      el.x = p.x - el.width / 2;
-      el.y = p.y - el.height / 2;
-      api.add([el]);
-      setSelection([el.id]);
-      setTool("select");
-      return;
-    }
     if (tool === "sticky" || tool === "text" || tool === "card" || tool === "mindmap") {
       const el = makeElement(tool === "mindmap" ? "topic" : tool, 0, 0);
+      if (tool !== "mindmap") fitZoom(el);
       el.x = p.x - el.width / 2;
       el.y = p.y - el.height / 2;
       api.add([el]);
@@ -857,7 +893,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!g) return;
     if (g.kind === "place") {
       const p = pointerWorld() ?? ghostPt;
-      if (p && props.placing) props.onPlace?.(p);
+      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor);
       return;
     }
     if (g.kind === "erase") {
