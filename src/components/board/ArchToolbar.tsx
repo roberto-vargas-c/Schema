@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FileUp, Ruler, Square as AreaIcon, BrickWall, Cloud, Highlighter, Shapes, Scale, X, Puzzle } from "lucide-react";
+import { createLucideIcon, FileUp, Ruler, Square as AreaIcon, BrickWall, Cloud, Highlighter, Scale, X, Puzzle } from "lucide-react";
 import { PLUGINS, type PluginId } from "./plugins/registry";
 import { SYMBOLS, UNITS, type SymbolDef, type Unit } from "@/lib/board/arch";
 import type { Tool } from "./Canvas";
@@ -15,6 +15,13 @@ export function SymbolPreview({ def, size = 40 }: { def: SymbolDef; size?: numbe
     </svg>
   );
 }
+
+/** A door as drawn on a plan: the wall line, the open leaf and its swing arc. Drawn like a lucide icon so it matches the rest of the toolbar. */
+const DoorSwing = createLucideIcon("door-swing", [
+  ["path", { d: "M2 20h20", key: "wall" }],
+  ["path", { d: "M5 20V5", key: "leaf" }],
+  ["path", { d: "M5 5a15 15 0 0 1 15 15", key: "swing" }],
+]);
 
 const ARCH_TOOLS: { id: Tool; label: string; key: string; icon: typeof Ruler }[] = [
   { id: "calibrate", label: "Set scale: draw over a known dimension", key: "K", icon: Scale },
@@ -101,7 +108,7 @@ export function ArchToolbar({
           </button>
         ))}
         <button className={btn(symbolsOpen || tool === "symbol")} title="Plan symbols: doors, windows, furniture…" onClick={() => { setSymbolsOpen((o) => !o); setPluginsOpen(false); }}>
-          <Shapes size={17} />
+          <DoorSwing size={17} />
         </button>
         <button className={`h-9 shrink-0 rounded-lg px-2.5 text-sm transition ${pluginsOpen || plugin ? "bg-rose-700 text-white" : "text-slate-700 hover:bg-slate-100"} flex items-center gap-1.5`}
           title="Plug-ins: tracing paper, site analysis…" aria-expanded={pluginsOpen} onClick={() => { setPluginsOpen((o) => !o); setSymbolsOpen(false); }}>
