@@ -2,19 +2,26 @@
 
 import { useRef, useState } from "react";
 import { ImagePlus, Palette, RefreshCw, Tag } from "lucide-react";
-import { makeElement, newId, type BoardElement, type ImageElement, type Material } from "@/lib/board/types";
+import { makeElement, newId, textureUrl, type BoardElement, type ImageElement, type Material } from "@/lib/board/types";
 import { PluginPanel, Section, boxOf, upsertTable, type PluginContext } from "./shared";
 
-/** A starting set; every field can be changed before the swatch goes on the board. */
+/**
+ * A starting set; every field can be changed before the swatch goes on the board. Each comes with a texture drawn by
+ * scripts/make-textures.py, and its color is that texture's average, used to fill the material's tags.
+ */
 export const MATERIAL_LIBRARY: Omit<Material, "code">[] = [
-  { name: "Oak flooring", finish: "Oiled, natural", color: "#c8a26b" },
-  { name: "Polished concrete", finish: "Sealed, matt", color: "#a8a29e" },
-  { name: "Terrazzo", finish: "Honed", color: "#e7e1d7" },
-  { name: "Facing brick", finish: "Red, flush joint", color: "#a4523a" },
-  { name: "Lime plaster", finish: "Smooth, white", color: "#f3efe6" },
-  { name: "Brushed steel", finish: "Satin", color: "#9ca3af" },
-  { name: "Ceramic tile", finish: "Glazed, 20 × 20", color: "#93c5fd" },
-  { name: "Cork", finish: "Natural", color: "#b7895a" },
+  { name: "Oak flooring", finish: "Oiled, natural", color: "#b58e5c", texture: "oak" },
+  { name: "Polished concrete", finish: "Sealed, matt", color: "#a39f9a", texture: "concrete" },
+  { name: "Terrazzo", finish: "Honed", color: "#d9d2c7", texture: "terrazzo" },
+  { name: "Facing brick", finish: "Red, flush joint", color: "#935441", texture: "brick" },
+  { name: "Lime plaster", finish: "Smooth, white", color: "#eae5da", texture: "lime-plaster" },
+  { name: "Limestone", finish: "Honed", color: "#d5c9af", texture: "limestone" },
+  { name: "Carrara marble", finish: "Polished", color: "#e4e3e2", texture: "marble" },
+  { name: "Slate", finish: "Natural cleft", color: "#454b52", texture: "slate" },
+  { name: "Brushed steel", finish: "Satin", color: "#aeb0b3", texture: "brushed-steel" },
+  { name: "Clear glass", finish: "Float, low iron", color: "#c6dedf", texture: "glass" },
+  { name: "Ceramic tile", finish: "Glazed, 20 × 20", color: "#719ac3", texture: "ceramic-tile" },
+  { name: "Cork", finish: "Natural", color: "#a1774d", texture: "cork" },
 ];
 
 const nextCode = (els: BoardElement[]) => {
@@ -58,10 +65,11 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
       const S = others.length ? others[0].width : Math.round(Math.max(220, Math.min(600, (all?.height ?? 0) / 4)));
       const k = S / 220;
       let swatch: BoardElement;
-      if (photo) {
-        const url = await ctx.upload(photo, photo.name);
+      const src = photo ? await ctx.upload(photo, photo.name) : mat.texture ? textureUrl(mat.texture) : "";
+      if (photo) delete mat.texture; // the photo is the sample now
+      if (src) {
         swatch = makeElement("image", x, y, { width: S, height: S, fill: "transparent", stroke: "transparent", z, groupId, meta: { material: mat } });
-        (swatch as ImageElement).src = url;
+        (swatch as ImageElement).src = src;
       } else {
         swatch = makeElement("rect", x, y, { width: S, height: S, fill: mat.color, stroke: "#cbd5e1", text: "", z, groupId, meta: { material: mat } });
       }
@@ -106,12 +114,13 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
   );
   return (
     <PluginPanel icon={Palette} title="Material board" onClose={onClose}>
-      <Section title="New swatch" hint="Start from the library or type your own, then add a color or a photo of the sample.">
+      <Section title="New swatch" hint="Start from the library, which comes with textures, or type your own and add a color or a photo of the sample.">
         <div className="flex flex-wrap gap-1">
           {MATERIAL_LIBRARY.map((x) => (
             <button key={x.name} title={x.name} onClick={() => setM(x)}
               className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${m.name === x.name ? "border-slate-900" : "border-slate-200 hover:bg-slate-50"}`}>
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: x.color }} /> {x.name}
+              <span className="h-3.5 w-3.5 rounded-full border border-black/10 bg-cover bg-center"
+                style={{ backgroundColor: x.color, backgroundImage: x.texture ? `url(${textureUrl(x.texture)})` : undefined }} /> {x.name}
             </button>
           ))}
         </div>
@@ -127,7 +136,13 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
             onClick={() => fileRef.current?.click()}><ImagePlus size={15} /></button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { setPhoto(e.target.files?.[0] ?? null); e.target.value = ""; }} />
         </div>
-        {photo && <p className="truncate text-[11px] text-slate-500">Photo: {photo.name} <button className="underline" onClick={() => setPhoto(null)}>remove</button></p>}
+        {photo ? <p className="truncate text-[11px] text-slate-500">Photo: {photo.name} <button className="underline" onClick={() => setPhoto(null)}>remove</button></p>
+          : m.texture && (
+            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <span className="h-8 w-8 shrink-0 rounded border border-slate-200 bg-cover bg-center" style={{ backgroundImage: `url(${textureUrl(m.texture)})` }} />
+              <span className="min-w-0 flex-1">The swatch shows this texture. <button className="underline" onClick={() => setM({ ...m, texture: undefined })}>Use the color instead</button></span>
+            </div>
+          )}
         <button className="btn-primary w-full" disabled={busy || !m.name.trim()} onClick={addSwatch}>{busy ? "Uploading…" : "Add swatch"}</button>
       </Section>
 

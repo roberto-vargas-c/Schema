@@ -1,5 +1,5 @@
 import {
-  makeElement, newId, type BaseElement, type BoardElement, type CardStatus, type ConnectorElement, type Material, type RoomBrief, type TableElement,
+  makeElement, newId, textureUrl, type BaseElement, type BoardElement, type CardStatus, type ConnectorElement, type Material, type RoomBrief, type TableElement,
   type TopicElement,
 } from "./types";
 
@@ -675,12 +675,12 @@ const BUILD: Record<TemplateId, () => BoardElement[]> = {
   materials: () => {
     const b = new Builder();
     const mats: Material[] = [
-      { code: "M01", name: "Oak flooring", finish: "Oiled, natural", color: "#c8a26b" },
-      { code: "M02", name: "Lime plaster", finish: "Smooth, white", color: "#f3efe6" },
-      { code: "M03", name: "Facing brick", finish: "Red, flush joint", color: "#a4523a" },
-      { code: "M04", name: "Terrazzo", finish: "Honed", color: "#e7e1d7" },
-      { code: "M05", name: "Brushed steel", finish: "Satin", color: "#9ca3af" },
-      { code: "M06", name: "Cork", finish: "Natural", color: "#b7895a" },
+      { code: "M01", name: "Oak flooring", finish: "Oiled, natural", color: "#b58e5c", texture: "oak" },
+      { code: "M02", name: "Lime plaster", finish: "Smooth, white", color: "#eae5da", texture: "lime-plaster" },
+      { code: "M03", name: "Facing brick", finish: "Red, flush joint", color: "#935441", texture: "brick" },
+      { code: "M04", name: "Terrazzo", finish: "Honed", color: "#d9d2c7", texture: "terrazzo" },
+      { code: "M05", name: "Brushed steel", finish: "Satin", color: "#aeb0b3", texture: "brushed-steel" },
+      { code: "M06", name: "Cork", finish: "Natural", color: "#a1774d", texture: "cork" },
     ];
     b.frame(0, 0, 2000, 1260, "Material board", "#fafaf9");
     b.title(60, 40, "Material and finishes board");
@@ -689,7 +689,8 @@ const BUILD: Record<TemplateId, () => BoardElement[]> = {
     mats.forEach((m, i) => {
       const x = 60 + (i % 3) * 300, y = 200 + Math.floor(i / 3) * 400;
       const groupId = newId();
-      b.add(makeElement("rect", x, y, { width: S, height: S, fill: m.color, stroke: "#cbd5e1", text: "", groupId, meta: { material: m } }));
+      b.add(Object.assign(makeElement("image", x, y, { width: S, height: S, fill: "transparent", stroke: "transparent", groupId, meta: { material: m } }),
+        { src: textureUrl(m.texture!) }));
       b.add(makeElement("text", x, y + S + 12, { width: S, height: 60, fontSize: 15, groupId, text: `${m.code} · ${m.name}\n${m.finish}`, stroke: "#1f2937", align: "left" }));
     });
     b.text(1020, 200, 600, "Finishes schedule", 24, "#0f172a");

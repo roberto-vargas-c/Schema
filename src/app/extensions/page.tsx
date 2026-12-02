@@ -58,8 +58,8 @@ const EXTENSIONS: Extension[] = [
     id: "material-board",
     name: "Material board",
     tagline: <>Finishes, <em>coded and counted.</em></>,
-    body: "Make swatches from a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
-    points: ["A starter library, or type your own", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
+    body: "Make swatches from a library of material textures, a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
+    points: ["Textured starter library: wood, stone, brick, metal, glass…", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
     shot: { src: "/landing/material-board.webp", alt: "A plan tagged with oak flooring, material swatches and a finishes schedule", caption: "Finishes" },
   },
   {
