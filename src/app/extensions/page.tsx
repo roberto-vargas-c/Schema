@@ -41,7 +41,7 @@ const EXTENSIONS: Extension[] = [
   {
     id: "bubble-diagram",
     name: "Bubble diagram",
-    tagline: <>From the program <em>to bubbles.</em></>,
+    tagline: <>From brief <em>to program.</em></>,
     body: "Paste the room program and every room becomes a bubble sized to its area at the board's scale, colored by group. Then draw the relationships between them.",
     points: ["Reads Name; area, Name; count; m² each, or Keystone's program file", "Must be next to, nice to be near, or keep apart", "Send the program and adjacencies straight to Keystone", "Or download the two CSV files"],
     shot: { src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Program" },
