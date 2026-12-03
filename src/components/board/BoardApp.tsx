@@ -67,6 +67,8 @@ export type BoardAppProps = {
   canEdit: boolean;
   canManage: boolean;
   shareToken: string | null;
+  /** The largest file the server takes, and whether big ones go up in pieces (kept in the database) or whole (object storage). */
+  uploads?: { maxBytes: number; pieces: boolean };
   sharing: Sharing | null;
   teams: { id: string; name: string }[];
   realtimeUrl: string;
@@ -85,6 +87,7 @@ export type BoardAppProps = {
 };
 
 export function BoardApp(p: BoardAppProps) {
+  const FILE_MAX_BYTES = p.uploads?.maxBytes ?? DEFAULT_FILE_MAX_BYTES;
   const { elements: liveElements, peers, status, synced, me, api: rawApi, session, votes, doc: ydoc, signal } = useBoard(p.boardId, p.shareToken, p.realtimeUrl);
   // Version history preview: show a saved version read-only instead of the live board.
   const [preview, setPreview] = useState<{ id: string; label: string; elements: BoardElement[] } | null>(null);
@@ -498,7 +501,7 @@ export function BoardApp(p: BoardAppProps) {
     const type = blob.type || mediaTypeFromName(name);
     // Big files go up in pieces when the server asks for that (files kept in the database); the first piece starts the upload.
     const fail = async (res: Response) => new Error((await res.json().catch(() => ({}))).error ?? `Upload failed (${res.status})`);
-    const first = blob.size > UPLOAD_PIECE ? blob.slice(0, UPLOAD_PIECE) : blob;
+    const first = p.uploads?.pieces !== false && blob.size > UPLOAD_PIECE ? blob.slice(0, UPLOAD_PIECE) : blob;
     const res = await fetch(`/api/boards/${p.boardId}/assets${q}`, { method: "POST", headers: { "content-type": type, "x-file-size": String(blob.size) }, body: first });
     if (!res.ok) throw await fail(res);
     const { url, pieceBytes } = (await res.json()) as { url: string; pieceBytes?: number };
@@ -1806,7 +1809,7 @@ function formatDuration(sec: number) {
 /** First piece of an upload; the server says the size of the rest (see the board's assets route). */
 const UPLOAD_PIECE = 4 * 1024 * 1024;
 /** Largest file the board stores (no object storage on this deployment). */
-const FILE_MAX_BYTES = 25 * 1024 * 1024;
+const DEFAULT_FILE_MAX_BYTES = 25 * 1024 * 1024;
 /** How a file goes on the board: a picture, PDF pages, a video player, or a file card to download. */
 function kindOf(f: File): "image" | "pdf" | "video" | "file" {
   const t = f.type || mediaTypeFromName(f.name);
