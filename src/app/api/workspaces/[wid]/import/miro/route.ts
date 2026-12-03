@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import * as Y from "yjs";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { deleteBoardsWithMedia } from "@/lib/mediaCleanup";
 import { currentUser } from "@/lib/session";
 import { atLeast, workspaceRole } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
@@ -47,7 +48,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ wid: st
     doc.destroy();
     if (!empty) return NextResponse.json({ error: "That board already has content" }, { status: 409 });
     if (body.step === "cancel") {
-      await db.board.delete({ where: { id: board.id } });
+      await deleteBoardsWithMedia({ id: board.id });
       return NextResponse.json({ ok: true });
     }
     await db.board.update({ where: { id: board.id }, data: { content: Buffer.from(stateFromElements(stackImported(body.elements as unknown as BoardElement[]))) } });
@@ -75,7 +76,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ wid: st
     boardId = board.id;
     return NextResponse.json({ boardId, title, ...read });
   } catch (e) {
-    if (boardId) await db.board.delete({ where: { id: boardId } }).catch(() => {});
+    if (boardId) await deleteBoardsWithMedia({ id: boardId }).catch(() => {});
     if (e instanceof MiroError) return NextResponse.json({ error: e.message, needsConnect: e.needsConnect || undefined }, { status: e.status });
     console.error("[miro] migrate failed", e);
     return NextResponse.json({ error: "Couldn't reach Miro. Try again" }, { status: 502 });

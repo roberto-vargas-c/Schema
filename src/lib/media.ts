@@ -6,7 +6,7 @@ export type MediaBucket = {
   get(key: string, opts?: { range?: { offset: number; length?: number } | { suffix: number } }): Promise<
     { body: ReadableStream; size: number; range?: { offset?: number; length?: number } } | null
   >;
-  delete(key: string): Promise<void>;
+  delete(keys: string | string[]): Promise<void>;
 };
 
 const onWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
