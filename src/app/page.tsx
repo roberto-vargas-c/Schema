@@ -74,7 +74,7 @@ export default async function Home() {
 
         <Feature
           sheet="Program"
-          title={<>From the program<br /><em>to bubbles.</em></>}
+          title={<>From brief<br /><em>to program.</em></>}
           body="Paste the room program and every room becomes a bubble sized to its area at the board's scale. Link them as must be next to, nice to be near or keep apart, then send the program and its adjacencies to Keystone to lay out the massing."
           points={["Bubbles sized to real area", "Three kinds of adjacency", "Send to Keystone"]}
           shot={{ src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Brief" }}
