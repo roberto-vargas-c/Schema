@@ -1,6 +1,6 @@
 // Shared logic of the architect plug-ins: room programs and adjacency in Keystone's CSV format, measured room areas,
 // and the tables the plug-ins keep up to date. Kept free of React so it can be tested with node --test.
-import type { BoardElement, ConnectorElement, MeasureElement, RoomBrief, WallElement } from "./types";
+import type { BoardElement, ConnectorElement, MeasureElement, RoomProgram, WallElement } from "./types";
 import { metersPerPxAt, polygonArea, type BoardScale } from "./arch";
 
 /** "12,5" or "12.5" or "1 200" as a number; NaN when it isn't one. */
@@ -18,8 +18,8 @@ export function num(s: string | undefined): number {
  * or commas. Keystone's own program files (No.; Room; Count; Area each; Total) read too: lines without numbers are groups,
  * header lines are skipped.
  */
-export function parseProgram(text: string): RoomBrief[] {
-  const rooms: RoomBrief[] = [];
+export function parseProgram(text: string): RoomProgram[] {
+  const rooms: RoomProgram[] = [];
   let group: string | undefined;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -58,7 +58,7 @@ const csvCell = (s: string | number) => {
 const de = (n: number) => String(Math.round(n * 100) / 100);
 
 /** The program as Keystone reads it (semicolons, one row per room type, groups as their own rows; "Area each" is the m² of one room). */
-export function programCsv(rooms: RoomBrief[], title = "Room program"): string {
+export function programCsv(rooms: RoomProgram[], title = "Room program"): string {
   const rows: (string | number)[][] = [[title, "", "", "", ""], ["No.", "Room", "Count", "Area each", "Total"]];
   const groups = Array.from(new Set(rooms.map((r) => r.group ?? "")));
   groups.forEach((g, gi) => {
@@ -74,7 +74,7 @@ export type Relation = { a: string; b: string; w: 3 | 1 | -1 };
 const SIGN: Record<number, string> = { 3: "++", 1: "+", [-1]: "-" };
 
 /** The adjacency matrix as Keystone reads it: ++ must be next to, + nice to be near, - keep apart. */
-export function adjacencyCsv(rooms: RoomBrief[], relations: Relation[]): string {
+export function adjacencyCsv(rooms: RoomProgram[], relations: Relation[]): string {
   const names = Array.from(new Set(rooms.map((r) => r.name)));
   const rows = [["Adjacency", ...names]];
   for (const a of names) {
@@ -90,7 +90,7 @@ export function adjacencyCsv(rooms: RoomBrief[], relations: Relation[]): string 
 }
 
 /** A bubble's room; its name follows the first line of its label when someone renames it on the board. */
-export function roomOf(b: BoardElement): RoomBrief {
+export function roomOf(b: BoardElement): RoomProgram {
   const r = b.meta!.room!;
   const first = (b.text ?? "").split("\n")[0].trim();
   return first && first !== r.name ? { ...r, name: first } : r;
@@ -119,7 +119,7 @@ export const isRoomShape = (e: BoardElement) =>
 
 /**
  * The floor area of a room shape in m² (null when the board has no scale there). A closed wall counts to its centerline.
- * A bubble's area is its brief.
+ * A bubble's area is its area in the program.
  */
 export function roomArea(e: BoardElement, elements: BoardElement[], board: BoardScale): number | null {
   if (e.meta?.room) return e.meta.room.area * (e.meta.room.count ?? 1);
@@ -129,8 +129,8 @@ export function roomArea(e: BoardElement, elements: BoardElement[], board: Board
   return k ? polygonArea(pts) * k * k : null;
 }
 
-/** The brief area of a room name (all bubbles and their counts), for comparing measured rooms with the program. */
-export function briefFor(name: string, rooms: RoomBrief[]): number | null {
+/** The program area of a room name (all bubbles and their counts), for comparing measured rooms with the program. */
+export function programAreaFor(name: string, rooms: RoomProgram[]): number | null {
   const n = name.trim().toLowerCase();
   const list = rooms.filter((r) => r.name.trim().toLowerCase() === n);
   return list.length ? list.reduce((s, r) => s + r.area, 0) : null;
