@@ -442,8 +442,22 @@ export function BoardApp(p: BoardAppProps) {
   const unit: Unit = session.unit ?? "m";
   const [placingSymbol, setPlacingSymbol] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
-  /** Stops a running video shrink from the progress pill. */
-  const [importAbort, setImportAbort] = useState<AbortController | null>(null);
+  /** Heavy videos being made smaller in the background while the person keeps working. */
+  const [shrinkJobs, setShrinkJobs] = useState<{ id: string; name: string; progress: number; retry: number; abort: AbortController }[]>([]);
+  /** The last background video that landed on the board, with a button to go to it. */
+  const [videoReady, setVideoReady] = useState<{ id: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!videoReady) return;
+    const t = setTimeout(() => setVideoReady(null), 12000);
+    return () => clearTimeout(t);
+  }, [videoReady]);
+  // Leaving the board would throw the work away.
+  useEffect(() => {
+    if (!shrinkJobs.length) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [shrinkJobs.length]);
   /** Videos over the limit, waiting for the person to say whether to lower their quality. */
   const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
   const [scaleDialog, setScaleDialog] = useState<{ lengthPx: number | null; plan: ImageElement | null } | null>(null);
@@ -602,6 +616,38 @@ export function BoardApp(p: BoardAppProps) {
 
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
+  /** Makes a heavy video fit the limit on this device, uploads it and puts it on the board at `at`, while the person keeps working. */
+  const shrinkInBackground = async (original: File, at: { x: number; y: number }) => {
+    const id = Math.random().toString(36).slice(2);
+    const abort = new AbortController();
+    const name = original.name || "Video";
+    const patch = (j: { progress: number; retry: number }) => setShrinkJobs((js) => js.map((x) => (x.id === id ? { ...x, ...j } : x)));
+    setShrinkJobs((js) => [...js, { id, name, progress: 0, retry: 0, abort }]);
+    try {
+      const { shrinkVideo } = await import("./videoShrink");
+      const small = await shrinkVideo(original, FILE_MAX_BYTES, (progress, retry) => patch({ progress, retry }), abort.signal);
+      const f = new File([small], name.replace(/\.[^.]+$/, "") + small.name.slice(small.name.lastIndexOf(".")), { type: small.type });
+      patch({ progress: 1, retry: -1 }); // uploading
+      const url = await uploadBlob(f, f.name);
+      if (abort.signal.aborted) return;
+      const size = await videoSize(url);
+      const k = Math.min(1, 560 / Math.max(size.w, size.h));
+      const w = size.w * k, h = size.h * k;
+      const el = makeElement("video", at.x - w / 2, at.y - h / 2, { width: w, height: h, fill: "transparent", stroke: "transparent" }) as VideoElement;
+      el.src = url;
+      el.name = name;
+      el.mimeType = f.type;
+      api.add([el]);
+      setVideoReady({ id: el.id, name });
+      if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try { new Notification("Video added to the board", { body: `“${name}” is ready (${formatBytes(f.size)}).`, tag: el.id }); } catch { /* not on this browser */ }
+      }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) setError(`Couldn't add ${name}: ${e instanceof Error ? e.message : "it failed"}`);
+    } finally {
+      setShrinkJobs((js) => js.filter((x) => x.id !== id));
+    }
+  };
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
   const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
     // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
@@ -623,8 +669,11 @@ export function BoardApp(p: BoardAppProps) {
       setShrinkAsk(null);
       for (const it of items) if (it.plan.ok) { if (yes) shrink.add(it.file); else declined++; }
     }
-    const files = list.filter((f) => f.size <= FILE_MAX_BYTES || shrink.has(f));
-    const skipped = list.length - files.length - declined;
+    // Those run in the background: the person keeps working and is told when each one is on the board.
+    const shrinkAt = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    [...shrink].forEach((f, i) => void shrinkInBackground(f, { x: shrinkAt.x + i * 40, y: shrinkAt.y + i * 40 }));
+    const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
+    const skipped = list.length - files.length - declined - shrink.size;
     if (!files.length) { if (skipped > 0) setError(`Files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB`); return; }
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const created: BoardElement[] = [];
@@ -682,20 +731,6 @@ export function BoardApp(p: BoardAppProps) {
             }
             items.push(els);
           } else if (kind === "video") {
-            if (f.size > FILE_MAX_BYTES) {
-              const original = f;
-              const { shrinkVideo } = await import("./videoShrink");
-              const ac = new AbortController();
-              setImportAbort(ac);
-              setImporting(`Lowering video quality${tag}…`);
-              try {
-                f = await shrinkVideo(original, FILE_MAX_BYTES,
-                  (share, retry) => setImporting(`${retry ? "Making it a bit smaller" : "Lowering video quality"}${tag}… ${Math.round(share * 100)}%`), ac.signal);
-              } finally {
-                setImportAbort(null);
-              }
-              f = new File([f], original.name.replace(/\.[^.]+$/, "") + f.name.slice(f.name.lastIndexOf(".")), { type: f.type });
-            }
             setImporting(`Uploading video${tag}…`);
             const url = await uploadBlob(f, f.name);
             const size = await videoSize(url);
@@ -717,7 +752,6 @@ export function BoardApp(p: BoardAppProps) {
             items.push([el]);
           }
         } catch (e) {
-          if (e instanceof DOMException && e.name === "AbortError") continue;
           failed.push(`${f.name}: ${e instanceof Error ? e.message : "upload failed"}`);
         }
       }
@@ -1479,7 +1513,28 @@ export function BoardApp(p: BoardAppProps) {
       {importing && (
         <div className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> {importing}
-          {importAbort && <button className="ml-1 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => importAbort.abort()}>Cancel</button>}
+        </div>
+      )}
+      {(shrinkJobs.length > 0 || videoReady) && (
+        <div className={`absolute left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5 ${importing ? "bottom-24" : "bottom-14"}`}>
+          {shrinkJobs.map((j) => (
+            <div key={j.id} className="flex max-w-[calc(100vw-24px)] items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
+              <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              <span className="truncate">{j.retry < 0 ? "Uploading" : j.retry ? "Making a bit smaller" : "Lowering quality of"} {j.name}{j.retry < 0 ? "…" : `… ${Math.round(j.progress * 100)}%`}</span>
+              <button className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => j.abort.abort()}>Cancel</button>
+            </div>
+          ))}
+          {videoReady && (
+            <div className="flex max-w-[calc(100vw-24px)] items-center gap-2 rounded-full bg-emerald-700 px-3 py-1.5 text-xs text-white shadow-lg">
+              <span className="truncate">“{videoReady.name}” is on the board</span>
+              <button className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 hover:bg-white/30" onClick={() => {
+                const el = elements.find((e) => e.id === videoReady.id);
+                if (el && canvasRef.current) { flyTo(canvasRef.current.cameraFor(elBounds(el), 200)); setSelection([el.id]); }
+                setVideoReady(null);
+              }}>Show</button>
+              <button className="shrink-0 opacity-70 hover:opacity-100" title="Dismiss" onClick={() => setVideoReady(null)}><X size={14} /></button>
+            </div>
+          )}
         </div>
       )}
       {!synced && status !== "connected" && (
@@ -1604,7 +1659,7 @@ export function BoardApp(p: BoardAppProps) {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
             <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
               <h2 className="text-lg font-semibold">{one ? "This video is too large" : "Some videos are too large"}</h2>
-              <p className="text-sm text-slate-600">Boards take videos up to {limit}.{can.length > 0 && ` Lower ${can.length === 1 ? "its" : "their"} quality so ${can.length === 1 ? "it fits" : "they fit"}? This happens on your device and can take a while for long videos; keep this tab open.`}</p>
+              <p className="text-sm text-slate-600">Boards take videos up to {limit}.{can.length > 0 && ` Lower ${can.length === 1 ? "its" : "their"} quality so ${can.length === 1 ? "it fits" : "they fit"}? It happens on your device while you keep working, and you'll be told when ${can.length === 1 ? "it's" : "they're"} on the board. Keep this board open until then.`}</p>
               <ul className="space-y-1.5 text-sm">
                 {shrinkAsk.items.map(({ file, plan }, i) => (
                   <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
@@ -1620,7 +1675,11 @@ export function BoardApp(p: BoardAppProps) {
               <div className="flex justify-end gap-2">
                 {can.length > 0 ? <>
                   <button className="btn-ghost" onClick={() => shrinkAsk.resolve(false)}>Skip</button>
-                  <button autoFocus className="btn-primary" onClick={() => shrinkAsk.resolve(true)}>Lower quality and add</button>
+                  <button autoFocus className="btn-primary" onClick={() => {
+                    // A system notice when it's ready, if the person moves to another tab meanwhile (where browsers allow it).
+                    if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => {});
+                    shrinkAsk.resolve(true);
+                  }}>Lower quality and add</button>
                 </> : <button autoFocus className="btn-primary" onClick={() => shrinkAsk.resolve(false)}>OK</button>}
               </div>
             </div>
