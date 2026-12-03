@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { BUCKET_MAX_BYTES, DB_MAX_BYTES, IMAGE_TYPES, VIDEO_TYPES, mediaBucket } from "@/lib/media";
+import { UPLOAD_MAX_BYTES, IMAGE_TYPES, VIDEO_TYPES, mediaBucket } from "@/lib/media";
 import { PIECE_BYTES, createDbAsset } from "@/lib/assetBytes";
 
 const MEDIA = new Set([...IMAGE_TYPES, ...VIDEO_TYPES]);
@@ -25,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const file = (await req.formData()).get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "No file" }, { status: 400 });
     type = typeOf((file.type || "application/octet-stream").toLowerCase()); size = file.size;
-    if (size <= BUCKET_MAX_BYTES) bytes = await file.arrayBuffer();
+    if (size <= UPLOAD_MAX_BYTES) bytes = await file.arrayBuffer();
   } else {
     type = typeOf(ctype || "application/octet-stream");
     size = Number(req.headers.get("content-length") ?? NaN);
@@ -34,7 +34,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const bucket = mediaBucket();
-  const limit = bucket ? BUCKET_MAX_BYTES : DB_MAX_BYTES;
+  const limit = UPLOAD_MAX_BYTES;
   if (size > limit) return NextResponse.json({ error: `Files must be under ${mb(limit)}` }, { status: 413 });
 
   const aid = randomBytes(16).toString("hex");

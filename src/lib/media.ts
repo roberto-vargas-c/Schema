@@ -26,6 +26,8 @@ export const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime", "video
 
 /** Largest upload kept in Postgres. Object storage takes up to the Workers request limit. */
 export const DB_MAX_BYTES = 25 * 1024 * 1024;
+/** Largest file people can add to a board, wherever it's kept: bigger videos are offered a lower quality to fit. */
+export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 // Just under the 100 MB a Workers request body may be.
 export const BUCKET_MAX_BYTES = 95 * 1024 * 1024;
 
