@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { startSso } from "@/app/actions/auth";
 import { ActionForm } from "@/components/ActionForm";
+import { LegalConsent } from "@/components/LegalConsent";
 
 export default async function SsoPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;
@@ -15,6 +16,7 @@ export default async function SsoPage({ searchParams }: { searchParams: Promise<
           <input className="input" id="email" name="email" type="email" required autoComplete="email" autoFocus placeholder="you@studio.com" />
         </div>
       </ActionForm>
+      <LegalConsent lead="If this is your first sign-in, an account is created for you. By continuing" />
       <p className="text-center text-sm"><Link className="font-medium text-brand-700" href="/login">Log in with a password</Link></p>
     </div>
   );
