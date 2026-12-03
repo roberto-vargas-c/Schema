@@ -10,11 +10,12 @@ import { UseCases } from "@/components/landing/UseCases";
 import { sans, mono } from "@/components/landing/fonts";
 import styles from "@/components/landing/landing.module.css";
 import { currentUser } from "@/lib/session";
+import { shareMeta } from "@/lib/shareMeta";
 
-export const metadata: Metadata = {
-  title: "Schematrace — trace the idea",
-  description: "A quiet canvas for sketches, schemas and the first stroke of a building.",
-};
+export const metadata: Metadata = shareMeta(
+  "Schematrace — trace the idea",
+  "A quiet canvas for sketches, schemas and the first stroke of a building.",
+);
 
 const DRAWN_FOR = ["Architecture studios", "Interior design", "Landscape", "Urban design", "Design schools", "Client workshops"];
 

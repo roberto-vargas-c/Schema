@@ -3,6 +3,10 @@ import { db } from "@/lib/db";
 import { currentUser } from "@/lib/session";
 import { acceptInvite } from "@/app/actions/workspace";
 import { Logo } from "@/components/Logo";
+import { shareMeta } from "@/lib/shareMeta";
+
+// Generic on purpose: the preview must not show the workspace or who sent the link.
+export const metadata = shareMeta("You're invited · Schematrace", "Join a workspace on Schematrace and think together on an endless canvas.");
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

@@ -3,10 +3,15 @@ import "./globals.css";
 import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 import { RegisterSW } from "@/components/RegisterSW";
 import { THEME_SCRIPT } from "@/components/ThemeToggle";
+import { SHARE_DEFAULTS } from "@/lib/shareMeta";
 
 export const metadata: Metadata = {
+  // Link previews need absolute image URLs; APP_URL is not always set at build time.
+  metadataBase: new URL(process.env.APP_URL ?? "https://schematrace.app"),
   title: PRODUCT_NAME,
   description: PRODUCT_TAGLINE,
+  // Without a preview picture chat apps stretch the bare icon over the whole thumbnail.
+  ...SHARE_DEFAULTS,
   appleWebApp: { capable: true, title: PRODUCT_NAME, statusBarStyle: "default" },
   icons: {
     icon: [
