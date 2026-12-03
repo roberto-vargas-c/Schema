@@ -83,13 +83,15 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MIRO_CLIENT_ID: ${{ secrets.MIRO_CLIENT_ID }}
           MIRO_CLIENT_SECRET: ${{ secrets.MIRO_CLIENT_SECRET }}
+          CLOUDFLARE_TURN_KEY_ID: ${{ secrets.CLOUDFLARE_TURN_KEY_ID }}
+          CLOUDFLARE_TURN_KEY_API_TOKEN: ${{ secrets.CLOUDFLARE_TURN_KEY_API_TOKEN }}
         # Secrets go up with the new version, so it never runs without them. Only the ones that are
         # set are sent, through a JSON file rather than the command line. Without an AUTH_SECRET
         # secret, the first deploy generates a random one on the Worker and later deploys keep it.
         run: |
           has_auth=$(npx wrangler secret list --format json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).some(x=>x.name==="AUTH_SECRET")?1:0)}catch{console.log(0)}})')
           node -e '
-            const keys = ["AUTH_SECRET","ANTHROPIC_API_KEY","FAL_KEY","MAGNIFIC_API_KEY","RESEND_API_KEY","EMAIL_FROM","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","MIRO_CLIENT_ID","MIRO_CLIENT_SECRET"];
+            const keys = ["AUTH_SECRET","ANTHROPIC_API_KEY","FAL_KEY","MAGNIFIC_API_KEY","RESEND_API_KEY","EMAIL_FROM","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","MIRO_CLIENT_ID","MIRO_CLIENT_SECRET","CLOUDFLARE_TURN_KEY_ID","CLOUDFLARE_TURN_KEY_API_TOKEN"];
             const out = Object.fromEntries(keys.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
             if (!out.AUTH_SECRET && process.argv[1] !== "1") out.AUTH_SECRET = require("crypto").randomBytes(32).toString("base64url");
             require("fs").writeFileSync(process.env.RUNNER_TEMP + "/worker-secrets.json", JSON.stringify(out));

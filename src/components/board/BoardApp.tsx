@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star } from "lucide-react";
+import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
 import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
@@ -48,6 +48,8 @@ import { downloadsFor, runDownloads } from "./downloads";
 import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
+import { ChatPanel, useChat } from "./Chat";
+import { CallDock, CallInvite, useCall } from "./Call";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
 import { TemplateGallery } from "@/components/TemplateGallery";
@@ -82,7 +84,7 @@ export type BoardAppProps = {
 };
 
 export function BoardApp(p: BoardAppProps) {
-  const { elements: liveElements, peers, status, synced, me, api: rawApi, session, votes, doc: ydoc } = useBoard(p.boardId, p.shareToken, p.realtimeUrl);
+  const { elements: liveElements, peers, status, synced, me, api: rawApi, session, votes, doc: ydoc, signal } = useBoard(p.boardId, p.shareToken, p.realtimeUrl);
   // Version history preview: show a saved version read-only instead of the live board.
   const [preview, setPreview] = useState<{ id: string; label: string; elements: BoardElement[] } | null>(null);
   const elements = preview?.elements ?? liveElements;
@@ -103,6 +105,8 @@ export function BoardApp(p: BoardAppProps) {
   useEffect(() => setStarred(!!p.starred), [p.starred]);
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [callMenu, setCallMenu] = useState(false);
   const [commentDraft, setCommentDraft] = useState<{ x: number; y: number } | null>(null);
   const [activeComment, setActiveComment] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
@@ -147,6 +151,9 @@ export function BoardApp(p: BoardAppProps) {
   const canvasRef = useRef<CanvasHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const comments = useComments(p.boardId, p.shareToken);
+  const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);
+  const setCallPresence = useCallback((c: import("./useBoard").CallPresence | null) => rawApi.setPresence("call", c), [rawApi]);
+  const call = useCall(p.boardId, p.shareToken, signal, peers, setCallPresence);
 
   // Private mode: tag notes created while it's on so others see them face-down until it ends.
   const privateOn = !!session.privateMode?.on;
@@ -313,7 +320,7 @@ export function BoardApp(p: BoardAppProps) {
   const startPresenting = (toEveryone: boolean) => {
     if (!frames.length) { setToast("Add frames to the board first. Each frame becomes a slide."); return; }
     setSelection([]);
-    setCommentsOpen(false);
+    setCommentsOpen(false); setChatOpen(false);
     setVoteOpen(false);
     setFollowing(null);
     setSlide(0);
@@ -392,7 +399,7 @@ export function BoardApp(p: BoardAppProps) {
       api.setSession("startView", set ? myViewport() : null);
       setToast(set ? "The board now opens on this view for everyone." : "The board now opens on the whole board.");
     } : undefined,
-    onHistory: canEditBoard ? () => { setHistoryOpen(true); setAiOpen(false); setCommentsOpen(false); setVoteOpen(false); } : undefined,
+    onHistory: canEditBoard ? () => { setHistoryOpen(true); setAiOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); } : undefined,
     onDetails: p.details ? () => setInfoDialog("details") : undefined,
   };
 
@@ -725,8 +732,8 @@ export function BoardApp(p: BoardAppProps) {
   const [archOpen, setArchOpen] = useState(false);
   // Plug-ins share the right-hand panel spot with AI assist, comments, voting and history: opening one closes the others.
   const [plugin, setPlugin] = useState<PluginId | null>(null);
-  const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setVoteOpen(false); };
-  useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen]);
+  const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
+  useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen]);
   const pluginCtx: PluginContext | null = plugin ? {
     elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, unit, boardTitle: title, boardId: p.boardId,
     exportImage: async (rect, pixelsPerUnit, type = "image/jpeg") => {
@@ -1247,6 +1254,26 @@ export function BoardApp(p: BoardAppProps) {
             ))}
             {dedupePeers(peers).length > (isPhone ? 2 : 5) && <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 text-xs ring-2 ring-white">+{dedupePeers(peers).length - (isPhone ? 2 : 5)}</span>}
           </div>
+          <div className="relative">
+            <button className={`btn-ghost relative p-1.5 ${call.joined ? "bg-emerald-600 text-white hover:bg-emerald-700" : call.inCall.length ? "text-emerald-600" : ""}`}
+              title={call.joined ? "In a call" : call.inCall.length ? "Join the call" : "Call everyone on the board"} onClick={() => setCallMenu((o) => !o)}>
+              <Phone size={18} />
+              {!call.joined && call.inCall.length > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white" />}
+            </button>
+            {callMenu && (
+              <div className="card absolute right-0 top-10 z-40 w-56 p-1" onMouseLeave={() => setCallMenu(false)}>
+                {call.joined ? (
+                  <button className="btn-ghost w-full justify-start text-rose-600" onClick={() => { setCallMenu(false); call.leave(); }}><PhoneOff size={16} /> Leave call</button>
+                ) : (
+                  <>
+                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(false); }}><Phone size={16} /> {call.inCall.length ? "Join with audio" : "Start a voice call"}</button>
+                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(true); }}><Video size={16} /> {call.inCall.length ? "Join with video" : "Start a video call"}</button>
+                    <p className="px-3 pb-1 text-xs text-slate-500">{call.inCall.length ? `${call.inCall.length} on the call now.` : "Everyone on this board can see the call and join."}</p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
           <button className={`btn-ghost p-1.5 sm:hidden ${moreOpen ? "bg-slate-100" : ""}`} title="More" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal size={18} /></button>
           {/* On phones these live in the "More" menu; on wider screens they sit in the bar. */}
           <div className={`${moreOpen ? "card absolute right-0 top-12 flex w-[min(19rem,calc(100vw-24px))] flex-wrap items-center gap-1 p-1.5" : "hidden"} sm:static sm:flex sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-none sm:border-0 sm:p-0 sm:shadow-none`}
@@ -1259,7 +1286,7 @@ export function BoardApp(p: BoardAppProps) {
           <div data-keep-open className="contents"><ReactionPicker onReact={react} /></div>
           <PrivateModeButton mode={session.privateMode} canEdit={canEdit} me={me?.id ?? ""} onChange={setPrivateMode} />
           <button className={`btn-ghost p-1.5 ${voteOpen || vote?.open ? "bg-slate-100" : ""} ${vote?.open ? "text-brand-700" : ""}`} title="Voting"
-            onClick={() => { setVoteOpen((o) => !o); setCommentsOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
+            onClick={() => { setVoteOpen((o) => !o); setCommentsOpen(false); setChatOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <Vote size={18} />
           </button>
           <div className="relative" data-keep-open>
@@ -1272,18 +1299,22 @@ export function BoardApp(p: BoardAppProps) {
               </div>
             )}
           </div>
-          <button className={`btn-ghost p-1.5 ${commentsOpen ? "bg-slate-100" : ""}`} title="Comments" onClick={() => { setCommentsOpen((o) => !o); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
+          <button className={`btn-ghost p-1.5 ${commentsOpen ? "bg-slate-100" : ""}`} title="Comments" onClick={() => { setCommentsOpen((o) => !o); setChatOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <MessageSquare size={18} />
+          </button>
+          <button className={`btn-ghost relative p-1.5 ${chatOpen ? "bg-slate-100" : ""}`} title="Chat" onClick={() => { setChatOpen((o) => !o); setCommentsOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
+            <MessagesSquare size={18} />
+            {chat.unread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">{chat.unread > 9 ? "9+" : chat.unread}</span>}
           </button>
           {canEdit && (
             <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title="AI assist: group, summarize, ideas, diagrams"
-              onClick={() => { setAiOpen((o) => !o); setHistoryOpen(false); setCommentsOpen(false); setVoteOpen(false); }}>
+              onClick={() => { setAiOpen((o) => !o); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); }}>
               <Sparkles size={18} />
             </button>
           )}
           {canEditBoard && (
             <button className={`btn-ghost p-1.5 ${historyOpen ? "bg-slate-100" : ""}`} title="Version history"
-              onClick={() => { setHistoryOpen((o) => !o); setAiOpen(false); setCommentsOpen(false); setVoteOpen(false); }}>
+              onClick={() => { setHistoryOpen((o) => !o); setAiOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); }}>
               <History size={18} />
             </button>
           )}
@@ -1418,10 +1449,26 @@ export function BoardApp(p: BoardAppProps) {
         <button className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-rose-600 px-3 py-2 text-sm text-white" onClick={() => setError(null)}>{error}</button>
       )}
 
+      {chatOpen && !presenting && <ChatPanel chat={chat} meId={p.user?.id ?? null} signedIn={!!p.user} onClose={() => setChatOpen(false)} />}
+
+      {/* The call: stays up while presenting. On phones a side panel covers it, but the sound keeps playing. */}
+      {(() => {
+        const sideOpen = (chatOpen || commentsOpen || voteOpen || historyOpen || aiOpen) && !presenting;
+        return (
+          <div className={`pointer-events-none absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+7.25rem)] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex flex-col items-end gap-2 sm:bottom-3 ${sideOpen ? "max-sm:invisible sm:right-[21rem]" : ""}`}>
+            <CallInvite call={call} compact={isPhone} />
+            <CallDock call={call} me={me} />
+            {call.error && !call.joined && (
+              <button className="pointer-events-auto rounded-lg bg-rose-600 px-3 py-2 text-sm text-white shadow-lg" onClick={() => call.setError(null)}>{call.error}</button>
+            )}
+          </div>
+        );
+      })()}
+
       {commentsOpen && !presenting && (
         <CommentPanel comments={comments.comments} activeId={activeComment} setActiveId={setActiveComment} draft={commentDraft} setDraft={setCommentDraft}
           api={comments} meId={p.user?.id ?? null} canEdit={canEdit} signedIn={!!p.user} showResolved={showResolved} setShowResolved={setShowResolved}
-          onClose={() => { setCommentsOpen(false); setCommentDraft(null); }}
+          onClose={() => { setCommentsOpen(false); setChatOpen(false); setCommentDraft(null); }}
           onFocus={(c) => setCamera((cam) => ({ ...cam, x: window.innerWidth / 2 - c.x * cam.scale, y: window.innerHeight / 2 - c.y * cam.scale }))} />
       )}
 

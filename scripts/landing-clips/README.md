@@ -11,5 +11,9 @@ To re-record one:
 2. `cd scripts/landing-clips && node clip-draw.js && ./encode.sh draw 1.4`
 3. Copy `out/draw.{webm,mp4,webp}` to `public/landing/clips/`.
 
-`assets/` holds the made-up floor plans used by the plans, tracing paper and crit wall clips.
+`assets/` holds the made-up floor plans (plans, tracing paper, crit wall, room schedule, material board) and building pictures (precedents) the clips use.
 The scripts click at screen positions, so a change to the board's layout may need them adjusted.
+
+The AI render clip answers the panel's two requests itself, since there is no Magnific key here: the status
+says Magnific is connected, and the render returns `assets/mag-render.jpg`, a real Magnific render (Nano Banana 2.1)
+of `assets/mag-sketch.jpg`, which is the picture on the board.

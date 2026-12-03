@@ -25,7 +25,7 @@ const CASES: Case[] = [
     label: "Client workshop",
     title: "Turn a room full of opinions into a brief.",
     body: "Collect ideas on sticky notes, keep them private until the reveal, vote on what matters, and let AI assist group the notes into themes you can build on.",
-    steps: ["Gather notes in private mode, then reveal", "Run a timed vote", "Group notes by theme with AI assist", "Turn the brief into a bubble diagram"],
+    steps: ["Gather notes in private mode, then reveal", "Run a timed vote", "Group notes by theme with AI assist", "Turn the program into a bubble diagram"],
   },
   {
     id: "teaching",

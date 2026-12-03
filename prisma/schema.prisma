@@ -56,6 +56,7 @@ model User {
   teamMembers TeamMember[]
   boards      Board[]           @relation("BoardCreator")
   comments    Comment[]
+  chatMessages ChatMessage[]
   invitesSent Invite[]          @relation("InviteSender")
   stars       BoardStar[]
   folderStars FolderStar[]
@@ -156,6 +157,7 @@ model Board {
   folder    Folder?        @relation(fields: [folderId], references: [id], onDelete: SetNull)
   createdBy User           @relation("BoardCreator", fields: [createdById], references: [id], onDelete: Cascade)
   comments  Comment[]
+  chat      ChatMessage[]
   assets    Asset[]
   stars     BoardStar[]
   versions  BoardVersion[]
@@ -190,6 +192,24 @@ model Comment {
   replies Comment[] @relation("Replies")
 
   @@index([boardId])
+}
+
+/// A message in a board's chat: text, a voice note, or both. Voice notes are short, so their bytes live here.
+model ChatMessage {
+  id        String   @id @default(cuid())
+  boardId   String
+  authorId  String
+  body      String   @default("")
+  audio     Bytes?
+  audioType String?
+  /// Length of the voice note in milliseconds.
+  audioMs   Int?
+  createdAt DateTime @default(now())
+
+  board  Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  author User  @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([boardId, createdAt])
 }
 
 model Asset {

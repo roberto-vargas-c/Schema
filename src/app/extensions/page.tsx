@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Box, Compass, Layers, Link as LinkIcon, Map, Network, Send, Sparkles, Sun, Table } from "lucide-react";
+import { Box, Compass, Layers, Link as LinkIcon, Map, Network, Send, Sun, Table } from "lucide-react";
 import { SiteHeader } from "@/components/landing/SiteHeader";
 import { SiteFooter } from "@/components/landing/SiteFooter";
 import { Shot } from "@/components/landing/Shot";
@@ -41,18 +41,18 @@ const EXTENSIONS: Extension[] = [
   {
     id: "bubble-diagram",
     name: "Bubble diagram",
-    tagline: <>From the brief <em>to bubbles.</em></>,
+    tagline: <>From the program <em>to bubbles.</em></>,
     body: "Paste the room program and every room becomes a bubble sized to its area at the board's scale, colored by group. Then draw the relationships between them.",
     points: ["Reads Name; area, Name; count; m² each, or Keystone's program file", "Must be next to, nice to be near, or keep apart", "Send the program and adjacencies straight to Keystone", "Or download the two CSV files"],
-    shot: { src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Brief" },
+    shot: { src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Program" },
   },
   {
     id: "room-schedule",
     name: "Room schedule",
     tagline: <>Areas that <em>check themselves.</em></>,
-    body: "Select a measured area or a closed wall and name it. Its tag shows the room's area at the plan's scale, and the schedule compares every room with the brief.",
-    points: ["Room tags with area and perimeter", "A schedule table that updates in one click", "The brief's area from the bubble diagram, by name", "Rooms more than 10% over or under are marked"],
-    shot: { src: "/landing/room-schedule.webp", alt: "Tagged kitchen and living room areas with a room schedule comparing them to the brief", caption: "Flat · schedule" },
+    body: "Select a measured area or a closed wall and name it. Its tag shows the room's area at the plan's scale, and the schedule compares every room with the program.",
+    points: ["Room tags with area and perimeter", "A schedule table that updates in one click", "The program area from the bubble diagram, by name", "Rooms more than 10% over or under are marked"],
+    shot: { src: "/landing/clips/rooms.webp", clip: "/landing/clips/rooms", alt: "Measured areas on a scaled flat plan are tagged Living, Kitchen, Bedroom and Bedroom 2, then the room schedule table is updated", caption: "Flat · schedule" },
   },
   {
     id: "material-board",
@@ -60,7 +60,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>Finishes, <em>coded and counted.</em></>,
     body: "Make swatches from a library of material textures, a color or a photo of the sample, with material, finish, supplier and cost per m². Tag them onto plans and renders, and keep the finishes schedule up to date.",
     points: ["Textured starter library: wood, stone, brick, metal, glass…", "Codes M01, M02… on every swatch", "Tags that place a material on a plan", "A finishes schedule with how often each is used"],
-    shot: { src: "/landing/material-board.webp", alt: "A plan tagged with oak flooring, material swatches and a finishes schedule", caption: "Finishes" },
+    shot: { src: "/landing/clips/materials.webp", clip: "/landing/clips/materials", alt: "Rooms on a plan tagged with oak flooring and ceramic tile swatches, then the finishes schedule is updated", caption: "Finishes" },
   },
   {
     id: "crit-wall",
@@ -76,7 +76,7 @@ const EXTENSIONS: Extension[] = [
     tagline: <>References, <em>with their credits.</em></>,
     body: "Clip reference pictures with the project, architect, year, source link and photo credit as their caption, so the credit travels with the picture.",
     points: ["Tags on every precedent", "List what's on the board by tag", "Arrange them in columns by tag", "Source and credit always attached"],
-    shot: { src: "/landing/precedents.webp", alt: "Precedent pictures arranged in columns by tag, each captioned with project, architect and credit", caption: "References" },
+    shot: { src: "/landing/clips/precedents.webp", clip: "/landing/clips/precedents", alt: "A timber pavilion clipped as a precedent with its architect, year and photo credit, then the references arranged in columns by tag", caption: "References" },
   },
   {
     id: "ai-render",
@@ -91,6 +91,7 @@ const EXTENSIONS: Extension[] = [
       "Circle a part with the pen and repaint just that part",
       "Upscale a render 2× with Magnific, for print",
     ],
+    shot: { src: "/landing/clips/render.webp", clip: "/landing/clips/render", alt: "A pencil sketch of a house is selected and rendered at dusk from the AI render panel, and the render lands next to it with its caption", caption: "Sketch → render · Dusk" },
   },
 ];
 
@@ -130,7 +131,7 @@ export default function ExtensionsPage() {
                   <p className={styles.body}>{e.body}</p>
                   <ul className={styles.points}>{e.points.map((p) => <li key={p}>{p}</li>)}</ul>
                 </div>
-                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : e.id === "ai-render" ? <RenderSheet /> : <SiteSheet />}
+                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : <SiteSheet />}
               </div>
             </section>
           );
@@ -150,7 +151,7 @@ export default function ExtensionsPage() {
                 <li>Sheets and views sent from Keystone land in a frame of their own</li>
               </ul>
             </div>
-            <Shot src="/landing/send-to-keystone.webp" alt="A bubble diagram sent to a Keystone project from the Bubble diagram panel" caption="House 7 · brief" tilt="left" />
+            <Shot src="/landing/send-to-keystone.webp" alt="A bubble diagram sent to a Keystone project from the Bubble diagram panel" caption="House 7 · program" tilt="left" />
           </div>
           <div className={styles.wrap} style={{ marginTop: "3.5rem" }}>
             <FeatureList items={[
@@ -209,43 +210,6 @@ function SiteSheet() {
       </svg>
       <figcaption className={styles.shotMeta} style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <Map size={12} aria-hidden /> Site · <Sun size={12} aria-hidden /> sun path
-      </figcaption>
-    </figure>
-  );
-}
-
-/** AI render has no screenshot yet: a drawn sketch next to the render it becomes. */
-function RenderSheet() {
-  const house = "M30 210 L30 120 L110 60 L190 120 L190 210 Z";
-  return (
-    <figure className={`${styles.shot} ${styles.tiltRight}`} style={{ padding: "1.5rem" }}>
-      <span className={styles.tape} aria-hidden />
-      <svg viewBox="0 0 480 240" role="img" aria-label="A pen sketch of a house next to an AI render of it at dusk" style={{ display: "block", width: "100%", height: "auto" }}>
-        <defs>
-          <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#1e3a8a" />
-            <stop offset="0.7" stopColor="#6d5bd0" />
-            <stop offset="1" stopColor="#f59e0b" />
-          </linearGradient>
-        </defs>
-        <g fill="none" stroke="#13212b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d={house} />
-          <path d="M60 210 V160 H92 V210" />
-          <rect x="122" y="140" width="44" height="34" />
-        </g>
-        <g transform="translate(260 0)">
-          <rect x="0" y="0" width="220" height="240" fill="url(#dusk)" />
-          <rect x="0" y="210" width="220" height="30" fill="#1f2937" />
-          <path d={house} fill="#8b5e3c" stroke="#3f2a1a" strokeWidth="1.5" />
-          <path d="M22 122 L110 54 L198 122" fill="none" stroke="#111827" strokeWidth="7" strokeLinejoin="round" />
-          <rect x="60" y="160" width="32" height="50" fill="#fcd34d" />
-          <rect x="122" y="140" width="44" height="34" fill="#fde68a" />
-          <circle cx="200" cy="200" r="16" fill="#14532d" />
-          <circle cx="16" cy="196" r="20" fill="#166534" />
-        </g>
-      </svg>
-      <figcaption className={styles.shotMeta} style={{ display: "flex", gap: 10, alignItems: "center" }}>
-        Sketch <ArrowRight size={12} aria-hidden /> <Sparkles size={12} aria-hidden /> AI render · Dusk
       </figcaption>
     </figure>
   );

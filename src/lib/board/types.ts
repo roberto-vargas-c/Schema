@@ -56,8 +56,8 @@ export interface BaseElement {
   meta?: PluginMeta;
 }
 
-/** A room of the brief: its name, how many, and the area of one, in m². */
-export type RoomBrief = { name: string; area: number; count?: number; group?: string };
+/** A room of the program: its name, how many, and the area of one, in m². */
+export type RoomProgram = { name: string; area: number; count?: number; group?: string };
 /** `texture`: id of a bundled texture (public/textures/<id>.webp) the swatch shows; `color` is what its tags are filled with. */
 export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string; texture?: string };
 /** Where a bundled material texture is served from. */
@@ -67,7 +67,7 @@ export type Precedent = { title: string; architect?: string; year?: string; sour
 
 export interface PluginMeta {
   /** Bubble diagram: a room bubble. */
-  room?: RoomBrief;
+  room?: RoomProgram;
   /** Bubble diagram: on a connector, how two rooms relate (3 must be next to, 1 nice to be near, -1 keep apart). */
   adjacency?: 3 | 1 | -1;
   /** Room tags: the measured area or closed wall this tag names, and the room's name. */
