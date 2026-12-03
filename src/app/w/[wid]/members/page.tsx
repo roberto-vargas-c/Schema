@@ -5,6 +5,7 @@ import { changeMemberRole, removeMember, revokeInvite } from "@/app/actions/work
 import { Avatar } from "@/components/Avatar";
 import { avatarUrl } from "@/lib/avatar";
 import { InviteForm } from "@/components/InviteForm";
+import { InviteLinkPanel } from "@/components/InviteLinkPanel";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { AutoSubmitSelect } from "@/components/AutoSubmitSelect";
 
@@ -26,9 +27,12 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
     orderBy: { createdAt: "asc" },
   });
   const invites = isAdmin
-    ? await db.invite.findMany({ where: { workspaceId: wid, acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } })
+    ? await db.invite.findMany({ where: { workspaceId: wid, reusable: false, acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } })
     : [];
   const base = process.env.APP_URL ?? "http://localhost:3000";
+  const openLink = isAdmin
+    ? await db.invite.findFirst({ where: { workspaceId: wid, reusable: true, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } })
+    : null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -40,8 +44,18 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
       {isAdmin && (
         <section className="card p-5">
           <h2 className="font-semibold">Invite people</h2>
-          <p className="mb-3 text-sm text-slate-500">You'll get a link to send them. It works for 14 days.</p>
+          <p className="mb-3 text-sm text-slate-500">By email: you'll get a link to send them. It works for 14 days.</p>
           <InviteForm workspaceId={wid} canInviteOwner={role === "OWNER"} />
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <h3 className="text-sm font-semibold">Invite link</h3>
+            <p className="mb-3 text-sm text-slate-500">
+              Anyone with this link can sign in or sign up and join. Share it in a chat or a channel, no email needed.
+            </p>
+            <InviteLinkPanel
+              workspaceId={wid}
+              current={openLink && { url: `${base}/invite/${openLink.token}`, role: openLink.role, expiresAt: openLink.expiresAt.toISOString(), uses: openLink.uses }}
+            />
+          </div>
         </section>
       )}
 

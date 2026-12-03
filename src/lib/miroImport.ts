@@ -1,4 +1,5 @@
 import "server-only";
+import { createDbAsset } from "@/lib/assetBytes";
 import { randomBytes } from "node:crypto";
 import { db } from "./db";
 import { DB_MAX_BYTES, BUCKET_MAX_BYTES, IMAGE_TYPES, mediaBucket } from "./media";
@@ -139,7 +140,7 @@ export async function copyMiroImage(token: string, miroUrl: string, schemaBoardI
   } else {
     const data = Buffer.from(await file.arrayBuffer());
     if (data.length > limit) throw new MiroError("The picture is too big to copy", 413);
-    await db.asset.create({ data: { id: aid, boardId: schemaBoardId, mimeType: type, storage: "db", size: data.length, data }, select: { id: true } });
+    await createDbAsset(aid, schemaBoardId, type, data.length, data);
   }
   return { src: `/api/assets/${aid}`, animated: type === "image/gif" || undefined };
 }
