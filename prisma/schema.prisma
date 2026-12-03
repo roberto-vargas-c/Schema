@@ -123,10 +123,14 @@ model TeamMember {
 model Invite {
   id          String        @id @default(cuid())
   workspaceId String
-  email       String
+  /// Empty for an open invite link, which anyone with the link can use until it expires or is turned off.
+  email       String?
   role        WorkspaceRole @default(MEMBER)
   token       String        @unique
   invitedById String
+  /// Open invite links stay usable after each join; email invites are single use.
+  reusable    Boolean       @default(false)
+  uses        Int           @default(0)
   acceptedAt  DateTime?
   createdAt   DateTime      @default(now())
   expiresAt   DateTime

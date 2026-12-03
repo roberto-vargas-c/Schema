@@ -18,10 +18,13 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       <Logo />
       <div className="card w-full max-w-sm space-y-4 p-7 text-center">
         {!valid ? (
-          <p>This invite link has expired or was already used.</p>
+          <p>This invite link has expired, was turned off, or was already used.</p>
         ) : (
           <>
-            <p><b>{inv.invitedBy.name}</b> invited you to join <b>{inv.workspace.name}</b> as {inv.role.toLowerCase()}.</p>
+            <p>
+              {inv.reusable ? <>You're invited to join</> : <><b>{inv.invitedBy.name}</b> invited you to join</>}{" "}
+              <b>{inv.workspace.name}</b> as {inv.role.toLowerCase()}.
+            </p>
             {user ? (
               <form action={acceptInvite.bind(null, token)}>
                 <button className="btn-primary w-full">Join as {user.name}</button>
