@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
 import { IMAGE_TYPES, VIDEO_TYPES, mediaBucket, parseRange } from "@/lib/media";
+import { storedLength, streamBytes } from "@/lib/assetBytes";
 
 /**
  * Shown on the board; anything else (PDF originals, documents, HTML, SVG, scripts, archives…) is only ever downloaded, which needs edit access.
@@ -78,15 +79,15 @@ async function serve(req: Request, aid: string, head: boolean) {
     return new Response(obj.body, { headers: { ...headers, "content-length": String(obj.size) } });
   }
 
-  const a = await db.asset.findUnique({ where: { id: aid }, select: { data: true } });
-  if (!a?.data) return new Response("Not found", { status: 404 });
-  const data = new Uint8Array(a.data);
-  const range = parseRange(req.headers.get("range"), data.length);
+  // Kept in Postgres: read in pieces as the response goes out (see assetBytes).
+  const length = await storedLength(aid);
+  if (!length) return new Response("Not found", { status: 404 });
+  const range = parseRange(req.headers.get("range"), length);
   if (range) {
-    return new Response(data.subarray(range.start, range.end + 1), {
+    return new Response(streamBytes(aid, range.start, range.end), {
       status: 206,
-      headers: { ...headers, "content-range": `bytes ${range.start}-${range.end}/${data.length}`, "content-length": String(range.end - range.start + 1) },
+      headers: { ...headers, "content-range": `bytes ${range.start}-${range.end}/${length}`, "content-length": String(range.end - range.start + 1) },
     });
   }
-  return new Response(data, { headers: { ...headers, "content-length": String(data.length) } });
+  return new Response(streamBytes(aid, 0, length - 1), { headers: { ...headers, "content-length": String(length) } });
 }

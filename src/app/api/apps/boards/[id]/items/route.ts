@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createDbAsset } from "@/lib/assetBytes";
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { appCaller, imageSize } from "@/lib/apps";
@@ -56,7 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       await bucket.put(aid, p.bytes, { httpMetadata: { contentType: p.type } });
       await db.asset.create({ data: { id: aid, boardId: id, mimeType: p.type, storage: "r2", size: p.bytes.length }, select: { id: true } });
     } else {
-      await db.asset.create({ data: { id: aid, boardId: id, mimeType: p.type, storage: "db", size: p.bytes.length, data: Buffer.from(p.bytes) }, select: { id: true } });
+      await createDbAsset(aid, id, p.type, p.bytes.length, p.bytes);
     }
     if (i > 0 && i % PER_ROW === 0) { y += ROW_H + GAP; x = PAD; rowW = 0; }
     const w = (p.w / p.h) * ROW_H;

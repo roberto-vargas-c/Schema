@@ -496,9 +496,21 @@ export function BoardApp(p: BoardAppProps) {
   }, [canEdit, storeThumb]);
   const uploadBlob = async (blob: Blob, name: string) => {
     const type = blob.type || mediaTypeFromName(name);
-    const res = await fetch(`/api/boards/${p.boardId}/assets${q}`, { method: "POST", headers: { "content-type": type }, body: blob });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Upload failed");
-    const url = (await res.json()).url as string;
+    // Big files go up in pieces when the server asks for that (files kept in the database); the first piece starts the upload.
+    const fail = async (res: Response) => new Error((await res.json().catch(() => ({}))).error ?? `Upload failed (${res.status})`);
+    const first = blob.size > UPLOAD_PIECE ? blob.slice(0, UPLOAD_PIECE) : blob;
+    const res = await fetch(`/api/boards/${p.boardId}/assets${q}`, { method: "POST", headers: { "content-type": type, "x-file-size": String(blob.size) }, body: first });
+    if (!res.ok) throw await fail(res);
+    const { url, pieceBytes } = (await res.json()) as { url: string; pieceBytes?: number };
+    if (first.size < blob.size) {
+      if (!pieceBytes) throw new Error("Upload failed (the server didn't take the whole file)");
+      const aid = assetIdOf(url);
+      for (let at = first.size; at < blob.size; at += pieceBytes) {
+        const sep = q ? "&" : "?";
+        const put = await fetch(`/api/boards/${p.boardId}/assets/${aid}${q}${sep}offset=${at}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: blob.slice(at, at + pieceBytes) });
+        if (!put.ok) throw await fail(put);
+      }
+    }
     // Pictures get a small preview for when the board is zoomed out.
     const aid = assetIdOf(url);
     if (aid) await thumbFromBlob(blob).then((t) => (t ? storeThumb(aid, t) : null)).catch(() => { /* the board makes one later */ });
@@ -1791,6 +1803,8 @@ function formatDuration(sec: number) {
   const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
+/** First piece of an upload; the server says the size of the rest (see the board's assets route). */
+const UPLOAD_PIECE = 4 * 1024 * 1024;
 /** Largest file the board stores (no object storage on this deployment). */
 const FILE_MAX_BYTES = 25 * 1024 * 1024;
 /** How a file goes on the board: a picture, PDF pages, a video player, or a file card to download. */
