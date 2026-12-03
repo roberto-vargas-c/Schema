@@ -12,7 +12,7 @@ export function SiteFooter() {
         </div>
         <FootCol title="Product" links={[["Features", "/features"], ["Extensions", "/extensions"], ["Collaboration", "/features#together"], ["Use cases", "/#use-cases"]]} />
         <FootCol title="Account" links={[["Sign up", "/signup"], ["Log in", "/login"]]} />
-        <FootCol title="Legal" links={[["Privacy", "/privacy"]]} />
+        <FootCol title="Legal" links={[["Terms", "/terms"], ["Privacy", "/privacy"]]} />
       </div>
       <div className={styles.foot}>
         <span>schematrace.app</span>

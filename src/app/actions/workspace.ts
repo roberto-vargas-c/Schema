@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { WorkspaceRole, TeamRole, BoardVisibility, LinkAccess } from "@prisma/client";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { deleteBoardsWithMedia } from "@/lib/mediaCleanup";
 import { requireUser } from "@/lib/session";
 import { atLeast, boardAccessForUser, ROLE_RANK, workspaceRole } from "@/lib/permissions";
 import { initialBoardState, stateFromElements } from "@/lib/board/doc";
@@ -48,6 +49,7 @@ export async function renameWorkspace(workspaceId: string, form: FormData) {
 
 export async function deleteWorkspace(workspaceId: string) {
   await requireRole(workspaceId, "OWNER");
+  await deleteBoardsWithMedia({ workspaceId });
   await db.workspace.delete({ where: { id: workspaceId } });
   redirect("/w");
 }
@@ -365,7 +367,7 @@ export async function renameBoard(boardId: string, title: string) {
 
 export async function deleteBoard(boardId: string) {
   const { board, user } = await requireBoardManager(boardId);
-  await db.board.delete({ where: { id: boardId } });
+  await deleteBoardsWithMedia({ id: boardId });
   await audit(board.workspaceId, user, "board.deleted", { type: "board", id: board.id, name: board.title });
   revalidatePath(`/w/${board.workspaceId}`);
 }
