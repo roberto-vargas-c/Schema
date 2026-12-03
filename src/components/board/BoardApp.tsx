@@ -443,7 +443,9 @@ export function BoardApp(p: BoardAppProps) {
   const [placingSymbol, setPlacingSymbol] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
   /** Heavy videos being made smaller in the background while the person keeps working. */
-  const [shrinkJobs, setShrinkJobs] = useState<{ id: string; name: string; progress: number; retry: number; abort: AbortController }[]>([]);
+  const [shrinkJobs, setShrinkJobs] = useState<{ id: string; name: string; progress: number; retry: number; abort: AbortController;
+    /** Where the video will land, drawn as a ghost on the board until it's there; `preview` shows the original's first frame. */
+    x: number; y: number; w: number; h: number; preview: string }[]>([]);
   /** The last background video that landed on the board, with a button to go to it. */
   const [videoReady, setVideoReady] = useState<{ id: string; name: string } | null>(null);
   useEffect(() => {
@@ -617,12 +619,15 @@ export function BoardApp(p: BoardAppProps) {
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
   /** Makes a heavy video fit the limit on this device, uploads it and puts it on the board at `at`, while the person keeps working. */
-  const shrinkInBackground = async (original: File, at: { x: number; y: number }) => {
+  const shrinkInBackground = async (original: File, at: { x: number; y: number }, dims: { w: number; h: number }) => {
     const id = Math.random().toString(36).slice(2);
     const abort = new AbortController();
     const name = original.name || "Video";
     const patch = (j: { progress: number; retry: number }) => setShrinkJobs((js) => js.map((x) => (x.id === id ? { ...x, ...j } : x)));
-    setShrinkJobs((js) => [...js, { id, name, progress: 0, retry: 0, abort }]);
+    const gk = Math.min(1, 560 / Math.max(dims.w, dims.h, 1));
+    const gw = dims.w * gk, gh = dims.h * gk;
+    const preview = URL.createObjectURL(original);
+    setShrinkJobs((js) => [...js, { id, name, progress: 0, retry: 0, abort, x: at.x - gw / 2, y: at.y - gh / 2, w: gw, h: gh, preview }]);
     try {
       const { shrinkVideo } = await import("./videoShrink");
       const small = await shrinkVideo(original, FILE_MAX_BYTES, (progress, retry) => patch({ progress, retry }), abort.signal);
@@ -646,13 +651,14 @@ export function BoardApp(p: BoardAppProps) {
       if (!(e instanceof DOMException && e.name === "AbortError")) setError(`Couldn't add ${name}: ${e instanceof Error ? e.message : "it failed"}`);
     } finally {
       setShrinkJobs((js) => js.filter((x) => x.id !== id));
+      URL.revokeObjectURL(preview);
     }
   };
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
   const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
     // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
     const heavy = list.filter((f) => f.size > FILE_MAX_BYTES && kindOf(f) === "video");
-    const shrink = new Set<File>();
+    const shrink = new Map<File, { w: number; h: number }>();
     let declined = 0;
     if (heavy.length) {
       setImporting(`Checking video${heavy.length > 1 ? "s" : ""}…`);
@@ -667,11 +673,11 @@ export function BoardApp(p: BoardAppProps) {
       }
       const yes = await new Promise<boolean>((resolve) => setShrinkAsk({ items, resolve }));
       setShrinkAsk(null);
-      for (const it of items) if (it.plan.ok) { if (yes) shrink.add(it.file); else declined++; }
+      for (const it of items) if (it.plan.ok) { if (yes) shrink.set(it.file, { w: it.plan.outWidth, h: it.plan.outHeight }); else declined++; }
     }
     // Those run in the background: the person keeps working and is told when each one is on the board.
     const shrinkAt = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
-    [...shrink].forEach((f, i) => void shrinkInBackground(f, { x: shrinkAt.x + i * 40, y: shrinkAt.y + i * 40 }));
+    [...shrink].forEach(([f, dims], i) => void shrinkInBackground(f, { x: shrinkAt.x + i * 40, y: shrinkAt.y + i * 40 }, dims));
     const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
     const skipped = list.length - files.length - declined - shrink.size;
     if (!files.length) { if (skipped > 0) setError(`Files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB`); return; }
@@ -1244,6 +1250,21 @@ export function BoardApp(p: BoardAppProps) {
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
         overlay={<>
+          {shrinkJobs.map((j) => (
+            // A ghost of each video still on its way, where it will land, with its progress.
+            <div key={j.id} className="pointer-events-none absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40"
+              style={{ ...worldToScreenStyle(j.x, j.y), width: `calc(${j.w}px * var(--cam-s))`, height: `calc(${j.h}px * var(--cam-s))` }}>
+              <video src={`${j.preview}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover opacity-45" />
+              <div className="absolute inset-0 flex items-center justify-center p-1">
+                <span className="max-w-full truncate rounded-full bg-slate-900/80 px-2.5 py-1 text-xs text-white">
+                  {j.retry < 0 ? "Uploading…" : `Lowering quality ${Math.round(j.progress * 100)}%`}
+                </span>
+              </div>
+              <div className="absolute inset-x-0 bottom-0 h-1 bg-white/30">
+                <div className="h-full bg-brand-500 transition-[width]" style={{ width: `${Math.round((j.retry < 0 ? 1 : j.progress) * 100)}%` }} />
+              </div>
+            </div>
+          ))}
           {!presenting && prefs.showComments && <CommentPins comments={comments.comments} activeId={activeComment} draft={commentDraft} showResolved={showResolved}
             onOpen={(id) => { setActiveComment(id); setCommentsOpen(true); }} />}
           {!prefs.reduceMotion && floating.map((r) => (
