@@ -99,7 +99,7 @@ export default function PrivacyPage() {
             <h2>Who else processes it</h2>
             <p>These service providers process data for us, only to run Schema, under data processing terms:</p>
             <ul>
-              <li><strong>Cloudflare</strong> hosts the app and the live board connection, stores videos, sends our emails, and relays voice and video calls when people can&apos;t connect directly.</li>
+              <li><strong>Cloudflare</strong> hosts the app and the live board connection, sends our emails, and relays voice and video calls when people can&apos;t connect directly.</li>
               <li><strong>Neon</strong> hosts the database that stores accounts, boards, chats and uploaded files, on servers in Frankfurt, Germany.</li>
               <li><strong>Anthropic</strong>, only for the AI features above.</li>
               <li><strong>Magnific</strong> (Freepik) or <strong>fal.ai</strong>, only for AI renders.</li>
