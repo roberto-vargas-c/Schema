@@ -12,11 +12,12 @@ import { Shot } from "@/components/landing/Shot";
 import { FeatureList, type FeatureItem } from "@/components/landing/FeatureList";
 import { sans, mono } from "@/components/landing/fonts";
 import styles from "@/components/landing/landing.module.css";
+import { shareMeta } from "@/lib/shareMeta";
 
-export const metadata: Metadata = {
-  title: "Features · Schematrace",
-  description: "Pens and trace, plans at scale, live collaboration, AI assist, Miro import and more: everything on a Schematrace board.",
-};
+export const metadata: Metadata = shareMeta(
+  "Features · Schematrace",
+  "Pens and trace, plans at scale, live collaboration, AI assist, Miro import and more: everything on a Schematrace board.",
+);
 
 const I = 18; // icon size
 

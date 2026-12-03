@@ -7,11 +7,12 @@ import { Shot } from "@/components/landing/Shot";
 import { FeatureList } from "@/components/landing/FeatureList";
 import { sans, mono } from "@/components/landing/fonts";
 import styles from "@/components/landing/landing.module.css";
+import { shareMeta } from "@/lib/shareMeta";
 
-export const metadata: Metadata = {
-  title: "Extensions · Schematrace",
-  description: "Tracing paper, site analysis, bubble diagrams, room schedules, material boards, the crit wall, precedents, AI renders and Keystone: extensions made for architects.",
-};
+export const metadata: Metadata = shareMeta(
+  "Extensions · Schematrace",
+  "Tracing paper, site analysis, bubble diagrams, room schedules, material boards, the crit wall, precedents, AI renders and Keystone: extensions made for architects.",
+);
 
 type Extension = {
   id: string;
