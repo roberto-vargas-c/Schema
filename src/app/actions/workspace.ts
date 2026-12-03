@@ -15,6 +15,7 @@ import { audit } from "@/lib/audit";
 import { sendMail, APP_URL } from "@/lib/mail";
 import { PRODUCT_NAME } from "@/lib/brand";
 import { TEMPLATES, type TemplateId } from "@/lib/board/templates";
+import { INVITE_LINK_DAYS, INVITE_LINK_ROLES, type InviteLinkInfo } from "@/lib/inviteLink";
 
 export type ActionResult = { error?: string; ok?: boolean; link?: string } | undefined;
 
@@ -90,23 +91,70 @@ export async function revokeInvite(inviteId: string) {
   const inv = await db.invite.findUniqueOrThrow({ where: { id: inviteId } });
   const { user } = await requireRole(inv.workspaceId, "ADMIN");
   await db.invite.delete({ where: { id: inviteId } });
-  await audit(inv.workspaceId, user, "invite.revoked", { type: "invite", id: inv.id, name: inv.email });
+  await audit(inv.workspaceId, user, "invite.revoked", { type: "invite", id: inv.id, name: inv.email ?? "Invite link" });
   revalidatePath(`/w/${inv.workspaceId}/members`);
+}
+
+// ── Open invite link ────────────────────────────────────────────────────────
+// One link per workspace that anyone can open, sign in or sign up, and join with its role. Creating a new link
+// replaces the old one (so a leaked link can be reset), and it can be turned off or left to expire.
+
+export type InviteLinkResult = { error?: string; link?: InviteLinkInfo | null } | undefined;
+
+export async function createInviteLink(workspaceId: string, _: InviteLinkResult, form: FormData): Promise<InviteLinkResult> {
+  const { user, role } = await requireRole(workspaceId, "ADMIN");
+  const newRole = z.enum(INVITE_LINK_ROLES).safeParse(form.get("role") ?? "MEMBER");
+  if (!newRole.success) return { error: "Pick admin, member or viewer for a link" };
+  if (ROLE_RANK[newRole.data] > ROLE_RANK[role]) return { error: "You can't create a link with a higher role than yours" };
+  const days = Number(form.get("days") ?? 7);
+  if (!(INVITE_LINK_DAYS as readonly number[]).includes(days)) return { error: "Pick how long the link works" };
+  const [, inv] = await db.$transaction([
+    db.invite.deleteMany({ where: { workspaceId, reusable: true } }),
+    db.invite.create({
+      data: {
+        workspaceId,
+        role: newRole.data,
+        token: token(),
+        invitedById: user.id,
+        reusable: true,
+        expiresAt: new Date(Date.now() + days * 24 * 3600 * 1000),
+      },
+    }),
+  ]);
+  await audit(workspaceId, user, "member.invite_link_created", { type: "invite", id: inv.id, name: "Invite link" }, { role: newRole.data, days });
+  revalidatePath(`/w/${workspaceId}/members`);
+  return { link: { url: `${APP_URL()}/invite/${inv.token}`, role: inv.role, expiresAt: inv.expiresAt.toISOString(), uses: 0 } };
+}
+
+export async function turnOffInviteLink(workspaceId: string): Promise<InviteLinkResult> {
+  const { user } = await requireRole(workspaceId, "ADMIN");
+  const { count } = await db.invite.deleteMany({ where: { workspaceId, reusable: true } });
+  if (count) await audit(workspaceId, user, "member.invite_link_turned_off", { type: "invite", name: "Invite link" });
+  revalidatePath(`/w/${workspaceId}/members`);
+  return { link: null };
 }
 
 export async function acceptInvite(inviteToken: string) {
   const user = await requireUser(`/invite/${inviteToken}`);
   const inv = await db.invite.findUnique({ where: { token: inviteToken } });
   if (!inv || inv.acceptedAt || inv.expiresAt < new Date()) throw new Error("This invite is no longer valid");
+  const already = await db.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: inv.workspaceId, userId: user.id } } });
+  // Someone who is already in the workspace keeps their role; a link never changes it.
+  if (already && inv.reusable) redirect(`/w/${inv.workspaceId}`);
   await db.$transaction([
     db.workspaceMember.upsert({
       where: { workspaceId_userId: { workspaceId: inv.workspaceId, userId: user.id } },
       create: { workspaceId: inv.workspaceId, userId: user.id, role: inv.role },
       update: {},
     }),
-    db.invite.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } }),
+    inv.reusable
+      ? db.invite.update({ where: { id: inv.id }, data: { uses: { increment: 1 } } })
+      : db.invite.update({ where: { id: inv.id }, data: { acceptedAt: new Date() } }),
   ]);
-  await audit(inv.workspaceId, user, "member.joined", { type: "user", id: user.id, name: user.name }, { role: inv.role, invite: inv.email });
+  await audit(
+    inv.workspaceId, user, inv.reusable ? "member.joined_link" : "member.joined", { type: "user", id: user.id, name: user.name },
+    { role: inv.role, invite: inv.email ?? "link" },
+  );
   redirect(`/w/${inv.workspaceId}`);
 }
 
