@@ -13,3 +13,7 @@ To re-record one:
 
 `assets/` holds the made-up floor plans (plans, tracing paper, crit wall, room schedule, material board) and building pictures (precedents) the clips use.
 The scripts click at screen positions, so a change to the board's layout may need them adjusted.
+
+The AI render clip answers the panel's two requests itself, since there is no Magnific key here: the status
+says Magnific is connected, and the render returns `assets/mag-render.jpg`, a real Magnific render (Nano Banana 2.1)
+of `assets/mag-sketch.jpg`, which is the picture on the board.
