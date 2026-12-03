@@ -11,6 +11,7 @@ import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/
 import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
 import type { PluginId } from "./plugins/registry";
+import type { ShrinkPlan } from "./videoShrink";
 import { TracePanel } from "./plugins/TracePanel";
 import { SitePanel } from "./plugins/SitePanel";
 import { BubblePanel } from "./plugins/BubblePanel";
@@ -441,6 +442,10 @@ export function BoardApp(p: BoardAppProps) {
   const unit: Unit = session.unit ?? "m";
   const [placingSymbol, setPlacingSymbol] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
+  /** Stops a running video shrink from the progress pill. */
+  const [importAbort, setImportAbort] = useState<AbortController | null>(null);
+  /** Videos over the limit, waiting for the person to say whether to lower their quality. */
+  const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
   const [scaleDialog, setScaleDialog] = useState<{ lengthPx: number | null; plan: ImageElement | null } | null>(null);
   const planInputRef = useRef<HTMLInputElement>(null);
   const planAt = (pt: { x: number; y: number }) => {
@@ -599,9 +604,28 @@ export function BoardApp(p: BoardAppProps) {
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
   const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
-    const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
-    const skipped = list.length - files.length;
-    if (!files.length) { if (skipped) setError(`Files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB`); return; }
+    // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
+    const heavy = list.filter((f) => f.size > FILE_MAX_BYTES && kindOf(f) === "video");
+    const shrink = new Set<File>();
+    let declined = 0;
+    if (heavy.length) {
+      setImporting(`Checking video${heavy.length > 1 ? "s" : ""}…`);
+      const items: { file: File; plan: ShrinkPlan }[] = [];
+      try {
+        const { planShrink } = await import("./videoShrink");
+        for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: "it couldn't be read" })) });
+      } catch {
+        for (const file of heavy) items.push({ file, plan: { ok: false, reason: "the video tools didn't load" } });
+      } finally {
+        setImporting(null);
+      }
+      const yes = await new Promise<boolean>((resolve) => setShrinkAsk({ items, resolve }));
+      setShrinkAsk(null);
+      for (const it of items) if (it.plan.ok) { if (yes) shrink.add(it.file); else declined++; }
+    }
+    const files = list.filter((f) => f.size <= FILE_MAX_BYTES || shrink.has(f));
+    const skipped = list.length - files.length - declined;
+    if (!files.length) { if (skipped > 0) setError(`Files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB`); return; }
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const created: BoardElement[] = [];
     const failed: string[] = [];
@@ -658,6 +682,20 @@ export function BoardApp(p: BoardAppProps) {
             }
             items.push(els);
           } else if (kind === "video") {
+            if (f.size > FILE_MAX_BYTES) {
+              const original = f;
+              const { shrinkVideo } = await import("./videoShrink");
+              const ac = new AbortController();
+              setImportAbort(ac);
+              setImporting(`Lowering video quality${tag}…`);
+              try {
+                f = await shrinkVideo(original, FILE_MAX_BYTES,
+                  (share, retry) => setImporting(`${retry ? "Making it a bit smaller" : "Lowering video quality"}${tag}… ${Math.round(share * 100)}%`), ac.signal);
+              } finally {
+                setImportAbort(null);
+              }
+              f = new File([f], original.name.replace(/\.[^.]+$/, "") + f.name.slice(f.name.lastIndexOf(".")), { type: f.type });
+            }
             setImporting(`Uploading video${tag}…`);
             const url = await uploadBlob(f, f.name);
             const size = await videoSize(url);
@@ -679,6 +717,7 @@ export function BoardApp(p: BoardAppProps) {
             items.push([el]);
           }
         } catch (e) {
+          if (e instanceof DOMException && e.name === "AbortError") continue;
           failed.push(`${f.name}: ${e instanceof Error ? e.message : "upload failed"}`);
         }
       }
@@ -1440,6 +1479,7 @@ export function BoardApp(p: BoardAppProps) {
       {importing && (
         <div className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> {importing}
+          {importAbort && <button className="ml-1 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => importAbort.abort()}>Cancel</button>}
         </div>
       )}
       {!synced && status !== "connected" && (
@@ -1556,6 +1596,37 @@ export function BoardApp(p: BoardAppProps) {
           onClose={() => setVoteOpen(false)} />
       )}
 
+      {shrinkAsk && (() => {
+        const can = shrinkAsk.items.filter((it) => it.plan.ok);
+        const one = shrinkAsk.items.length === 1;
+        const limit = `${FILE_MAX_BYTES / 1024 / 1024} MB`;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
+            <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
+              <h2 className="text-lg font-semibold">{one ? "This video is too large" : "Some videos are too large"}</h2>
+              <p className="text-sm text-slate-600">Boards take videos up to {limit}.{can.length > 0 && ` Lower ${can.length === 1 ? "its" : "their"} quality so ${can.length === 1 ? "it fits" : "they fit"}? This happens on your device and can take a while for long videos; keep this tab open.`}</p>
+              <ul className="space-y-1.5 text-sm">
+                {shrinkAsk.items.map(({ file, plan }, i) => (
+                  <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
+                    <div className="truncate font-medium">{file.name || "Video"}</div>
+                    <div className="text-xs text-slate-500">
+                      {formatBytes(file.size)}
+                      {plan.ok ? ` · ${formatDuration(plan.duration)} · ${plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`}, under ${limit}`
+                        : ` · can't be made smaller: ${plan.reason}`}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-end gap-2">
+                {can.length > 0 ? <>
+                  <button className="btn-ghost" onClick={() => shrinkAsk.resolve(false)}>Skip</button>
+                  <button autoFocus className="btn-primary" onClick={() => shrinkAsk.resolve(true)}>Lower quality and add</button>
+                </> : <button autoFocus className="btn-primary" onClick={() => shrinkAsk.resolve(false)}>OK</button>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {embedDialog !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setEmbedDialog(null)}>
           <form className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}
@@ -1634,6 +1705,11 @@ const EXT_TYPES: Record<string, string> = {
 };
 function mediaTypeFromName(name: string) {
   return EXT_TYPES[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
+}
+/** "1:05" or "1:02:03". */
+function formatDuration(sec: number) {
+  const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
 /** Largest file the board stores (no object storage on this deployment). */
 const FILE_MAX_BYTES = 25 * 1024 * 1024;
