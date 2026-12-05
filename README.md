@@ -54,7 +54,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Measure lengths (dimension lines) and areas with perimeter, in m, cm, mm or ft-in; Shift snaps angles to 15°
 - Walls drawn as a polyline at 20 cm thickness at plan scale: click each corner, double-click or Enter to finish, click the first corner to close a room. Shift snaps each segment to 15° steps
 - Redlining: revision clouds, highlighter, red line and text colors
-- Plan symbol library sized to real dimensions: doors, windows, stairs, columns, bathroom and kitchen fixtures, furniture, trees, cars, north arrow, section and level markers
+- Plan symbol library of 76 symbols sized to real dimensions: doors (swing, double, sliding, pocket, bi-fold, revolving, garage), windows and openings, columns, beams, straight, L, U and spiral stairs, ramps, lifts, bathroom, kitchen and laundry fixtures, furniture, trees, shrubs, cars, pools, and drawing marks (north arrow, section, elevation, detail, grid, level, revision, entrance, break line, scale bar)
 
 **Plug-ins** (the Plug-ins button in the bottom toolbar; each opens its own panel)
 - Tracing paper: select two or more plans and overlay them on the lowest one, at the same real scale when both are scaled. Each layer is drawn as lines in its own color on see-through paper, with an opacity slider, a hide button and a color picker per layer; *Side by side* lays them out again. *Add a tracing sheet* puts a sheet of yellow trace over the selection to sketch on
