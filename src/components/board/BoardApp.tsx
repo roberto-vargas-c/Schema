@@ -84,6 +84,8 @@ export type BoardAppProps = {
   folders?: { id: string; name: string }[];
   /** Shown in Board › Details (workspace members only). */
   details?: { folderId: string | null; createdBy: string | null; createdAt: string; updatedAt: string } | null;
+  /** The plug-ins the board's workspace has added; all of them when left out. */
+  plugins?: PluginId[];
 };
 
 export function BoardApp(p: BoardAppProps) {
@@ -1483,7 +1485,8 @@ export function BoardApp(p: BoardAppProps) {
         <ArchToolbar tool={tool} setTool={pickTool} onImportPlan={() => planInputRef.current?.click()} importing={importing}
           placingSymbol={placingSymbol} setPlacingSymbol={setPlacingSymbol}
           unit={unit} setUnit={(u) => api.setSession("unit", u)} scaleText={scaleText} mobileOpen={archOpen}
-          plugin={plugin} onPlugin={openPlugin} />
+          plugin={plugin} onPlugin={openPlugin} plugins={p.plugins}
+          browseHref={p.workspaceId ? `/w/${p.workspaceId}/plugins` : null} />
       )}
       <input ref={planInputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) importPlan(f); e.target.value = ""; }} />

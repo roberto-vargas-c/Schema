@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Home, Star, FolderOpen, Folder, Search, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen,
-  Users, UserCog, Settings, ScrollText, LogOut, LayoutDashboard, Menu,
+  Users, UserCog, Settings, ScrollText, LogOut, LayoutDashboard, Menu, Puzzle,
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/Logo";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
@@ -150,6 +150,7 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
         <div className="space-y-0.5">
           {navLink(`/w/${wid}/teams`, "Teams", Users, pathname === `/w/${wid}/teams`)}
           {navLink(`/w/${wid}/members`, "Members", UserCog, pathname === `/w/${wid}/members`)}
+          {navLink(`/w/${wid}/plugins`, "Plug-ins", Puzzle, pathname === `/w/${wid}/plugins`)}
           {navLink(`/w/${wid}/settings`, "Settings", Settings, pathname === `/w/${wid}/settings`)}
           {data.isAdmin && navLink(`/w/${wid}/audit`, "Audit log", ScrollText, pathname === `/w/${wid}/audit`)}
           <InstallButton className="w-full" />

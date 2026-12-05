@@ -15,6 +15,7 @@ import { audit } from "@/lib/audit";
 import { sendMail, APP_URL } from "@/lib/mail";
 import { PRODUCT_NAME } from "@/lib/brand";
 import { TEMPLATES, type TemplateId } from "@/lib/board/templates";
+import { PLUGINS, isPluginId } from "@/components/board/plugins/registry";
 import { INVITE_LINK_DAYS, INVITE_LINK_ROLES, type InviteLinkInfo } from "@/lib/inviteLink";
 
 export type ActionResult = { error?: string; ok?: boolean; link?: string } | undefined;
@@ -46,6 +47,20 @@ export async function renameWorkspace(workspaceId: string, form: FormData) {
   await db.workspace.update({ where: { id: workspaceId }, data: { name: n } });
   await audit(workspaceId, user, "workspace.renamed", { type: "workspace", id: workspaceId, name: n }, { from: before.name });
   revalidatePath(`/w/${workspaceId}`, "layout");
+}
+
+/** Adds a plug-in to the workspace's Plug-ins menu, or takes it out. Admins only. */
+export async function setPluginAdded(workspaceId: string, pluginId: string, added: boolean) {
+  const { user } = await requireRole(workspaceId, "ADMIN");
+  if (!isPluginId(pluginId)) throw new Error("Unknown plug-in");
+  const ws = await db.workspace.findUniqueOrThrow({ where: { id: workspaceId }, select: { removedPlugins: true } });
+  if (ws.removedPlugins.includes(pluginId) === !added) return;
+  const removed = ws.removedPlugins.filter((id) => id !== pluginId && isPluginId(id));
+  if (!added) removed.push(pluginId);
+  await db.workspace.update({ where: { id: workspaceId }, data: { removedPlugins: removed } });
+  const name = PLUGINS.find((p) => p.id === pluginId)!.name;
+  await audit(workspaceId, user, added ? "workspace.plugin_added" : "workspace.plugin_removed", { type: "plugin", id: pluginId, name });
+  revalidatePath(`/w/${workspaceId}/plugins`);
 }
 
 export async function deleteWorkspace(workspaceId: string) {
