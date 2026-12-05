@@ -64,6 +64,8 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
       setBusy("Drawing the sun path…");
       const year = new Date().getFullYear();
       const sunUrl = await upload(await svgToPng(sunPathSvg(place.lat, place.lon, year), 1200), "sun-path.png");
+      // A dark copy too, shown in its place while dark mode is on.
+      const sunDarkUrl = await upload(await svgToPng(sunPathSvg(place.lat, place.lon, year, 1200, "dark"), 1200), "sun-path-dark.png");
       setBusy("Placing it on the board…");
 
       const c = center();
@@ -90,6 +92,7 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
         width: SUN, height: SUN, fill: "transparent", stroke: "transparent", z: z + 1,
       }) as ImageElement;
       sunEl.src = sunUrl;
+      sunEl.darkSrc = sunDarkUrl;
       const sunTitle = text(rx, y0 + 60 + SUN + 16, SUN, "Sun through the year", 20, { font: "sans" });
       const rows = sunTable(place.lat, place.lon, year);
       const table = makeElement("table", rx, y0 + 60 + SUN + 56, {
