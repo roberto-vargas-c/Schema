@@ -296,6 +296,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return () => { window.removeEventListener("keydown", f); window.removeEventListener("keyup", f); };
   }, []);
   const dragState = useRef<{ start: Map<string, { x: number; y: number }>; children: Map<string, string[]> } | null>(null);
+  /** Where dragged items are right now, before the drop is saved; connectors attached to them are drawn from here. */
+  const liveRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
   const byId = useMemo(() => new Map(elements.map((e) => [e.id, e])), [elements]);
   const editing = editingId ? byId.get(editingId) : undefined;
@@ -1136,14 +1138,41 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       }
     }
     const kids = ds?.children.get(id);
-    if (!ds || !kids?.length) return;
-    const s = ds.start.get(id);
-    if (!node || !s) return;
-    const dx = node.x() - s.x, dy = node.y() - s.y;
-    for (const k of kids) {
-      const kn = stageRef.current?.findOne(`#${k}`);
-      const ks = ds.start.get(k);
-      if (kn && ks) kn.position({ x: ks.x + dx, y: ks.y + dy });
+    const s = ds?.start.get(id);
+    if (ds && kids?.length && node && s) {
+      const dx = node.x() - s.x, dy = node.y() - s.y;
+      for (const k of kids) {
+        const kn = stageRef.current?.findOne(`#${k}`);
+        const ks = ds.start.get(k);
+        if (kn && ks) kn.position({ x: ks.x + dx, y: ks.y + dy });
+      }
+    }
+    followConnectors();
+  };
+
+  /**
+   * Redraw the connectors attached to the items being dragged, from where those items are right now,
+   * so lines (mind map branches included) follow the drag instead of jumping on drop.
+   */
+  const followConnectors = () => {
+    const ds = dragState.current;
+    const stage = stageRef.current;
+    if (!ds || !stage) return;
+    const live = new Map<string, { x: number; y: number }>();
+    for (const mid of ds.start.keys()) {
+      const n = stage.findOne(`#${mid}`);
+      if (n) live.set(mid, { x: n.x(), y: n.y() });
+    }
+    liveRef.current = live;
+    const at = withLive(byId, live);
+    for (const e of elements) {
+      if (e.type !== "connector") continue;
+      const c = e as ConnectorElement;
+      if (!live.has(c.from.id ?? "") && !live.has(c.to.id ?? "")) continue;
+      const arrow = stage.findOne(`#${c.id}`);
+      if (!arrow) continue;
+      const { points, bezier } = connectorPath(c, at);
+      arrow.setAttrs({ points, bezier });
     }
   };
 
@@ -1167,8 +1196,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     ds?.children.delete(id);
     ds?.start.delete(id);
     if (ds && ds.start.size === 0) dragState.current = null;
+    if (!dragState.current) liveRef.current = null;
     // Konva fires dragend for every node in a multi-selection; clear state once the last one ends.
-    queueMicrotask(() => { if (dragState.current && !stage?.isDragging?.()) dragState.current = null; });
+    queueMicrotask(() => {
+      if (dragState.current && !stage?.isDragging?.()) dragState.current = null;
+      if (!dragState.current) liveRef.current = null;
+    });
   };
 
   const onTransformEnd = (id: string) => {
@@ -1331,6 +1364,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }), []);
   // Dark-mode copies are kept per element, so an unchanged element stays the same object.
   const darkCopies = useRef(new WeakMap<BoardElement, BoardElement>());
+  // A redraw in the middle of a drag (smart guides, a peer's edit) keeps connectors on the dragged items.
+  const liveById = liveRef.current ? withLive(byId, liveRef.current) : byId;
   const shown = (raw: BoardElement) => {
     if (!dark) return raw;
     let d = darkCopies.current.get(raw);
@@ -1419,7 +1454,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             if (el.type === "connector") {
               if (props.showConnectors === false) return null;
               const c = el as ConnectorElement;
-              const { points: pts, bezier } = connectorPath(c, byId);
+              const { points: pts, bezier } = connectorPath(c, liveById);
               const sel = selection.includes(c.id);
               return (
                 <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
@@ -1647,6 +1682,16 @@ function gridStep(scale: number) {
   let g = 24 * scale;
   while (g < 14) g *= 2;
   return g;
+}
+
+/** Elements by id, with dragged items moved to where they are being dragged. */
+function withLive(byId: Map<string, BoardElement>, live: Map<string, { x: number; y: number }>) {
+  const out = new Map(byId);
+  for (const [id, p] of live) {
+    const e = byId.get(id);
+    if (e) out.set(id, { ...e, x: p.x, y: p.y });
+  }
+  return out;
 }
 
 /** Board-space box an element can draw into, generous for rotated items; connectors span the items they join. */
