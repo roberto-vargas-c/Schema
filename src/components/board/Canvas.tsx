@@ -124,8 +124,12 @@ type Props = {
   onOpenDoc?: (id: string) => void;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
+  /** Elements that go down with `placing` as one group (a swatch's caption), placed where they sit relative to it. */
+  placingWith?: BoardElement[];
+  /** `placing` keeps its own size instead of being sized to the zoom (so a material board's swatches all match). */
+  placingKeepsSize?: boolean;
   /** Puts the picked item down centered at `at`, sized as its ghost (`el`) shows it. */
-  onPlace?: (at: { x: number; y: number }, el: BoardElement) => void;
+  onPlace?: (at: { x: number; y: number }, el: BoardElement, withEls: BoardElement[]) => void;
   onCancelPlace?: () => void;
   showAuthors?: boolean;
   /** A document was duplicated or pasted: copy its content to the new one. */
@@ -237,7 +241,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const ghostFor = useMemo((): BoardElement | null => {
     if (!canEdit) return null;
     if (props.placing) {
-      const el = fitZoom({ ...props.placing });
+      const el = props.placingKeepsSize ? { ...props.placing } : fitZoom({ ...props.placing });
       return { ...el, x: -el.width / 2, y: -el.height / 2 };
     }
     const shapeType = tool === "cloud" ? "cloud" : SHAPE_TOOLS[tool];
@@ -257,7 +261,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.placing, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
+  }, [props.placing, props.placingKeepsSize, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
+  // What goes down with a placed item, at the same scale and offset from it as when it was picked.
+  const ghostWith = useMemo((): BoardElement[] => {
+    const src = props.placing;
+    if (!src || !ghostFor || !props.placingWith?.length) return [];
+    const k = ghostFor.width / (src.width || 1);
+    return props.placingWith.map((e) => ({
+      ...e, x: ghostFor.x + (e.x - src.x) * k, y: ghostFor.y + (e.y - src.y) * k, width: e.width * k, height: e.height * k,
+      ...(e.fontSize ? { fontSize: Math.max(1, Math.round(e.fontSize * k)) } : {}),
+    }) as BoardElement);
+  }, [props.placing, props.placingWith, ghostFor]);
   // Touch screens have no hover: show a freshly picked item in the middle of the view so it is
   // visible before it is put down. A mouse shows it under the pointer as soon as it moves.
   const lastPointerType = useRef("mouse");
@@ -722,7 +736,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (p && props.placing && canEdit && e.evt.button === 0) {
       // Touch has no hover, so the ghost follows the finger and lifting it puts the item down.
       if (e.evt.pointerType !== "mouse") { setGhostPt(p); setGesture({ kind: "place" }); return; }
-      if (ghostFor) props.onPlace?.(p, ghostFor); return;
+      if (ghostFor) props.onPlace?.(p, ghostFor, ghostWith); return;
     }
     const sp = stageRef.current?.getPointerPosition();
     if (!p || !sp) return;
@@ -929,7 +943,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!g) return;
     if (g.kind === "place") {
       const p = pointerWorld() ?? ghostPt;
-      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor);
+      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor, ghostWith);
       return;
     }
     if (g.kind === "erase") {
@@ -1524,8 +1538,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           ))}
           {ghostFor && ghostPt && (!gesture || gesture.kind === "place") && (
             <Group x={ghostPt.x} y={ghostPt.y} opacity={0.55} listening={false}>
-              <ElementNode el={ghostFor} draggable={false} editing={false} selected={false} zoom={s}
-                onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+              {[ghostFor, ...ghostWith].map((g) => (
+                <ElementNode key={g.id} el={g} draggable={false} editing={false} selected={false} zoom={s}
+                  onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+              ))}
             </Group>
           )}
           {tool === "connector" && (() => {
