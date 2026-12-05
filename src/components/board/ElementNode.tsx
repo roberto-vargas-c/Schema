@@ -181,10 +181,12 @@ function VideoShape({ el }: { el: VideoElement }) {
     if (video.paused) video.play().catch(() => {}); else video.pause();
   };
   const r = Math.max(14, Math.min(34, Math.min(el.width, el.height) / 6));
+  const c = el.crop;
   return (
     <>
       <Rect width={el.width} height={el.height} fill="#0f172a" cornerRadius={4} />
-      {video && <KImage ref={imgRef} image={video} width={el.width} height={el.height} />}
+      {video && <KImage ref={imgRef} image={video} width={el.width} height={el.height} crop={c && video.videoWidth ? {
+        x: c.x * video.videoWidth, y: c.y * video.videoHeight, width: c.width * video.videoWidth, height: c.height * video.videoHeight } : undefined} />}
       {!video && <Text text={el.name ?? "Video"} width={el.width} height={el.height} align="center" verticalAlign="middle" fill="#94a3b8" fontSize={14} listening={false} />}
       <Group x={el.width / 2} y={el.height / 2} opacity={playing ? 0 : 0.92} onClick={toggle} onTap={toggle} name="video-play">
         <Ellipse radiusX={r} radiusY={r} fill="rgba(15,23,42,0.65)" stroke="white" strokeWidth={2} />
