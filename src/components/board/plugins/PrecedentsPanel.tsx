@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Columns3, ImagePlus, Library } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement, type Precedent } from "@/lib/board/types";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
+import { htmlImageSources } from "@/lib/board/miro";
 
 const caption = (p: Precedent) => [
   [p.title, p.year].filter(Boolean).join(", "),
@@ -13,6 +14,17 @@ const caption = (p: Precedent) => [
 ].filter(Boolean).join("\n");
 
 export const parseTags = (s: string) => Array.from(new Set(s.split(/[,#]/).map((t) => t.trim().toLowerCase()).filter(Boolean)));
+
+/** Picture files on the clipboard (screenshots, "Copy image" in a browser, a file copied in Finder or Explorer). */
+export function clipboardImages(dt: Pick<DataTransfer, "files" | "items">): File[] {
+  let files = Array.from(dt.files ?? []);
+  if (!files.length) files = Array.from(dt.items ?? []).filter((it) => it.kind === "file").map((it) => it.getAsFile()).filter((f): f is File => !!f);
+  return files.filter((f) => f.type.startsWith("image/"));
+}
+
+/** Screenshots come over as "image.png": give them a name that reads as a title. */
+export const pastedName = (f: File) =>
+  /^(image|pasted)\.\w+$/i.test(f.name) || !f.name ? new File([f], `Pasted picture.${f.type.split("/")[1]?.replace("jpeg", "jpg").replace("svg+xml", "svg") || "png"}`, { type: f.type }) : f;
 
 /** Columns by first tag: { tag, items } in the order the tags first appear. */
 export function byFirstTag<T extends { meta?: BoardElement["meta"] }>(items: T[]) {
@@ -34,6 +46,44 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pickRef = useRef<HTMLButtonElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+  useEffect(() => {
+    if (!file) { setPreview(null); return; }
+    const u = URL.createObjectURL(file);
+    setPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+
+  // While the panel is open, a pasted picture goes into the clip form instead of onto the board. Text typed into the board
+  // (or pasted into the form's own fields) is left alone.
+  const fetchImage = ctx.fetchImage;
+  useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      const dt = e.clipboardData;
+      if (!dt || e.defaultPrevented) return;
+      const a = document.activeElement as HTMLElement | null;
+      const typing = a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || !!a?.isContentEditable;
+      const inPanel = !!a && !!pickRef.current?.closest("aside")?.contains(a);
+      if (typing && !inPanel) return;
+      if (typing && dt.getData("text/plain").trim()) return;
+      const files = clipboardImages(dt);
+      const srcs = files.length ? [] : htmlImageSources(dt.getData("text/html"));
+      if (!files.length && !srcs.length) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (files.length) { setFile(pastedName(files[0])); return; }
+      setFetching(true);
+      try {
+        const f = await fetchImage(srcs[0]);
+        if (f) setFile(pastedName(f));
+        else ctx.toast("Couldn't download the pasted picture. Try saving it and choosing the file");
+      } finally { setFetching(false); }
+    };
+    window.addEventListener("paste", onPaste, true);
+    return () => window.removeEventListener("paste", onPaste, true);
+  }, [fetchImage, ctx.toast]);
   const precedents = ctx.elements.filter((e) => e.type === "image" && e.meta?.precedent);
   const tags = Array.from(new Set(precedents.flatMap((e) => e.meta!.precedent!.tags))).sort();
   const shown = filter ? precedents.filter((e) => e.meta!.precedent!.tags.includes(filter)) : precedents;
@@ -103,9 +153,10 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
   );
   return (
     <PluginPanel icon={Library} title="Precedents" onClose={onClose}>
-      <Section title="Clip a precedent" hint="A picture with where it's from and who took it, so the credit travels with it.">
-        <button className={`btn-outline w-full ${file ? "border-rose-400" : ""}`} onClick={() => fileRef.current?.click()}>
-          <ImagePlus size={15} /> <span className="truncate">{file ? file.name : "Choose a picture"}</span>
+      <Section title="Clip a precedent" hint="A picture with where it's from and who took it, so the credit travels with it. Paste one, or choose a file.">
+        {preview && <img src={preview} alt="" className="max-h-40 w-full rounded-md border border-slate-200 bg-slate-50 object-contain" />}
+        <button ref={pickRef} className={`btn-outline w-full ${file ? "border-rose-400" : ""}`} disabled={fetching} onClick={() => fileRef.current?.click()}>
+          <ImagePlus size={15} /> <span className="truncate">{fetching ? "Getting the pasted picture…" : file ? file.name : "Choose or paste a picture"}</span>
         </button>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
         {input("title", "Project")}
@@ -113,7 +164,7 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
         {input("source", "Source link")}
         {input("credit", "Photo credit")}
         {input("tags", "Tags: courtyard, timber, facade")}
-        <button className="btn-primary w-full" disabled={!file || busy} onClick={add}>{busy ? "Uploading…" : "Add to the board"}</button>
+        <button className="btn-primary w-full" disabled={!file || busy || fetching} onClick={add}>{busy ? "Uploading…" : "Add to the board"}</button>
       </Section>
 
       <Section title="On this board" divided hint={precedents.length ? `${precedents.length} precedent${precedents.length > 1 ? "s" : ""}.` : "None yet."}>
