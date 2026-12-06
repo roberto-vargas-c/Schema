@@ -6,7 +6,7 @@ const PRE = [
 ];
 const add = async (p, [f, title, arch, year, credit, tags], m) => {
   const fill = async (label, v) => { const el = p.locator(`input[aria-label="${label}"], input[placeholder="${label}"]`).first(); if (m) { await m.clickEl(el, 300); await m.typeSlow(v, 35); } else await el.fill(v); };
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), m ? m.clickEl(p.locator('button:has-text("Choose a picture")'), 500) : p.click('button:has-text("Choose a picture")')]);
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), m ? m.clickEl(p.locator('button:has-text("Choose or paste a picture")'), 500) : p.click('button:has-text("Choose or paste a picture")')]);
   await fc.setFiles(`assets/${f}.jpg`);
   await fill('Project', title); await fill('Architect', arch); await fill('Year', year); await fill('Photo credit', credit); await fill('Tags: courtyard, timber, facade', tags);
   if (m) await m.clickEl(p.locator('button:has-text("Add to the board")'), 400); else await p.click('button:has-text("Add to the board")');

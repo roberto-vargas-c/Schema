@@ -828,8 +828,20 @@ export function BoardApp(p: BoardAppProps) {
   const [plugin, setPlugin] = useState<PluginId | null>(null);
   const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
   useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen]);
+  /** Downloads a picture named in pasted HTML (data: links are read in the browser); null when it isn't a picture. */
+  const fetchImage = useCallback(async (src: string): Promise<File | null> => {
+    try {
+      const res = src.startsWith("data:") ? await fetch(src) : await fetch(`/api/boards/${p.boardId}/fetch${q ? `${q}&` : "?"}url=${encodeURIComponent(src)}`);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob.type.startsWith("image/")) return null;
+      const name = decodeURIComponent(res.headers.get("x-file-name") ?? "") || "pasted";
+      return new File([blob], withExtension(name, blob.type), { type: blob.type });
+    } catch { return null; }
+  }, [p.boardId, q]);
+
   const pluginCtx: PluginContext | null = plugin ? {
-    elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, unit, boardTitle: title, boardId: p.boardId,
+    elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, fetchImage, unit, boardTitle: title, boardId: p.boardId,
     exportImage: async (rect, pixelsPerUnit, type = "image/jpeg") => {
       // without the selection outline in the picture
       const keep = selected.map((e) => e.id);
@@ -961,24 +973,18 @@ export function BoardApp(p: BoardAppProps) {
     return { x: c.x + (cols * (size + gap)) / 2 + 300, y: c.y };
   }, [api, setSelection]);
 
-  /** Downloads pictures named in pasted HTML (data: links are read in the browser). */
+  /** Downloads pictures named in pasted HTML and puts them on the board. */
   const pasteImageLinks = useCallback(async (srcs: string[], at?: { x: number; y: number }) => {
     const files: File[] = [];
     for (const [i, src] of srcs.entries()) {
       setImporting(`Getting picture${srcs.length > 1 ? ` ${i + 1}/${srcs.length}` : ""}…`);
-      try {
-        const res = src.startsWith("data:") ? await fetch(src) : await fetch(`/api/boards/${p.boardId}/fetch${q ? `${q}&` : "?"}url=${encodeURIComponent(src)}`);
-        if (!res.ok) continue;
-        const blob = await res.blob();
-        if (!blob.type.startsWith("image/")) continue;
-        const name = decodeURIComponent(res.headers.get("x-file-name") ?? "") || "pasted";
-        files.push(new File([blob], withExtension(name, blob.type), { type: blob.type }));
-      } catch { /* skip that one */ }
+      const f = await fetchImage(src);
+      if (f) files.push(f);
     }
     setImporting(null);
     if (files.length) await addFiles(files, at);
     else setError("Couldn't download the pasted picture. Try saving it and dropping the file on the board");
-  }, [addFiles, p.boardId, q]);
+  }, [addFiles, fetchImage]);
 
   useEffect(() => {
     if (!canEdit) return;

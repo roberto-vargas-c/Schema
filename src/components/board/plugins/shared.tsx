@@ -20,6 +20,8 @@ export type PluginContext = {
   focus: (els: BoardElement[]) => void;
   toast: (msg: string) => void;
   upload: (blob: Blob, name: string) => Promise<string>;
+  /** Downloads a picture by its link (a pasted <img> source); null when that fails or it isn't a picture. */
+  fetchImage: (src: string) => Promise<File | null>;
   boardScale: BoardScale;
   unit: Unit;
   user: { id: string; name: string } | null;
