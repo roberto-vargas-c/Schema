@@ -2,6 +2,7 @@
 
 import { withGroups, groupRemapper, makeGroupId } from "./arrange";
 import { useDarkMode } from "@/components/ThemeToggle";
+import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText } from "react-konva";
 import type Konva from "konva";
@@ -1406,7 +1407,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         cursor,
         touchAction: "none",
         // Dark mode keeps its own canvas color; the board's background color applies in light mode.
-        backgroundColor: dark ? "#12171e" : props.background ?? "#f8fafc",
+        backgroundColor: dark ? DARK_BOARD : props.background ?? "#f8fafc",
         backgroundImage: gridImage,
         backgroundSize: `${gridSize}px ${gridSize}px`,
         backgroundPosition: `${camera.x}px ${camera.y}px`,
@@ -1528,7 +1529,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           )}
           {gesture?.kind === "pen" && (
             // Shown smoothed as it is drawn, so the line you see is the line that gets saved.
-            <PenStroke {...penLine(gesture)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
+            <PenStroke {...penLine(gesture)} stroke={dark ? darkInk(tipColor(gesture.tip, penColor)) : tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
               opacity={TIP_BY_ID[gesture.tip].opacity} />
           )}
           {gesture?.kind === "line" && (
@@ -1724,20 +1725,6 @@ function worldBox(el: BoardElement, byId: Map<string, BoardElement>): R {
 }
 
 const coarsePointer = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-
-const DARK_INK = new Set(["text", "pen", "dimension", "area", "cloud", "connector", "symbol"]);
-/** In dark mode, near-black lines and text are drawn light so they stay readable; white frames turn dark. Display only. */
-function forDark(el: BoardElement): BoardElement {
-  if (DARK_INK.has(el.type) && isDarkInk(el.stroke)) return { ...el, stroke: "#e5e7eb" };
-  if (el.type === "frame" && el.fill.toLowerCase() === "#ffffff") return { ...el, fill: "#1c232d", stroke: "#334155" };
-  return el;
-}
-function isDarkInk(c: string) {
-  const m = c.match(/^#([0-9a-f]{6})$/i);
-  if (!m) return false;
-  const n = parseInt(m[1], 16);
-  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 70;
-}
 
 /** Clipboard type that marks a copy made on this board (the value matches the copy). */
 const SCHEMA_CLIP = "application/x-schema-elements";

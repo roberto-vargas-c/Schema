@@ -123,6 +123,8 @@ export type PlanScale = { metersPerPx: number; refWidth: number };
 export interface ImageElement extends BaseElement {
   type: "image";
   src: string;
+  /** The same picture drawn for dark mode (a chart made by a plug-in), shown instead of `src` while dark mode is on. */
+  darkSrc?: string;
   /** Set for imported plans (PDF pages or images). */
   plan?: { name: string; page?: number; /** width in PDF points (1/72 in) when imported from PDF */ paperWidthPt?: number;
     /** The original PDF, kept so editors can download it. */ source?: string };
