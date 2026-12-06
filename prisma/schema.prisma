@@ -71,6 +71,8 @@ model Workspace {
   id        String   @id @default(cuid())
   name      String
   createdAt DateTime @default(now())
+  /// Plug-ins the workspace's admins took out of the Plug-ins menu (see src/components/board/plugins/registry.ts).
+  removedPlugins String[] @default([])
 
   members   WorkspaceMember[]
   teams     Team[]
