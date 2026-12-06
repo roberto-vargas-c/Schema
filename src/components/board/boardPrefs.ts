@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { WheelMode } from "./Canvas";
 import type { Smoothing } from "@/lib/board/smoothing";
+import type { PerfMode } from "@/lib/board/performance";
 
 export type GridStyle = "dots" | "lines" | "none";
 
@@ -25,6 +26,8 @@ export type BoardPrefs = {
   penPressure: boolean;
   /** Eraser wipes only the ink under it ("precise") or whole strokes ("stroke"). */
   eraserMode: "precise" | "stroke";
+  /** How smooth zooming is traded against the device's power and memory (see lib/board/performance). */
+  perfMode: PerfMode;
 };
 
 export const DEFAULT_PREFS: BoardPrefs = {
@@ -41,6 +44,7 @@ export const DEFAULT_PREFS: BoardPrefs = {
   penSmoothing: "off",
   penPressure: true,
   eraserMode: "precise",
+  perfMode: "auto",
 };
 
 const ALLOWED: Partial<Record<keyof BoardPrefs, readonly string[]>> = {
@@ -48,6 +52,7 @@ const ALLOWED: Partial<Record<keyof BoardPrefs, readonly string[]>> = {
   wheelMode: ["auto", "zoom", "pan"],
   penSmoothing: ["off", "low", "medium", "high"],
   eraserMode: ["precise", "stroke"],
+  perfMode: ["auto", "high", "balanced", "light", "lowest"],
 };
 
 // Stored one key per setting ("schema.showAuthors", "schema.wheelMode", …) so the two settings

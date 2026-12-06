@@ -118,7 +118,10 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
         if (ev?.code === 4401) { provider?.disconnect(); setStatus("denied"); }
       });
       const aw = provider.awareness;
-      const onAw = () => {
+      const onAw = (ch?: { added: number[]; updated: number[]; removed: number[] }) => {
+        // Our own cursor and selection changes don't change the peers: skip them, or every pointer move would
+        // re-render the whole board.
+        if (ch && [...ch.added, ...ch.updated, ...ch.removed].every((id) => id === doc.clientID)) return;
         const list: Peer[] = [];
         aw.getStates().forEach((s, clientId) => {
           if (clientId === doc.clientID || !s.user) return;

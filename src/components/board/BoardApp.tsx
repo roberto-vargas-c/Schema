@@ -57,6 +57,7 @@ import { ChatPanel, useChat } from "./Chat";
 import { CallDock, CallInvite, useCall } from "./Call";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
+import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
 import { TemplateGallery } from "@/components/TemplateGallery";
 import { templateElements, type TemplateInfo } from "@/lib/board/templates";
 import { layoutClusters, summaryElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
@@ -151,6 +152,11 @@ export function BoardApp(p: BoardAppProps) {
   /** Pictures (including PDF pages) on the board, for automatic upload quality. */
   const picturesRef = useRef(0);
   picturesRef.current = useMemo(() => liveElements.reduce((n, e) => n + (e.type === "image" ? 1 : 0), 0), [liveElements]);
+  // Performance level: the person's choice, or picked for this device and stepped down as the board gets bigger.
+  const [device, setDevice] = useState<DeviceInfo | null>(null);
+  useEffect(() => { setDevice(readDevice()); }, []);
+  const perfLevel = device ? resolveLevel(prefs.perfMode, device, { items: liveElements.length, pictures: picturesRef.current }) : "balanced";
+  const perf = PERF_PROFILES[perfLevel];
   const cycleWheelMode = () => {
     const next: WheelMode = wheelMode === "auto" ? "zoom" : wheelMode === "zoom" ? "pan" : "auto";
     setPref("wheelMode", next);
@@ -1320,6 +1326,7 @@ export function BoardApp(p: BoardAppProps) {
         showCursors={prefs.showCursors}
         showConnectors={prefs.showConnectors}
         showDimensions={prefs.showDimensions}
+        perf={perf}
         onPlace={onPlace}
         onCancelPlace={() => setPlacing(null)}
         onCopyDoc={(from, to) => ydoc.transact(() => copyXml(ydoc.getXmlFragment(docFragment(from)), ydoc.getXmlFragment(docFragment(to))))}
@@ -1501,7 +1508,7 @@ export function BoardApp(p: BoardAppProps) {
               <History size={18} />
             </button>
           )}
-          <div data-keep-open className="contents"><BoardMenu prefs={prefs} setPref={setPref} board={boardActions}
+          <div data-keep-open className="contents"><BoardMenu prefs={prefs} setPref={setPref} perfLevel={perfLevel} board={boardActions}
             onExport={exportBoard} onImportCsv={() => setDialog("csv")} onImportMiro={p.user ? () => setDialog("miro") : undefined} onSaveTemplate={() => setDialog("template")}
             onShortcuts={() => setInfoDialog("shortcuts")} dark={dark} onToggleDark={() => setDarkMode(!dark)}
             onUndo={api.undo} onRedo={api.redo} onSelectAll={() => setSelection(elements.map((e) => e.id))}
