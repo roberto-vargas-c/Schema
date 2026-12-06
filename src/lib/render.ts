@@ -94,10 +94,12 @@ async function several(n: number, one: () => Promise<string[]>) {
 
 // MAGNIFIC_API_URL only for testing against a stand-in service
 const magnificUrl = (path: string) => `${process.env.MAGNIFIC_API_URL || "https://api.magnific.com"}${path}`;
+// Cloudflare Workers send no User-Agent unless one is set, and requests without one can be turned away by the API's edge.
+const magnificHeaders = (key: string) => ({ "x-magnific-api-key": key, accept: "application/json", "user-agent": "Schema-render/1.0" });
 
 /** Starts a Magnific task and waits for it (Magnific's tasks are asynchronous: CREATED → IN_PROGRESS → COMPLETED or FAILED). */
 async function magnific(key: string, path: string, body: Record<string, unknown>): Promise<string[]> {
-  const headers = { "x-magnific-api-key": key, "content-type": "application/json", accept: "application/json" };
+  const headers = { ...magnificHeaders(key), "content-type": "application/json" };
   const res = await post("magnific", magnificUrl(path), { headers, body: JSON.stringify(body) }, 60_000);
   if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
   type Task = { data?: { task_id?: string; status?: string; generated?: string[]; has_nsfw?: boolean[] } };
@@ -245,20 +247,35 @@ export async function upscale(o: { image: string; prompt: string }, c: Creds) {
   });
 }
 
+// Free calls that need a valid key: listing the key's Mystic tasks (documented, answers 200 with { data: [...] }), and FLUX.2 Klein's.
+const KEY_CHECKS = ["/v1/ai/mystic", "/v1/ai/text-to-image/flux-2-klein"];
+
 /**
- * Checks a Magnific API key without spending credits (listing its FLUX.2 Klein tasks): true when Magnific accepts it, false when it
- * rejects it. Throws when Magnific can't be reached.
+ * Checks a Magnific API key without spending credits: true when Magnific accepts it, false when it rejects it (401, or 403 without
+ * a plan or IP reason). Tries the next free endpoint when one answers otherwise; throws, with what Magnific said, when none worked.
  */
 export async function magnificKeyWorks(key: string): Promise<boolean> {
-  let res: Response;
-  try {
-    res = await fetch(magnificUrl("/v1/ai/text-to-image/flux-2-klein"), {
-      headers: { "x-magnific-api-key": key, accept: "application/json" }, signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new RenderError("Couldn't reach Magnific. Try again.");
+  let last = "";
+  for (const path of KEY_CHECKS) {
+    let res: Response;
+    try {
+      res = await fetch(magnificUrl(path), { headers: magnificHeaders(key), signal: AbortSignal.timeout(15_000) });
+    } catch (e) {
+      console.error("[render] magnific key check", path, e);
+      last = "unreachable";
+      continue;
+    }
+    if (res.ok) return true;
+    const detail = await res.text().catch(() => "");
+    console.error("[render] magnific key check", path, res.status, detail.slice(0, 500));
+    if (res.status === 401) return false;
+    if (res.status === 403) {
+      if (/subscription|plan|upgrade/i.test(detail)) throw new RenderError("Magnific accepted the key, but its plan has no API access. Check your Magnific plan.", 400);
+      if (/\bip\b|address/i.test(detail)) throw new RenderError("This Magnific key only works from certain IP addresses. Use a key without an IP restriction.", 400);
+      if (/api.?key|credential|unauthori[sz]ed/i.test(detail)) return false;
+    }
+    if (res.status === 402 || /balance|billing|credit|quota/i.test(detail)) return true;
+    last = String(res.status);
   }
-  if (res.status === 401 || res.status === 403) return false;
-  if (!res.ok) throw new RenderError("Magnific couldn't check the key right now. Try again.");
-  return true;
+  throw new RenderError(last === "unreachable" ? "Couldn't reach Magnific. Try again." : `Magnific couldn't check the key right now (error ${last}). Try again in a minute.`);
 }
