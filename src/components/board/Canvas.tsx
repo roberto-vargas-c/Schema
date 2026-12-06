@@ -144,6 +144,8 @@ type Props = {
   /** Rows and columns (including the header row) of the table the table tool adds. */
   tableSize?: TableSize;
   onOpenEmbed?: (el: EmbedElement) => void;
+  /** Double-click on a site map: go inside it to pan, zoom or restyle it. */
+  onOpenSiteMap?: (el: ImageElement) => void;
   onComment: (p: { x: number; y: number }) => void;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
@@ -184,7 +186,7 @@ type Gesture =
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const { elements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
     onManualCamera, onVote, badges, hiddenIds, presenting, boardScale = null, unit = "m", placingSymbol, onCalibrate,
-    placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo } = props;
+    placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo, onOpenSiteMap } = props;
   const wheelMode = props.wheelMode ?? "auto";
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -1230,6 +1232,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (!canEdit || hiddenIds?.has(id) || onVote) return;
+    if (el.type === "image" && (el as ImageElement).siteMap && onOpenSiteMap) { onOpenSiteMap(el as ImageElement); return; }
     if (el.type === "table") {
       const p = pointerWorld();
       const t = el as TableElement;

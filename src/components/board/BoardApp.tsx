@@ -14,6 +14,8 @@ import type { PluginId } from "./plugins/registry";
 import type { ShrinkPlan } from "./videoShrink";
 import { TracePanel } from "./plugins/TracePanel";
 import { SitePanel } from "./plugins/SitePanel";
+import { SiteMapDialog } from "./plugins/SiteMapDialog";
+import { mapCaption, renderSiteMap, type SiteView } from "@/lib/board/siteMap";
 import { BubblePanel } from "./plugins/BubblePanel";
 import { RoomsPanel } from "./plugins/RoomsPanel";
 import { MaterialsPanel } from "./plugins/MaterialsPanel";
@@ -580,6 +582,7 @@ export function BoardApp(p: BoardAppProps) {
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
   const [playingVideo, setPlayingVideo] = useState<VideoElement | null>(null);
   const [cropping, setCropping] = useState<string | null>(null);
+  const [insideMap, setInsideMap] = useState<string | null>(null);
   /** Re-encodes the selected pictures at a lower quality (and makes it the default for new uploads). */
   const reduceSelectedImages = async (q: Quality) => {
     setQuality(q);
@@ -605,6 +608,18 @@ export function BoardApp(p: BoardAppProps) {
   const openDocEl = openDoc ? (elements.find((e) => e.id === openDoc && e.type === "doc") as DocElement | undefined) : undefined;
   const addDoc = () => { setPlacing(makeElement("doc", -130, -160)); setTool("select"); };
   const croppingEl = cropping ? (elements.find((e) => e.id === cropping) as ImageElement | undefined) : undefined;
+  const insideMapEl = insideMap ? (elements.find((e) => e.id === insideMap && e.type === "image") as ImageElement | undefined) : undefined;
+  /** Redraws a site map for its new view (same place and size on the board), with its scale and caption. */
+  const applySiteView = async (el: ImageElement, view: SiteView) => {
+    const map = await renderSiteMap(view, el.width / el.height);
+    const src = await uploadBlob(map.blob, "site-map.png");
+    const captionId = el.siteMap?.captionId;
+    const patches: { id: string; patch: Partial<BoardElement> }[] = [{ id: el.id, patch: {
+      src, crop: undefined, scale: { metersPerPx: view.widthM / el.width, refWidth: el.width }, siteMap: { ...view, captionId },
+    } as Partial<BoardElement> }];
+    if (captionId && elements.some((e) => e.id === captionId)) patches.push({ id: captionId, patch: { text: mapCaption(view) } });
+    api.updateMany(patches);
+  };
   const addEmbed = useCallback(async (rawUrl: string, at?: { x: number; y: number }) => {
     let url = rawUrl.trim();
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
@@ -1291,6 +1306,7 @@ export function BoardApp(p: BoardAppProps) {
         placingSymbol={placingSymbol}
         placingShape={placingShape}
         tableSize={tableSize}
+        onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenEmbed={(el) => {
           if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
@@ -1784,6 +1800,10 @@ export function BoardApp(p: BoardAppProps) {
           onUpdate={(patch) => api.update(openDocEl.id, patch as Partial<BoardElement>)}
           onLocate={() => { const b = elBounds(openDocEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
           uploadImage={(f) => uploadBlob(f, f.name)} />
+      )}
+      {insideMapEl?.siteMap && (
+        <SiteMapDialog el={insideMapEl} onClose={() => setInsideMap(null)}
+          onApply={async (view) => { await applySiteView(insideMapEl, view); setInsideMap(null); }} />
       )}
       {croppingEl && (
         <CropDialog el={croppingEl} onClose={() => setCropping(null)}

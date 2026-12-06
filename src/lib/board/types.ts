@@ -136,6 +136,11 @@ export interface ImageElement extends BaseElement {
   tint?: string;
   /** Visible part of the picture, as fractions (0–1) of its natural size. */
   crop?: { x: number; y: number; width: number; height: number };
+  /** A map from the Site analysis plug-in: what it shows, so it can be panned, zoomed and restyled (double-click it). */
+  siteMap?: {
+    lat: number; lon: number; widthM: number; style: string; pin?: { lat: number; lon: number };
+    /** The caption under the map, kept in step with its width and style. */ captionId?: string;
+  };
 }
 
 export interface StickerElement extends BaseElement {

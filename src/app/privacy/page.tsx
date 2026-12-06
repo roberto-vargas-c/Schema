@@ -110,7 +110,7 @@ export default function PrivacyPage() {
             <ul>
               <li><strong>Miro</strong>: when you connect Miro or import a Miro board, Schema reads that board from Miro with your access.</li>
               <li><strong>Keystone</strong>: when you connect Keystone and send items to it.</li>
-              <li><strong>OpenStreetMap</strong>: the Site analysis plug-in sends the address you search for to OpenStreetMap&apos;s Nominatim, and your browser loads map tiles from OpenStreetMap.</li>
+              <li><strong>OpenStreetMap</strong>: the Site analysis plug-in sends the address you search for to OpenStreetMap&apos;s Nominatim, and your browser loads map tiles from OpenStreetMap (satellite pictures from Esri&apos;s World Imagery) when you place a site map or pan and zoom inside one.</li>
               <li><strong>Links and embeds</strong>: when you add a link, Schema fetches the page to show a preview card, and your browser may load its preview picture from that site. When you open a YouTube, Vimeo, Loom or Figma embed, it loads from that service, which may set its own cookies.</li>
             </ul>
           </section>

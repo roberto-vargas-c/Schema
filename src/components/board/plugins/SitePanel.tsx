@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Loader2, MapPinned, Search, X } from "lucide-react";
 import type { BoardElement, ImageElement, SymbolElement, TableElement } from "@/lib/board/types";
 import { makeElement } from "@/lib/board/types";
-import { renderSiteMap, searchPlaces, type Place } from "@/lib/board/siteMap";
+import { MAP_STYLES, MAP_STYLE_IDS, mapCaption, renderSiteMap, searchPlaces, type MapStyle, type Place, type SiteView } from "@/lib/board/siteMap";
 import { dayFacts, formatHours, sunPathSvg, svgToPng } from "@/lib/board/sun";
 
 const WIDTHS = [250, 500, 1000, 2000];
@@ -41,6 +41,7 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
   const [results, setResults] = useState<Place[] | null>(null);
   const [place, setPlace] = useState<Place | null>(null);
   const [width, setWidth] = useState(500);
+  const [style, setStyle] = useState<MapStyle>("streets");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,7 +60,8 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
     setError(null);
     try {
       setBusy("Loading the map…");
-      const map = await renderSiteMap(place, width);
+      const view: SiteView = { lat: place.lat, lon: place.lon, widthM: width, style, pin: { lat: place.lat, lon: place.lon } };
+      const map = await renderSiteMap(view);
       const mapUrl = await upload(map.blob, "site-map.png");
       setBusy("Drawing the sun path…");
       const year = new Date().getFullYear();
@@ -83,8 +85,8 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
       const text = (x: number, y: number, w: number, t: string, fontSize = 16, extra: Partial<BoardElement> = {}) =>
         makeElement("text", x, y, { width: w, height: fontSize * 1.6, text: t, fontSize, z: z + 3, ...extra });
       const northN = text(x0 + 40 + MAP - 100, y0 + 60 + 14, 80, "N", 26, { align: "center" });
-      const credit = text(x0 + 40, y0 + 60 + MAP + 12, MAP,
-        `${width >= 1000 ? `${width / 1000} km` : `${width} m`} across, north up. Map data © OpenStreetMap contributors`, 14, { stroke: "#64748b" });
+      const credit = text(x0 + 40, y0 + 60 + MAP + 12, MAP, mapCaption(view), 14, { stroke: "#64748b" });
+      mapEl.siteMap = { ...view, captionId: credit.id };
       const rx = x0 + 40 + MAP + 40;
       const sunEl = makeElement("image", rx, y0 + 60, {
         width: SUN, height: SUN, fill: "transparent", stroke: "transparent", z: z + 1,
@@ -145,11 +147,23 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
             {WIDTHS.map((w) => <option key={w} value={w}>{w >= 1000 ? `${w / 1000} km` : `${w} m`}</option>)}
           </select>
         </label>
+        <div className="space-y-1 text-xs">
+          <span className="text-slate-600">Map style</span>
+          <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Map style">
+            {MAP_STYLE_IDS.map((id) => (
+              <button key={id} role="radio" aria-checked={style === id} onClick={() => setStyle(id)}
+                className={`rounded-md border px-1 py-1 ${style === id ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-200 hover:bg-slate-50"}`}>
+                {MAP_STYLES[id].label}
+              </button>
+            ))}
+          </div>
+        </div>
         <button className="btn-primary w-full justify-center" disabled={!place || !!busy} onClick={build}>
           {busy && busy !== "search" ? <><Loader2 size={15} className="animate-spin" /> {busy}</> : "Add to the board"}
         </button>
         {error && <p className="text-xs text-rose-600">{error}</p>}
-        <p className="text-[11px] text-slate-400">The place search and the map come from OpenStreetMap; only what you type is sent there.</p>
+        <p className="text-[11px] text-slate-400">The place search and the map come from OpenStreetMap (satellite pictures from Esri); only what you type is sent there.
+          Double-click a placed map to pan, zoom or change its style.</p>
       </div>
     </aside>
   );
