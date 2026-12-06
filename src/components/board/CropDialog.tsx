@@ -2,22 +2,38 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BoardElement } from "@/lib/board/types";
+import { TrimBar, trimRange, type Trim } from "./VideoTrim";
 
 export type CropBox = { x: number; y: number; width: number; height: number };
 type Box = CropBox;
 /** A picture or a video that can be cropped. */
-type Croppable = BoardElement & { src: string; crop?: Box; flipX?: boolean; flipY?: boolean };
+type Croppable = BoardElement & { src: string; crop?: Box; flipX?: boolean; flipY?: boolean; trim?: Trim };
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const FULL: Box = { x: 0, y: 0, width: 1, height: 1 };
 const MIN = 0.03;
 
-/** Lets you drag a crop box over the whole picture or video. The box is kept as fractions of its natural size,
- *  so nothing is cut from the file and Reset brings the whole of it back. */
-export function CropDialog({ el, onApply, onClose }: { el: Croppable; onApply: (crop: Box | undefined) => void; onClose: () => void }) {
+/** Lets you drag a crop box over the whole picture or video, and for a video pick where it starts and ends.
+ *  The box is kept as fractions of the natural size and the trim as times, so nothing is cut from the file
+ *  and Reset brings the whole of it back. */
+export function CropDialog({ el, onApply, onClose }: {
+  el: Croppable; onApply: (crop: Box | undefined, trim: Trim | undefined) => void; onClose: () => void;
+}) {
   const isVideo = el.type === "video";
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(el.trim?.start ?? 0);
   const [duration, setDuration] = useState(0);
+  const [range, setRange] = useState<{ start: number; end: number } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const seek = (t: number) => { setTime(t); if (videoRef.current) videoRef.current.currentTime = t; };
+  const trimmed = !!range && duration > 0 && (range.start > 0.05 || range.end < duration - 0.05);
+  // Plays the kept part once, so the cut can be checked before applying.
+  const preview = () => {
+    const v = videoRef.current;
+    if (!v || !range) return;
+    if (!v.paused) { v.pause(); return; }
+    if (v.currentTime < range.start || v.currentTime >= range.end - 0.05) v.currentTime = range.start;
+    v.play().catch(() => {});
+  };
   const [box, setBox] = useState<Box>(el.crop ?? FULL);
   const [ratio, setRatio] = useState<number | null>(null); // width / height in picture pixels
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
@@ -76,7 +92,7 @@ export function CropDialog({ el, onApply, onClose }: { el: Croppable; onApply: (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={onClose}>
       <div className="card flex max-w-[92vw] flex-col gap-3 p-4" onPointerDown={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mr-auto font-semibold">{isVideo ? "Crop video" : "Crop image"}</h2>
+          <h2 className="mr-auto font-semibold">{isVideo ? "Crop and trim video" : "Crop image"}</h2>
           {([["Free", null], ["1:1", 1], ["4:3", 4 / 3], ["16:9", 16 / 9], ["3:4", 3 / 4]] as const).map(([label, r]) => (
             <button key={label} onClick={() => setAspect(r)}
               className={`rounded-md px-2 py-1 text-sm ${ratio === r ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>{label}</button>
@@ -86,7 +102,17 @@ export function CropDialog({ el, onApply, onClose }: { el: Croppable; onApply: (
           {isVideo ? (
             // Muted and inline so iPhone shows a frame without going full screen; the slider below picks which frame.
             <video ref={videoRef} src={`${el.src}#t=0.1`} muted playsInline preload="auto" className="pointer-events-none block max-h-[60vh] max-w-[84vw] bg-black"
-              onLoadedMetadata={(e) => { const v = e.currentTarget; setNat({ w: v.videoWidth, h: v.videoHeight }); setDuration(Number.isFinite(v.duration) ? v.duration : 0); }} />
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget, d = Number.isFinite(v.duration) ? v.duration : 0;
+                setNat({ w: v.videoWidth, h: v.videoHeight }); setDuration(d);
+                if (d) { const r = trimRange(el, d); setRange(r); seek(r.start); }
+              }}
+              onTimeUpdate={(e) => {
+                const v = e.currentTarget;
+                if (!v.paused && range && v.currentTime >= range.end) { v.pause(); v.currentTime = range.end; }
+                setTime(v.currentTime);
+              }}
+              onPlay={() => setPreviewing(true)} onPause={() => setPreviewing(false)} onEnded={() => setPreviewing(false)} />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={el.src} alt="" draggable={false} className="block max-h-[66vh] max-w-[84vw]"
@@ -103,25 +129,29 @@ export function CropDialog({ el, onApply, onClose }: { el: Croppable; onApply: (
             ))}
           </div>
         </div>
-        {isVideo && duration > 0 && (
-          <label className="flex items-center gap-2 text-sm text-slate-600" title="Pick a frame to crop against; the whole video keeps playing cropped">
-            Frame
-            <input type="range" min={0} max={duration} step={0.05} value={time} className="flex-1 accent-brand-600"
-              onChange={(e) => { const t = Number(e.target.value); setTime(t); if (videoRef.current) videoRef.current.currentTime = t; }} />
-            <span className="w-12 text-right tabular-nums">{formatTime(time)}</span>
-          </label>
+        {isVideo && duration > 0 && range && (
+          <div className="flex items-start gap-2">
+            <button className="btn-outline mt-0.5 shrink-0 px-2 py-1 text-sm" onClick={preview} title="Play the kept part">{previewing ? "Pause" : "Play"}</button>
+            <div className="min-w-0 flex-1">
+              <TrimBar duration={duration} start={range.start} end={range.end} time={time}
+                onChange={(start, end) => { videoRef.current?.pause(); setRange({ start, end }); }}
+                onSeek={(t) => { videoRef.current?.pause(); seek(t); }} />
+            </div>
+          </div>
         )}
         <div className="flex items-center gap-2">
-          <button className="btn-ghost" onClick={() => { setBox(FULL); setRatio(null); }} disabled={full}>Reset</button>
+          <button className="btn-ghost" onClick={() => { setBox(FULL); setRatio(null); if (duration) setRange({ start: 0, end: duration }); }} disabled={full && !trimmed}>Reset</button>
           <div className="ml-auto flex gap-2">
             <button className="btn-outline" onClick={onClose}>Cancel</button>
-            <button className="btn-primary" onClick={() => onApply(full ? undefined : box)}>Apply</button>
+            <button className="btn-primary" onClick={() => onApply(full ? undefined : box, trimmed && range ? { start: round(range.start), end: round(range.end) } : undefined)}>Apply</button>
           </div>
         </div>
       </div>
     </div>
   );
 }
+
+const round = (t: number) => Math.round(t * 100) / 100;
 
 export function formatTime(t: number) {
   const s = Math.max(0, Math.floor(t));

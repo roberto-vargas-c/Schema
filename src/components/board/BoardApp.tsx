@@ -1747,7 +1747,11 @@ export function BoardApp(p: BoardAppProps) {
       )}
       {croppingEl && (
         <CropDialog el={croppingEl} onClose={() => setCropping(null)}
-          onApply={(c) => { api.update(croppingEl.id, applyCrop(croppingEl, c) as Partial<BoardElement>); setCropping(null); }} />
+          onApply={(c, trim) => {
+            const patch = applyCrop(croppingEl, c) as Partial<BoardElement>;
+            api.update(croppingEl.id, croppingEl.type === "video" ? { ...patch, trim } as Partial<BoardElement> : patch);
+            setCropping(null);
+          }} />
       )}
       {playingVideo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={() => setPlayingVideo(null)}>

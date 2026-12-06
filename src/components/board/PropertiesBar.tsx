@@ -288,7 +288,7 @@ export function PropertiesBar({
       <button className="rounded-md p-1.5 hover:bg-slate-100" title={locked ? "Unlock" : "Lock"} onClick={() => setAll({ locked: !locked })}>
         {locked ? <Unlock size={16} /> : <Lock size={16} />}
       </button>
-      {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Crop video" aria-label="Crop video" onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
+      {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Crop and trim video" aria-label="Crop and trim video" onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
       {onDownload && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Download" aria-label="Download" onClick={onDownload}><Download size={16} /></button>}
       <button className="rounded-md p-1.5 hover:bg-slate-100" title="Duplicate (Ctrl+D)" onClick={onDuplicate}><Copy size={16} /></button>
       <button className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50" title="Delete" onClick={onDelete}><Trash2 size={16} /></button>

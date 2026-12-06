@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Konva from "konva";
+import { trimRange } from "./VideoTrim";
 import { loadGif, type GifFrames } from "./gif";
 import { loadImage, loadThumb, peekImage, peekThumb, type Picture } from "./imageCache";
 import { isKeystoneEmbed } from "./embeds";
@@ -145,17 +146,18 @@ function StickerShape({ el }: { el: StickerElement }) {
   return img ? <KImage image={img} width={el.width} height={el.height} /> : <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />;
 }
 
-/** Uploaded video: shows its first frame, plays in place from the button (each viewer on their own). */
+/** Uploaded video: shows its first frame (of the trimmed part), plays in place from the button (each viewer on their own). */
 function VideoShape({ el }: { el: VideoElement }) {
   const imgRef = useRef<Konva.Image>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const trimStart = el.trim?.start ?? 0, trimEnd = el.trim?.end;
   useEffect(() => {
     const v = document.createElement("video");
     v.preload = "metadata";
     v.playsInline = true;
-    v.src = `${el.src}#t=0.1`;
+    v.src = `${el.src}#t=${trimStart || 0.1}`;
     const redraw = () => imgRef.current?.getLayer()?.batchDraw();
     v.onloadeddata = () => { setVideo(v); redraw(); };
     v.onseeked = redraw;
@@ -163,22 +165,29 @@ function VideoShape({ el }: { el: VideoElement }) {
     v.onpause = () => setPlaying(false);
     v.onplay = () => setPlaying(true);
     return () => { v.pause(); v.removeAttribute("src"); v.load(); };
-  }, [el.src]);
+  }, [el.src, trimStart]);
   useEffect(() => {
     if (!playing || !video) return;
     const layer = imgRef.current?.getLayer();
     let last = 0;
     const anim = new Konva.Animation((f) => {
-      if (f && f.time - last > 250) { last = f.time; setProgress(video.duration ? video.currentTime / video.duration : 0); }
+      const { start, end } = trimRange(el, video.duration);
+      // Stop at the end of the kept part and go back to its first frame, ready to play again.
+      if (video.currentTime >= end - 0.02) { video.pause(); video.currentTime = start; setProgress(0); return; }
+      if (f && f.time - last > 250) { last = f.time; setProgress(end > start ? (video.currentTime - start) / (end - start) : 0); }
     }, layer);
     anim.start();
     return () => { anim.stop(); };
-  }, [playing, video]);
+  }, [playing, video, trimStart, trimEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (e: Konva.KonvaEventObject<Event>) => {
     e.cancelBubble = true;
     if (!video) return;
-    if (video.paused) video.play().catch(() => {}); else video.pause();
+    if (video.paused) {
+      const { start, end } = trimRange(el, video.duration);
+      if (video.currentTime < start || video.currentTime >= end - 0.05) video.currentTime = start;
+      video.play().catch(() => {});
+    } else video.pause();
   };
   const r = Math.max(14, Math.min(34, Math.min(el.width, el.height) / 6));
   const c = el.crop;

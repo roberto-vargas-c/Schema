@@ -160,6 +160,8 @@ export interface VideoElement extends BaseElement {
   mimeType?: string;
   /** Visible part of the video, as fractions (0–1) of its natural frame size. The file itself is never cut. */
   crop?: { x: number; y: number; width: number; height: number };
+  /** Part of the video that plays, in seconds from its start. The file itself is never cut. */
+  trim?: { start: number; end: number };
 }
 
 /** Dimension (2 points) or area (polygon) measurement; points are relative to x,y like pen strokes. */
