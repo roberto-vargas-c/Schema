@@ -44,6 +44,7 @@ import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type M
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
+import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
 import { downloadsFor, runDownloads } from "./downloads";
 import { groupRemapper } from "./arrange";
@@ -74,6 +75,8 @@ export type BoardAppProps = {
   realtimeUrl: string;
   /** The server has an Anthropic API key, so AI assist works. */
   ai?: boolean;
+  /** GIF search in the sticker picker (the server has a KLIPY key). */
+  gifSearch?: boolean;
   /** Workspace members, for assigning task cards. */
   members: { id: string; name: string; color: string }[];
   /** The app sidebar (Home, Starred, Projects…), for workspace members. */
@@ -867,22 +870,47 @@ export function BoardApp(p: BoardAppProps) {
     return () => document.removeEventListener("pointerdown", close, true);
   }, [moreOpen]);
   const gifInputRef = useRef<HTMLInputElement>(null);
+  const searchGifs = useCallback(async (query: string, page: number): Promise<GifPage> => {
+    const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
+    const res = await fetch(`/api/boards/${p.boardId}/gifs?q=${encodeURIComponent(query)}&page=${page}${share}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "GIF search failed");
+    return res.json();
+  }, [p.boardId, p.shareToken]);
   const boardGifs = useMemo(() => Array.from(new Set(elements.filter((e) => e.type === "image" && (e as ImageElement).animated).map((e) => (e as ImageElement).src))), [elements]);
   /** Element to add for a sticker, emoji or GIF, centered on (0, 0). */
   const stickerTemplate = useCallback(async (pk: StickerPick): Promise<BoardElement> => {
     if (pk.kind === "gif") {
-      const img = new window.Image();
-      await new Promise((r) => { img.onload = r; img.onerror = r; img.src = pk.id; });
-      const k = Math.min(1, 320 / Math.max(img.width || 320, img.height || 320));
-      const w = (img.width || 320) * k, h = (img.height || 320) * k;
+      let src = pk.id;
+      // A GIF from search is copied to the board's own files first, so it keeps playing if KLIPY drops it, viewers of a
+      // shared board see it, and the board can still be exported.
+      if (!assetIdOf(src)) {
+        setImporting("Adding GIF…");
+        try {
+          const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
+          const res = await fetch(`/api/boards/${p.boardId}/fetch?url=${encodeURIComponent(src)}${share}`);
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't download that GIF");
+          const blob = await res.blob();
+          if (blob.type !== "image/gif") throw new Error("That wasn't a GIF");
+          src = await uploadBlob(blob, `${(pk.title || "gif").replace(/[^\w-]+/g, "-").slice(0, 60) || "gif"}.gif`);
+        } finally { setImporting(null); }
+      }
+      let iw = pk.width ?? 0, ih = pk.height ?? 0;
+      if (!iw || !ih) {
+        const img = new window.Image();
+        await new Promise((r) => { img.onload = r; img.onerror = r; img.src = src; });
+        iw = img.width; ih = img.height;
+      }
+      const k = Math.min(1, 320 / Math.max(iw || 320, ih || 320));
+      const w = (iw || 320) * k, h = (ih || 320) * k;
       const el = makeElement("image", -w / 2, -h / 2, { width: w, height: h, fill: "transparent", stroke: "transparent" });
-      return Object.assign(el, { src: pk.id, animated: true });
+      return Object.assign(el, { src, animated: true });
     }
     const size = pk.kind === "emoji" ? 120 : 180;
     const h = pk.kind === "emoji" ? size : size * (228 / 224);
     const el = makeElement("sticker", -size / 2, -h / 2, { width: size, height: h, fill: "transparent", stroke: "transparent" });
     return Object.assign(el as StickerElement, pk.kind === "emoji" ? { emoji: pk.id } : { sticker: pk.id });
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.boardId, p.shareToken]);
   /** Places a copy of a template element centered at a board point. */
   const placeTemplate = useCallback((t: BoardElement, at: { x: number; y: number }) => {
     const el = { ...t, id: makeElement(t.type, 0, 0).id, x: at.x - t.width / 2, y: at.y - t.height / 2, z: Date.now() } as BoardElement;
@@ -892,7 +920,7 @@ export function BoardApp(p: BoardAppProps) {
   }, [api, setSelection]);
   const addSticker = useCallback(async (pk: StickerPick, at?: { x: number; y: number }) => {
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
-    placeTemplate(await stickerTemplate(pk), c);
+    try { placeTemplate(await stickerTemplate(pk), c); } catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
   }, [placeTemplate, stickerTemplate]);
   // Something picked from a menu follows the pointer as a ghost until a click puts it down (Esc cancels).
   const [placing, setPlacing] = useState<BoardElement | null>(null);
@@ -1462,7 +1490,11 @@ export function BoardApp(p: BoardAppProps) {
           } : undefined} />
       )}
       {canEdit && stickersOpen && (
-        <StickerPicker gifs={boardGifs} onPick={async (pk) => { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
+        <StickerPicker gifs={boardGifs} searchGifs={p.gifSearch ? searchGifs : undefined}
+          onPick={async (pk) => {
+            try { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }
+            catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
+          }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
       )}
       {!placing && coarsePointer && canEdit && SHAPE_HINT[tool] && (
         // Touch has no hover cursor to say what happens next, so say it once a shape tool is picked.

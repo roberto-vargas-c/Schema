@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
 import { BoardApp } from "@/components/board/BoardApp";
 import { aiEnabled } from "@/lib/ai";
+import { gifSearchEnabled } from "@/lib/gifSearch";
 import { boardAccessForUser } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
 import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
@@ -53,6 +54,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
       members={members}
       realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
       ai={aiEnabled()}
+      gifSearch={gifSearchEnabled()}
       sidebar={sidebar}
       starred={canStar ? starred : null}
       folders={folders}

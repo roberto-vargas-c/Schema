@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Clock, Upload, X } from "lucide-react";
+import { Clock, Search, Upload, X } from "lucide-react";
+import type { GifPage, GifResult } from "@/lib/gifSearch";
 import { EMOJI_GROUPS, STICKER_PACKS, STICKER_BY_ID, stickerUrl } from "@/lib/board/stickers";
 
-export type StickerPick = { kind: "sticker"; id: string } | { kind: "emoji"; id: string } | { kind: "gif"; id: string };
+/** A GIF's id is its URL: a board asset, or a searched GIF (with its size) that is copied to the board when placed. */
+export type StickerPick = { kind: "sticker"; id: string } | { kind: "emoji"; id: string } | { kind: "gif"; id: string; width?: number; height?: number; title?: string };
 export const STICKER_DRAG_TYPE = "application/x-schema-sticker";
 
 const RECENT_KEY = "schema.recentStickers";
@@ -17,9 +19,11 @@ const same = (a: StickerPick, b: StickerPick) => a.kind === b.kind && a.id === b
 type Tab = "all" | "stickers" | "emojis" | "gifs";
 
 /** Sticker, emoji and GIF picker. Click to add at the center of the view, or drag onto the board. */
-export function StickerPicker({ gifs, onPick, onUploadGif, onClose }: {
+export function StickerPicker({ gifs, searchGifs, onPick, onUploadGif, onClose }: {
   /** Animated GIFs already on this board (their asset URLs). */
   gifs: string[];
+  /** GIF search (trending for an empty query); absent when the server has no GIF search set up. */
+  searchGifs?: (q: string, page: number) => Promise<GifPage>;
   onPick: (p: StickerPick) => void;
   onUploadGif: () => void;
   onClose: () => void;
@@ -47,7 +51,7 @@ export function StickerPicker({ gifs, onPick, onUploadGif, onClose }: {
       return <button key={k} {...common} title="Add emoji" className="flex h-10 w-10 items-center justify-center rounded-lg text-[26px] leading-none hover:bg-slate-100">{p.id}</button>;
     }
     const src = p.kind === "sticker" ? stickerUrl(p.id) ?? "" : p.id;
-    const label = p.kind === "sticker" ? STICKER_BY_ID.get(p.id)?.label : "GIF";
+    const label = p.kind === "sticker" ? STICKER_BY_ID.get(p.id)?.label : p.title || "GIF";
     return (
       <button key={k} {...common} title={label} className="flex aspect-square items-center justify-center rounded-xl p-1 transition hover:scale-105 hover:bg-slate-100">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -109,6 +113,9 @@ export function StickerPicker({ gifs, onPick, onUploadGif, onClose }: {
             {gifs.length
               ? <div className="grid grid-cols-3 gap-1">{gifs.map((g) => item({ kind: "gif", id: g }))}</div>
               : <p className="py-2 text-xs text-slate-400">Upload a GIF or drop one on the board and it will play there.</p>}
+            {searchGifs && (tab === "gifs"
+              ? <GifSearch search={searchGifs} onPick={(g) => pick(searchPick(g))} onDragStart={(e, g) => { e.dataTransfer.setData(STICKER_DRAG_TYPE, JSON.stringify(searchPick(g))); e.dataTransfer.effectAllowed = "copy"; }} />
+              : <button className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50" onClick={() => setTab("gifs")}><Search size={14} /> Search GIFs</button>)}
           </section>
         )}
         {showEmojis && EMOJI_GROUPS.map((g) => (
@@ -118,6 +125,85 @@ export function StickerPicker({ gifs, onPick, onUploadGif, onClose }: {
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+const searchPick = (g: GifResult): StickerPick => ({ kind: "gif", id: g.url, width: g.width, height: g.height, title: g.title });
+
+/** Search box and results (trending until something is typed), loading more as the list scrolls to its end. */
+function GifSearch({ search, onPick, onDragStart }: {
+  search: (q: string, page: number) => Promise<GifPage>;
+  onPick: (g: GifResult) => void;
+  onDragStart: (e: React.DragEvent, g: GifResult) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<GifResult[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasNext, setHasNext] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = useRef(0);
+  const more = useRef<HTMLDivElement>(null);
+
+  const load = async (query: string, pg: number) => {
+    const id = ++run.current;
+    setLoading(true); setError(null);
+    try {
+      const r = await search(query, pg);
+      if (id !== run.current) return;
+      setItems((cur) => {
+        const base = pg === 1 ? [] : cur;
+        const seen = new Set(base.map((x) => x.id));
+        return [...base, ...r.items.filter((x) => !seen.has(x.id))];
+      });
+      setPage(pg); setHasNext(r.hasNext);
+    } catch (e) {
+      if (id === run.current) setError(e instanceof Error ? e.message : "GIF search failed");
+    } finally {
+      if (id === run.current) setLoading(false);
+    }
+  };
+  // Searches a moment after typing stops.
+  useEffect(() => {
+    const t = setTimeout(() => void load(q, 1), q ? 300 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q]);
+  useEffect(() => {
+    const el = more.current;
+    if (!el || !hasNext) return;
+    const io = new IntersectionObserver((es) => { if (es[0].isIntersecting && !loading) void load(q, page + 1); });
+    io.observe(el);
+    return () => io.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasNext, loading, page, q]);
+
+  return (
+    <div className="mt-4">
+      <h3 className="mb-1 text-sm text-slate-500">{q.trim() ? "Search results" : "Trending GIFs"}</h3>
+      <label className="mb-2 flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 focus-within:border-brand-500">
+        <Search size={14} className="shrink-0 text-slate-400" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search GIFs" aria-label="Search GIFs"
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none" onKeyDown={(e) => e.stopPropagation()} />
+        {q && <button title="Clear" className="text-slate-400 hover:text-slate-600" onClick={() => setQ("")}><X size={14} /></button>}
+      </label>
+      {error
+        ? <p className="py-2 text-xs text-red-600">{error}</p>
+        : !loading && !items.length && <p className="py-2 text-xs text-slate-400">No GIFs found{q.trim() ? ` for “${q.trim()}”` : ""}.</p>}
+      <div className="columns-2 gap-1">
+        {items.map((g) => (
+          <button key={g.id} draggable title={g.title || "GIF"} onClick={() => onPick(g)} onDragStart={(e) => onDragStart(e, g)}
+            className="mb-1 block w-full overflow-hidden rounded-lg bg-slate-100 transition hover:opacity-90"
+            style={g.width && g.height ? { aspectRatio: `${g.width} / ${g.height}` } : undefined}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={g.preview} alt={g.title} loading="lazy" draggable={false} className="h-full w-full object-cover" />
+          </button>
+        ))}
+      </div>
+      <div ref={more} className="h-4" />
+      {loading && <p className="py-2 text-center text-xs text-slate-400">Loading…</p>}
+      <p className="pt-1 text-center text-[11px] text-slate-400">Powered by <a href="https://klipy.com" target="_blank" rel="noreferrer" className="hover:underline">KLIPY</a></p>
     </div>
   );
 }

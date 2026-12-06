@@ -180,6 +180,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
    | `ANTHROPIC_API_KEY` | secret, optional | turns on AI assist |
    | `MAGNIFIC_API_KEY` | secret, optional | turns on the AI render plug-in with Magnific (magnific.com → Organization → API keys, on a plan with API credits) |
    | `FAL_KEY` | secret, optional | the AI render plug-in with fal.ai instead (fal.ai → Dashboard → API keys); Magnific wins when both are set |
+   | `KLIPY_API_KEY` | secret, optional | GIF search in the sticker picker (a free key from partner.klipy.com). Without it, GIFs can still be uploaded, pasted or dropped |
    | `AUTH_SECRET` | secret, optional | signs sessions; without it, the first deploy generates one on the Worker and keeps it |
    | `APP_URL` | variable, optional | the public URL, if not the one in `wrangler.jsonc` (e.g. your own domain) |
    | `CLOUDFLARE_ACCOUNT_ID` | secret, optional | only if the token can reach more than one account |
@@ -205,6 +206,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
 - **Database**: managed Postgres (Neon, Supabase, Railway, RDS).
 - **AI assist**: set `ANTHROPIC_API_KEY` on the web app. Without it, the AI panel says it isn't set up and everything else works.
 - **AI renders**: set `MAGNIFIC_API_KEY` (or `FAL_KEY`) on the web app. Without one, the AI render plug-in says it isn't set up.
+- **GIF search**: set `KLIPY_API_KEY` on the web app. Without it, the sticker picker has no GIF search; uploaded, pasted and dropped GIFs still play.
 
 ## Not yet built
 
