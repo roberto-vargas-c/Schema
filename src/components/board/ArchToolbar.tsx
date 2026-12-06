@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { createLucideIcon, FileUp, Ruler, Square as AreaIcon, BrickWall, Cloud, Highlighter, Scale, X, Puzzle } from "lucide-react";
-import { PLUGINS, type PluginId } from "./plugins/registry";
+import { createLucideIcon, FileUp, Ruler, Square as AreaIcon, BrickWall, Cloud, Highlighter, Scale, X, Puzzle, Store } from "lucide-react";
+import Link from "next/link";
+import { PLUGINS, PLUGIN_CATEGORIES, type PluginId } from "./plugins/registry";
 import { SYMBOLS, UNITS, type SymbolDef, type Unit } from "@/lib/board/arch";
 import type { Tool } from "./Canvas";
 
@@ -34,6 +35,7 @@ const ARCH_TOOLS: { id: Tool; label: string; key: string; icon: typeof Ruler }[]
 
 export function ArchToolbar({
   tool, setTool, onImportPlan, importing, placingSymbol, setPlacingSymbol, unit, setUnit, scaleText, mobileOpen, plugin, onPlugin,
+  plugins, browseHref,
 }: {
   tool: Tool; setTool: (t: Tool) => void; onImportPlan: () => void; importing: string | null;
   placingSymbol: string | null; setPlacingSymbol: (id: string | null) => void;
@@ -42,12 +44,16 @@ export function ArchToolbar({
   mobileOpen?: boolean;
   /** The open plug-in, and opening one from the Plug-ins menu. */
   plugin: PluginId | null; onPlugin: (id: PluginId) => void;
+  /** The plug-ins the workspace has added (all when left out), and its plug-in marketplace. */
+  plugins?: PluginId[]; browseHref?: string | null;
 }) {
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const btn = (active: boolean) =>
     `flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition ${active ? "bg-rose-700 text-white" : "text-slate-700 hover:bg-slate-100"}`;
   const groups = Array.from(new Set(SYMBOLS.map((s) => s.group)));
+  const shown = PLUGINS.filter((pl) => !plugins || plugins.includes(pl.id));
+  const shelves = PLUGIN_CATEGORIES.map((c) => ({ ...c, items: shown.filter((pl) => pl.category === c.id) })).filter((c) => c.items.length > 0);
 
   return (
     <div className={`absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.75rem)] left-3 right-3 z-10 sm:bottom-3 sm:left-1/2 sm:right-auto sm:block sm:-translate-x-1/2 ${mobileOpen ? "" : "hidden"}`}>
@@ -81,20 +87,33 @@ export function ArchToolbar({
             <h3 className="text-sm font-semibold">Plug-ins</h3>
             <button className="btn-ghost p-1" title="Close" onClick={() => setPluginsOpen(false)}><X size={14} /></button>
           </div>
-          <ul>
-            {PLUGINS.map((pl) => (
-              <li key={pl.id}>
-                <button className={`flex w-full items-start gap-3 rounded-lg p-2 text-left hover:bg-slate-100 ${plugin === pl.id ? "bg-rose-50" : ""}`}
-                  onClick={() => { onPlugin(pl.id); setPluginsOpen(false); }}>
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-700"><pl.icon size={17} /></span>
-                  <span>
-                    <span className="block text-sm font-medium text-slate-800">{pl.name}</span>
-                    <span className="block text-xs text-slate-500">{pl.description}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {shelves.length === 0 && (
+            <p className="px-2 py-3 text-xs text-slate-500">This workspace has no plug-ins added yet.</p>
+          )}
+          {shelves.map((c) => (
+            <div key={c.id}>
+              <div className="px-2 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-slate-400">{c.name}</div>
+              <ul>
+                {c.items.map((pl) => (
+                  <li key={pl.id}>
+                    <button className={`flex w-full items-start gap-3 rounded-lg p-2 text-left hover:bg-slate-100 ${plugin === pl.id ? "bg-rose-50" : ""}`}
+                      onClick={() => { onPlugin(pl.id); setPluginsOpen(false); }}>
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-700"><pl.icon size={17} /></span>
+                      <span>
+                        <span className="block text-sm font-medium text-slate-800">{pl.name}</span>
+                        <span className="block text-xs text-slate-500">{pl.description}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {browseHref && (
+            <Link href={browseHref} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border-t border-slate-200 p-2 text-sm text-brand-700 hover:bg-slate-100">
+              <Store size={15} /> Browse all plug-ins
+            </Link>
+          )}
         </div>
       )}
       <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg [scrollbar-width:none] sm:overflow-visible">

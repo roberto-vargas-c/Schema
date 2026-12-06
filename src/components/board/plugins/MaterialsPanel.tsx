@@ -1,28 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ImagePlus, Palette, RefreshCw, Tag } from "lucide-react";
-import { makeElement, newId, textureUrl, type BoardElement, type ImageElement, type Material } from "@/lib/board/types";
+import { useMemo, useRef, useState } from "react";
+import { ImagePlus, Palette, RefreshCw, Search, Tag } from "lucide-react";
+import { makeElement, newId, textureThumbUrl, textureUrl, type BoardElement, type ImageElement, type Material } from "@/lib/board/types";
+import { MATERIAL_CATEGORIES, MATERIAL_LIBRARY, type LibraryMaterial } from "@/lib/board/materialLibrary";
 import { PluginPanel, Section, boxOf, upsertTable, type PluginContext } from "./shared";
-
-/**
- * A starting set; every field can be changed before the swatch goes on the board. Each comes with a texture drawn by
- * scripts/make-textures.py, and its color is that texture's average, used to fill the material's tags.
- */
-export const MATERIAL_LIBRARY: Omit<Material, "code">[] = [
-  { name: "Oak flooring", finish: "Oiled, natural", color: "#b58e5c", texture: "oak" },
-  { name: "Polished concrete", finish: "Sealed, matt", color: "#a39f9a", texture: "concrete" },
-  { name: "Terrazzo", finish: "Honed", color: "#d9d2c7", texture: "terrazzo" },
-  { name: "Facing brick", finish: "Red, flush joint", color: "#935441", texture: "brick" },
-  { name: "Lime plaster", finish: "Smooth, white", color: "#eae5da", texture: "lime-plaster" },
-  { name: "Limestone", finish: "Honed", color: "#d5c9af", texture: "limestone" },
-  { name: "Carrara marble", finish: "Polished", color: "#e4e3e2", texture: "marble" },
-  { name: "Slate", finish: "Natural cleft", color: "#454b52", texture: "slate" },
-  { name: "Brushed steel", finish: "Satin", color: "#aeb0b3", texture: "brushed-steel" },
-  { name: "Clear glass", finish: "Float, low iron", color: "#c6dedf", texture: "glass" },
-  { name: "Ceramic tile", finish: "Glazed, 20 × 20", color: "#719ac3", texture: "ceramic-tile" },
-  { name: "Cork", finish: "Natural", color: "#a1774d", texture: "cork" },
-];
 
 const nextCode = (els: BoardElement[]) => {
   const used = new Set(els.map((e) => e.meta?.material?.code));
@@ -41,8 +23,18 @@ export function finishesSchedule(elements: BoardElement[]) {
  * Material boards plug-in: swatches (a color or a photo) that carry a material's finish, supplier and cost; tags that place a
  * material on a plan or render; and a finishes schedule listing every material with how often it is used.
  */
+const fromLibrary = ({ category: _, ...m }: LibraryMaterial): Omit<Material, "code"> => m;
+const words = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
 export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: () => void }) {
-  const [m, setM] = useState<Omit<Material, "code">>(MATERIAL_LIBRARY[0]);
+  const [m, setM] = useState<Omit<Material, "code">>(() => fromLibrary(MATERIAL_LIBRARY[0]));
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const shown = useMemo(() => {
+    const q = words(query).split(/\s+/).filter(Boolean);
+    return MATERIAL_LIBRARY.filter((x) => (!category || x.category === category)
+      && q.every((w) => words(`${x.name} ${x.finish} ${x.category}`).includes(w)));
+  }, [query, category]);
   const [photo, setPhoto] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -50,39 +42,37 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
   const [tagCode, setTagCode] = useState("");
   const targets = ctx.selected.filter((e) => !e.meta?.material && !e.meta?.materialTag);
 
+  // The swatch and its caption follow the pointer as a ghost until a click puts them down.
   const addSwatch = async () => {
     setBusy(true);
     try {
       const mat: Material = { ...m, code: nextCode(ctx.elements), name: m.name.trim() || "Material" };
-      const c = ctx.center(), z = Date.now(), groupId = newId();
-      // a new swatch goes to the right of the others, so a material board builds up in a row
+      const groupId = newId();
+      // swatches keep to the size of the first one, so a material board stays even; the first is sized to the zoom
       const others = ctx.elements.filter((e) => e.meta?.material);
-      // the first one goes right of everything on the board, so it doesn't land on a plan
-      const box = boxOf(others), all = boxOf(ctx.elements);
-      const x = box ? box.x + box.width + 40 * (others[0].width / 220) : all ? all.x + all.width + 120 : c.x - 110;
-      const y = box ? box.y : all ? all.y : c.y - 150;
-      // swatches keep to the size of the first one, which is sized to what is on the board
-      const S = others.length ? others[0].width : Math.round(Math.max(220, Math.min(600, (all?.height ?? 0) / 4)));
+      const S = others.length ? others[0].width : 220;
       const k = S / 220;
       let swatch: BoardElement;
       const src = photo ? await ctx.upload(photo, photo.name) : mat.texture ? textureUrl(mat.texture) : "";
       if (photo) delete mat.texture; // the photo is the sample now
       if (src) {
-        swatch = makeElement("image", x, y, { width: S, height: S, fill: "transparent", stroke: "transparent", z, groupId, meta: { material: mat } });
+        swatch = makeElement("image", 0, 0, { width: S, height: S, fill: "transparent", stroke: "transparent", groupId, meta: { material: mat } });
         (swatch as ImageElement).src = src;
       } else {
-        swatch = makeElement("rect", x, y, { width: S, height: S, fill: mat.color, stroke: "#cbd5e1", text: "", z, groupId, meta: { material: mat } });
+        swatch = makeElement("rect", 0, 0, { width: S, height: S, fill: mat.color, stroke: "#cbd5e1", text: "", groupId, meta: { material: mat } });
       }
       const lines = [`${mat.code} · ${mat.name}`, mat.finish, mat.supplier, costText(mat)].filter(Boolean) as string[];
-      const caption = makeElement("text", x, y + S + 12 * k, {
-        width: S, height: lines.length * 22 * k + 8, fontSize: Math.round(15 * k), z: z + 1, groupId, text: lines.join("\n"),
+      const caption = makeElement("text", 0, S + 12 * k, {
+        width: S, height: lines.length * 22 * k + 8, fontSize: Math.round(15 * k), groupId, text: lines.join("\n"),
       });
-      ctx.api.add([swatch, caption]);
-      ctx.select([swatch.id, caption.id]);
-      ctx.focus([swatch, caption]);
       setPhoto(null);
-      setTagCode(mat.code);
-      ctx.toast(`${mat.code} ${mat.name} added. Select parts of a plan or render and tag them with it.`);
+      ctx.place([swatch, caption], {
+        keepSize: others.length > 0,
+        onPlaced: () => {
+          setTagCode(mat.code);
+          ctx.toast(`${mat.code} ${mat.name} added. Select parts of a plan or render and tag them with it.`);
+        },
+      });
     } catch (e) {
       ctx.toast(e instanceof Error ? e.message : "Couldn't add the swatch");
     } finally { setBusy(false); }
@@ -114,15 +104,31 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
   );
   return (
     <PluginPanel icon={Palette} title="Material board" onClose={onClose}>
-      <Section title="New swatch" hint="Start from the library, which comes with textures, or type your own and add a color or a photo of the sample.">
-        <div className="flex flex-wrap gap-1">
-          {MATERIAL_LIBRARY.map((x) => (
-            <button key={x.name} title={x.name} onClick={() => setM(x)}
-              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${m.name === x.name ? "border-slate-900" : "border-slate-200 hover:bg-slate-50"}`}>
-              <span className="h-3.5 w-3.5 rounded-full border border-black/10 bg-cover bg-center"
-                style={{ backgroundColor: x.color, backgroundImage: x.texture ? `url(${textureUrl(x.texture)})` : undefined }} /> {x.name}
-            </button>
-          ))}
+      <Section title="New swatch" hint={`Start from the library of ${MATERIAL_LIBRARY.length} textured materials, or type your own and add a color or a photo of the sample.`}>
+        <div className="flex gap-1">
+          <label className="relative min-w-0 flex-1">
+            <Search size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input className="input py-1.5 pl-7" type="search" placeholder="Search materials" aria-label="Search materials"
+              value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <select className="input w-28 shrink-0 py-1.5" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+            <option value="">All</option>
+            {MATERIAL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+        <div className="grid max-h-52 grid-cols-5 gap-1 overflow-y-auto rounded-lg border border-slate-100 p-1" role="listbox" aria-label="Material library">
+          {shown.map((x) => {
+            const on = m.texture === x.texture && m.name === x.name && m.finish === x.finish;
+            return (
+              <button key={x.texture} title={`${x.name}, ${x.finish}`} role="option" aria-selected={on} onClick={() => setM(fromLibrary(x))}
+                className={`group relative aspect-square overflow-hidden rounded-md ring-offset-1 ${on ? "ring-2 ring-slate-900" : "hover:ring-2 hover:ring-slate-300"}`}
+                style={{ backgroundColor: x.color }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={textureThumbUrl(x.texture!)} alt="" loading="lazy" className="h-full w-full object-cover" />
+              </button>
+            );
+          })}
+          {!shown.length && <p className="col-span-5 p-2 text-center text-xs text-slate-500">No material matches. Type its name below to make your own.</p>}
         </div>
         {field("name", "Material")}
         {field("finish", "Finish")}
@@ -143,7 +149,7 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
               <span className="min-w-0 flex-1">The swatch shows this texture. <button className="underline" onClick={() => setM({ ...m, texture: undefined })}>Use the color instead</button></span>
             </div>
           )}
-        <button className="btn-primary w-full" disabled={busy || !m.name.trim()} onClick={addSwatch}>{busy ? "Uploading…" : "Add swatch"}</button>
+        <button className="btn-primary w-full" disabled={busy || !m.name.trim()} onClick={addSwatch}>{busy ? "Uploading…" : "Place swatch"}</button>
       </Section>
 
       <Section title="Place on a plan" divided hint={mats.length ? (targets.length ? `${targets.length} item${targets.length > 1 ? "s" : ""} selected.` : "Select rooms, areas or parts of a render to tag.") : "Add a swatch first."}>

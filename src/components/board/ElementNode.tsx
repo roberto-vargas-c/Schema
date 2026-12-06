@@ -2,6 +2,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Konva from "konva";
+import { trimRange } from "./VideoTrim";
 import { loadGif, type GifFrames } from "./gif";
 import { loadImage, loadThumb, peekImage, peekThumb, type Picture } from "./imageCache";
 import { isKeystoneEmbed } from "./embeds";
@@ -13,6 +14,7 @@ import type {
 } from "@/lib/board/types";
 import { fontFamily } from "@/lib/board/types";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
+import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
 
 function useImage(src: string) {
@@ -145,17 +147,18 @@ function StickerShape({ el }: { el: StickerElement }) {
   return img ? <KImage image={img} width={el.width} height={el.height} /> : <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />;
 }
 
-/** Uploaded video: shows its first frame, plays in place from the button (each viewer on their own). */
+/** Uploaded video: shows its first frame (of the trimmed part), plays in place from the button (each viewer on their own). */
 function VideoShape({ el }: { el: VideoElement }) {
   const imgRef = useRef<Konva.Image>(null);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const trimStart = el.trim?.start ?? 0, trimEnd = el.trim?.end;
   useEffect(() => {
     const v = document.createElement("video");
     v.preload = "metadata";
     v.playsInline = true;
-    v.src = `${el.src}#t=0.1`;
+    v.src = `${el.src}#t=${trimStart || 0.1}`;
     const redraw = () => imgRef.current?.getLayer()?.batchDraw();
     v.onloadeddata = () => { setVideo(v); redraw(); };
     v.onseeked = redraw;
@@ -163,28 +166,37 @@ function VideoShape({ el }: { el: VideoElement }) {
     v.onpause = () => setPlaying(false);
     v.onplay = () => setPlaying(true);
     return () => { v.pause(); v.removeAttribute("src"); v.load(); };
-  }, [el.src]);
+  }, [el.src, trimStart]);
   useEffect(() => {
     if (!playing || !video) return;
     const layer = imgRef.current?.getLayer();
     let last = 0;
     const anim = new Konva.Animation((f) => {
-      if (f && f.time - last > 250) { last = f.time; setProgress(video.duration ? video.currentTime / video.duration : 0); }
+      const { start, end } = trimRange(el, video.duration);
+      // Stop at the end of the kept part and go back to its first frame, ready to play again.
+      if (video.currentTime >= end - 0.02) { video.pause(); video.currentTime = start; setProgress(0); return; }
+      if (f && f.time - last > 250) { last = f.time; setProgress(end > start ? (video.currentTime - start) / (end - start) : 0); }
     }, layer);
     anim.start();
     return () => { anim.stop(); };
-  }, [playing, video]);
+  }, [playing, video, trimStart, trimEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (e: Konva.KonvaEventObject<Event>) => {
     e.cancelBubble = true;
     if (!video) return;
-    if (video.paused) video.play().catch(() => {}); else video.pause();
+    if (video.paused) {
+      const { start, end } = trimRange(el, video.duration);
+      if (video.currentTime < start || video.currentTime >= end - 0.05) video.currentTime = start;
+      video.play().catch(() => {});
+    } else video.pause();
   };
   const r = Math.max(14, Math.min(34, Math.min(el.width, el.height) / 6));
+  const c = el.crop;
   return (
     <>
       <Rect width={el.width} height={el.height} fill="#0f172a" cornerRadius={4} />
-      {video && <KImage ref={imgRef} image={video} width={el.width} height={el.height} />}
+      {video && <KImage ref={imgRef} image={video} width={el.width} height={el.height} crop={c && video.videoWidth ? {
+        x: c.x * video.videoWidth, y: c.y * video.videoHeight, width: c.width * video.videoWidth, height: c.height * video.videoHeight } : undefined} />}
       {!video && <Text text={el.name ?? "Video"} width={el.width} height={el.height} align="center" verticalAlign="middle" fill="#94a3b8" fontSize={14} listening={false} />}
       <Group x={el.width / 2} y={el.height / 2} opacity={playing ? 0 : 0.92} onClick={toggle} onTap={toggle} name="video-play">
         <Ellipse radiusX={r} radiusY={r} fill="rgba(15,23,42,0.65)" stroke="white" strokeWidth={2} />
@@ -288,6 +300,8 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
 
 export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
+  // Colors of the surfaces the board draws itself (documents, cards, tables, link cards).
+  const P = dark ? SURFACE.dark : SURFACE.light;
   const common = {
     id: el.id,
     name: "element",
@@ -391,17 +405,17 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       const fold = 22, pad = 18;
       return (
         <Group {...common}>
-          <Path data={`M0 0 H${el.width - fold} L${el.width} ${fold} V${el.height} H0 Z`} fill="#ffffff" stroke="#cbd5e1" strokeWidth={1}
+          <Path data={`M0 0 H${el.width - fold} L${el.width} ${fold} V${el.height} H0 Z`} fill={P.paper} stroke={P.rule} strokeWidth={1}
             shadowColor="#0f172a" shadowOpacity={0.12} shadowBlur={14} shadowOffsetY={4} />
-          <Path data={`M${el.width - fold} 0 V${fold} H${el.width} Z`} fill="#e2e8f0" stroke="#cbd5e1" strokeWidth={1} />
+          <Path data={`M${el.width - fold} 0 V${fold} H${el.width} Z`} fill={P.line} stroke={P.rule} strokeWidth={1} />
           <Rect x={pad} y={pad} width={26} height={30} cornerRadius={4} fill="#2563eb" listening={false} />
           <Rect x={pad + 6} y={pad + 9} width={14} height={2.5} fill="#fff" listening={false} />
           <Rect x={pad + 6} y={pad + 14} width={14} height={2.5} fill="#fff" listening={false} />
           <Rect x={pad + 6} y={pad + 19} width={9} height={2.5} fill="#fff" listening={false} />
           <Text x={pad} y={pad + 44} width={el.width - pad * 2} text={d.title || "Untitled document"} fontSize={18} fontStyle="700"
-            fill="#0f172a" wrap="word" ellipsis height={46} lineHeight={1.2} listening={false} />
+            fill={P.ink} wrap="word" ellipsis height={46} lineHeight={1.2} listening={false} />
           <Text x={pad} y={pad + 96} width={el.width - pad * 2} height={Math.max(0, el.height - pad * 2 - 96)} text={el.text || "Double-click to write"}
-            fontSize={13} lineHeight={1.45} fill={el.text ? "#475569" : "#94a3b8"} wrap="word" ellipsis listening={false} />
+            fontSize={13} lineHeight={1.45} fill={el.text ? P.muted : P.faint} wrap="word" ellipsis listening={false} />
         </Group>
       );
     }
@@ -434,7 +448,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           <Line points={[x1 - nx, y1 - ny, x1 + nx, y1 + ny]} stroke={el.stroke} strokeWidth={1.5 / zoom} />
           <Line points={[x2 - nx, y2 - ny, x2 + nx, y2 + ny]} stroke={el.stroke} strokeWidth={1.5 / zoom} />
           <KLabel x={(x1 + x2) / 2} y={(y1 + y2) / 2} rotation={deg} listening={false}>
-            <Tag fill="white" stroke={el.stroke} strokeWidth={1 / zoom} cornerRadius={3 / zoom} pointerDirection="none" />
+            <Tag fill={P.paper} stroke={el.stroke} strokeWidth={1 / zoom} cornerRadius={3 / zoom} pointerDirection="none" />
             <Text text={measure ?? ""} fontSize={fs} padding={3 / zoom} fill={el.stroke} fontStyle="600" offsetX={0} />
           </KLabel>
         </Group>
@@ -448,7 +462,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         <Group {...common}>
           <Line points={m.points} closed fill={el.fill} stroke={el.stroke} strokeWidth={1.5 / zoom} dash={[6 / zoom, 4 / zoom]} />
           <KLabel x={c.x} y={c.y} listening={false}>
-            <Tag fill="white" stroke={el.stroke} strokeWidth={1 / zoom} cornerRadius={3 / zoom} />
+            <Tag fill={P.paper} stroke={el.stroke} strokeWidth={1 / zoom} cornerRadius={3 / zoom} />
             <Text text={measure ?? ""} fontSize={fs} padding={4 / zoom} fill={el.stroke} fontStyle="600" align="center" />
           </KLabel>
         </Group>
@@ -481,17 +495,18 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       );
     case "card": {
       const c = el as CardElement;
-      const st = CARD_STATUS[c.status] ?? CARD_STATUS.todo;
+      const base = CARD_STATUS[c.status] ?? CARD_STATUS.todo;
+      const st = dark ? { ...base, color: darkInk(base.color), bg: `${darkInk(base.color)}2e` } : base;
       const today = new Date().toISOString().slice(0, 10);
       const overdue = !!c.due && c.due < today && c.status !== "done";
       return (
         <Group {...common}>
-          <Rect width={el.width} height={el.height} fill="#ffffff" cornerRadius={8} stroke="#e2e8f0"
+          <Rect width={el.width} height={el.height} fill={P.paper} cornerRadius={8} stroke={P.line}
             shadowColor="#0f172a" shadowOpacity={0.1} shadowBlur={10} shadowOffsetY={3} />
           <Rect width={6} height={el.height} fill={st.color} cornerRadius={[8, 0, 0, 8]} />
           {!editing && (
             <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || "Untitled task"} fontSize={el.fontSize ?? 16}
-              fontStyle="600" fill="#0f172a" wrap="word" ellipsis lineHeight={1.25} listening={false} />
+              fontStyle="600" fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
           )}
           <KLabel x={18} y={el.height - 30} listening={false}>
             <Tag fill={st.bg} cornerRadius={9} />
@@ -499,7 +514,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           </KLabel>
           {c.due && (
             <Text x={18 + st.label.length * 7 + 22} y={el.height - 26} text={`${overdue ? "⚠ " : ""}${formatDue(c.due)}`} fontSize={12}
-              fill={overdue ? "#dc2626" : "#64748b"} listening={false} />
+              fill={overdue ? (dark ? "#f87171" : "#dc2626") : P.muted} listening={false} />
           )}
           {c.assignee && (
             <Group x={el.width - 26} y={el.height - 22} listening={false}>
@@ -517,8 +532,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       const fs = el.fontSize ?? 14;
       return (
         <Group {...common}>
-          <Rect width={el.width} height={el.height} fill="#ffffff" stroke={el.stroke} strokeWidth={1.2} cornerRadius={4} />
-          {t.header && <Rect width={el.width} height={rh} fill="#f1f5f9" cornerRadius={[4, 4, 0, 0]} listening={false} />}
+          <Rect width={el.width} height={el.height} fill={P.paper} stroke={el.stroke} strokeWidth={1.2} cornerRadius={4} />
+          {t.header && <Rect width={el.width} height={rh} fill={P.header} cornerRadius={[4, 4, 0, 0]} listening={false} />}
           {Array.from({ length: rows - 1 }, (_, r) => (
             <Line key={`r${r}`} points={[0, (r + 1) * rh, el.width, (r + 1) * rh]} stroke={el.stroke} strokeWidth={1} listening={false} />
           ))}
@@ -528,7 +543,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           {t.cells.map((row, r) => row.map((cell, c) => (
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
               <Text key={`${r}-${c}`} x={c * cw + 8} y={r * rh} width={cw - 16} height={rh} text={cell} fontSize={fs} verticalAlign="middle"
-                fontStyle={t.header && r === 0 ? "bold" : "normal"} fill="#0f172a" ellipsis wrap="none" listening={false} />
+                fontStyle={t.header && r === 0 ? "bold" : "normal"} fill={P.ink} ellipsis wrap="none" listening={false} />
             )
           )))}
         </Group>
@@ -539,9 +554,9 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       const root = t.level === 0;
       return (
         <Group {...common}>
-          <Rect width={el.width} height={el.height} cornerRadius={Math.min(el.height / 2, 28)} fill={root ? el.fill : "#ffffff"}
+          <Rect width={el.width} height={el.height} cornerRadius={Math.min(el.height / 2, 28)} fill={root ? el.fill : P.paper}
             stroke={el.stroke} strokeWidth={root ? 0 : 2} shadowColor="#0f172a" shadowOpacity={root ? 0.15 : 0.06} shadowBlur={8} shadowOffsetY={2} />
-          <Label el={{ ...el, fill: root ? el.fill : "#ffffff", type: "rect" } as BoardElement} editing={editing} />
+          <Label el={{ ...el, fill: root ? el.fill : P.paper, type: "rect" } as BoardElement} editing={editing} />
         </Group>
       );
     }
@@ -556,7 +571,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       );
     }
     case "embed":
-      return <Group {...common}><EmbedCard el={el as EmbedElement} /></Group>;
+      return <Group {...common}><EmbedCard el={el as EmbedElement} P={P} /></Group>;
     case "symbol": {
       const def = SYMBOL_BY_ID.get((el as SymbolElement).symbol);
       if (!def) return null;
@@ -575,7 +590,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
 });
 
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
-function EmbedCard({ el: e }: { el: EmbedElement }) {
+function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
   const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
   const file = e.url.startsWith("/api/assets/");
   const keystone = isKeystoneEmbed(e.url);
@@ -596,12 +611,12 @@ function EmbedCard({ el: e }: { el: EmbedElement }) {
   }
   return (
     <>
-      <Rect width={e.width} height={e.height} fill="#ffffff" stroke={e.stroke} cornerRadius={10}
+      <Rect width={e.width} height={e.height} fill={P.paper} stroke={e.stroke} cornerRadius={10}
         shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
       {pic ? (
         <Group x={12} y={12} listening={false}
           clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, thumbW, side, 8); ctx.closePath(); }}>
-          <Rect width={thumbW} height={side} fill="#f1f5f9" />
+          <Rect width={thumbW} height={side} fill={P.header} />
           <KImage image={pic} crop={crop} width={thumbW} height={side} />
           {video && (
             <>
@@ -618,10 +633,10 @@ function EmbedCard({ el: e }: { el: EmbedElement }) {
         </>
       )}
       <Text x={textX} y={16} width={textW} text={e.title || e.url} fontSize={15} fontStyle="600"
-        fill="#0f172a" wrap="word" ellipsis height={40} listening={false} />
-      <Text x={textX} y={60} width={textW} text={e.description ?? ""} fontSize={12} fill="#475569"
+        fill={P.ink} wrap="word" ellipsis height={40} listening={false} />
+      <Text x={textX} y={60} width={textW} text={e.description ?? ""} fontSize={12} fill={P.muted}
         ellipsis wrap="word" height={Math.max(0, e.height - 92)} listening={false} />
-      <Text x={textX} y={e.height - 26} width={textW} text={e.site || hostOf(e.url)} fontSize={11} fill="#94a3b8"
+      <Text x={textX} y={e.height - 26} width={textW} text={e.site || hostOf(e.url)} fontSize={11} fill={P.faint}
         ellipsis wrap="none" listening={false} />
     </>
   );

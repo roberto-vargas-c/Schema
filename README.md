@@ -54,7 +54,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Measure lengths (dimension lines) and areas with perimeter, in m, cm, mm or ft-in; Shift snaps angles to 15°
 - Walls drawn as a polyline at 20 cm thickness at plan scale: click each corner, double-click or Enter to finish, click the first corner to close a room. Shift snaps each segment to 15° steps
 - Redlining: revision clouds, highlighter, red line and text colors
-- Plan symbol library sized to real dimensions: doors, windows, stairs, columns, bathroom and kitchen fixtures, furniture, trees, cars, north arrow, section and level markers
+- Plan symbol library of 76 symbols sized to real dimensions: doors (swing, double, sliding, pocket, bi-fold, revolving, garage), windows and openings, columns, beams, straight, L, U and spiral stairs, ramps, lifts, bathroom, kitchen and laundry fixtures, furniture, trees, shrubs, cars, pools, and drawing marks (north arrow, section, elevation, detail, grid, level, revision, entrance, break line, scale bar)
 
 **Plug-ins** (the Plug-ins button in the bottom toolbar; each opens its own panel)
 - Tracing paper: select two or more plans and overlay them on the lowest one, at the same real scale when both are scaled. Each layer is drawn as lines in its own color on see-through paper, with an opacity slider, a hide button and a color picker per layer; *Side by side* lays them out again. *Add a tracing sheet* puts a sheet of yellow trace over the selection to sketch on
@@ -180,6 +180,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
    | `ANTHROPIC_API_KEY` | secret, optional | turns on AI assist |
    | `MAGNIFIC_API_KEY` | secret, optional | turns on the AI render plug-in with Magnific (magnific.com → Organization → API keys, on a plan with API credits) |
    | `FAL_KEY` | secret, optional | the AI render plug-in with fal.ai instead (fal.ai → Dashboard → API keys); Magnific wins when both are set |
+   | `KLIPY_API_KEY` | secret, optional | GIF search in the sticker picker (a free key from partner.klipy.com). Without it, GIFs can still be uploaded, pasted or dropped |
    | `AUTH_SECRET` | secret, optional | signs sessions; without it, the first deploy generates one on the Worker and keeps it |
    | `APP_URL` | variable, optional | the public URL, if not the one in `wrangler.jsonc` (e.g. your own domain) |
    | `CLOUDFLARE_ACCOUNT_ID` | secret, optional | only if the token can reach more than one account |
@@ -205,6 +206,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
 - **Database**: managed Postgres (Neon, Supabase, Railway, RDS).
 - **AI assist**: set `ANTHROPIC_API_KEY` on the web app. Without it, the AI panel says it isn't set up and everything else works.
 - **AI renders**: set `MAGNIFIC_API_KEY` (or `FAL_KEY`) on the web app. Without one, the AI render plug-in says it isn't set up.
+- **GIF search**: set `KLIPY_API_KEY` on the web app. Without it, the sticker picker has no GIF search; uploaded, pasted and dropped GIFs still play.
 
 ## Not yet built
 

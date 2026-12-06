@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
-import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
+import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -14,6 +14,8 @@ import type { PluginId } from "./plugins/registry";
 import type { ShrinkPlan } from "./videoShrink";
 import { TracePanel } from "./plugins/TracePanel";
 import { SitePanel } from "./plugins/SitePanel";
+import { SiteMapDialog } from "./plugins/SiteMapDialog";
+import { mapCaption, renderSiteMap, type SiteView } from "@/lib/board/siteMap";
 import { BubblePanel } from "./plugins/BubblePanel";
 import { RoomsPanel } from "./plugins/RoomsPanel";
 import { MaterialsPanel } from "./plugins/MaterialsPanel";
@@ -39,11 +41,13 @@ import { PEN_TIPS, type PenTip } from "@/lib/board/penTips";
 import { assetIdOf, setThumbUploader, thumbFromBlob } from "./imageCache";
 import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQuality, QUALITIES, type Quality } from "./imageQuality";
 import { CropDialog, applyCrop } from "./CropDialog";
+import { VideoPlayer } from "./VideoPlayer";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
+import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
 import { downloadsFor, runDownloads } from "./downloads";
 import { groupRemapper } from "./arrange";
@@ -53,6 +57,7 @@ import { ChatPanel, useChat } from "./Chat";
 import { CallDock, CallInvite, useCall } from "./Call";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
+import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
 import { TemplateGallery } from "@/components/TemplateGallery";
 import { templateElements, type TemplateInfo } from "@/lib/board/templates";
 import { layoutClusters, summaryElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
@@ -74,6 +79,8 @@ export type BoardAppProps = {
   realtimeUrl: string;
   /** The server has an Anthropic API key, so AI assist works. */
   ai?: boolean;
+  /** GIF search in the sticker picker (the server has a KLIPY key). */
+  gifSearch?: boolean;
   /** Workspace members, for assigning task cards. */
   members: { id: string; name: string; color: string }[];
   /** The app sidebar (Home, Starred, Projects…), for workspace members. */
@@ -84,6 +91,8 @@ export type BoardAppProps = {
   folders?: { id: string; name: string }[];
   /** Shown in Board › Details (workspace members only). */
   details?: { folderId: string | null; createdBy: string | null; createdAt: string; updatedAt: string } | null;
+  /** The plug-ins the board's workspace has added; all of them when left out. */
+  plugins?: PluginId[];
 };
 
 export function BoardApp(p: BoardAppProps) {
@@ -143,6 +152,11 @@ export function BoardApp(p: BoardAppProps) {
   /** Pictures (including PDF pages) on the board, for automatic upload quality. */
   const picturesRef = useRef(0);
   picturesRef.current = useMemo(() => liveElements.reduce((n, e) => n + (e.type === "image" ? 1 : 0), 0), [liveElements]);
+  // Performance level: the person's choice, or picked for this device and stepped down as the board gets bigger.
+  const [device, setDevice] = useState<DeviceInfo | null>(null);
+  useEffect(() => { setDevice(readDevice()); }, []);
+  const perfLevel = device ? resolveLevel(prefs.perfMode, device, { items: liveElements.length, pictures: picturesRef.current }) : "balanced";
+  const perf = PERF_PROFILES[perfLevel];
   const cycleWheelMode = () => {
     const next: WheelMode = wheelMode === "auto" ? "zoom" : wheelMode === "zoom" ? "pan" : "auto";
     setPref("wheelMode", next);
@@ -575,6 +589,7 @@ export function BoardApp(p: BoardAppProps) {
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
   const [playingVideo, setPlayingVideo] = useState<VideoElement | null>(null);
   const [cropping, setCropping] = useState<string | null>(null);
+  const [insideMap, setInsideMap] = useState<string | null>(null);
   /** Re-encodes the selected pictures at a lower quality (and makes it the default for new uploads). */
   const reduceSelectedImages = async (q: Quality) => {
     setQuality(q);
@@ -599,7 +614,19 @@ export function BoardApp(p: BoardAppProps) {
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const openDocEl = openDoc ? (elements.find((e) => e.id === openDoc && e.type === "doc") as DocElement | undefined) : undefined;
   const addDoc = () => { setPlacing(makeElement("doc", -130, -160)); setTool("select"); };
-  const croppingEl = cropping ? (elements.find((e) => e.id === cropping) as ImageElement | undefined) : undefined;
+  const croppingEl = cropping ? (elements.find((e) => e.id === cropping && (e.type === "image" || e.type === "video")) as ImageElement | VideoElement | undefined) : undefined;
+  const insideMapEl = insideMap ? (elements.find((e) => e.id === insideMap && e.type === "image") as ImageElement | undefined) : undefined;
+  /** Redraws a site map for its new view (same place and size on the board), with its scale and caption. */
+  const applySiteView = async (el: ImageElement, view: SiteView) => {
+    const map = await renderSiteMap(view, el.width / el.height);
+    const src = await uploadBlob(map.blob, "site-map.png");
+    const captionId = el.siteMap?.captionId;
+    const patches: { id: string; patch: Partial<BoardElement> }[] = [{ id: el.id, patch: {
+      src, crop: undefined, scale: { metersPerPx: view.widthM / el.width, refWidth: el.width }, siteMap: { ...view, captionId },
+    } as Partial<BoardElement> }];
+    if (captionId && elements.some((e) => e.id === captionId)) patches.push({ id: captionId, patch: { text: mapCaption(view) } });
+    api.updateMany(patches);
+  };
   const addEmbed = useCallback(async (rawUrl: string, at?: { x: number; y: number }) => {
     let url = rawUrl.trim();
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
@@ -828,8 +855,20 @@ export function BoardApp(p: BoardAppProps) {
   const [plugin, setPlugin] = useState<PluginId | null>(null);
   const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
   useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen]);
+  /** Downloads a picture named in pasted HTML (data: links are read in the browser); null when it isn't a picture. */
+  const fetchImage = useCallback(async (src: string): Promise<File | null> => {
+    try {
+      const res = src.startsWith("data:") ? await fetch(src) : await fetch(`/api/boards/${p.boardId}/fetch${q ? `${q}&` : "?"}url=${encodeURIComponent(src)}`);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob.type.startsWith("image/")) return null;
+      const name = decodeURIComponent(res.headers.get("x-file-name") ?? "") || "pasted";
+      return new File([blob], withExtension(name, blob.type), { type: blob.type });
+    } catch { return null; }
+  }, [p.boardId, q]);
+
   const pluginCtx: PluginContext | null = plugin ? {
-    elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, unit, boardTitle: title, boardId: p.boardId,
+    elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, fetchImage, unit, boardTitle: title, boardId: p.boardId,
     exportImage: async (rect, pixelsPerUnit, type = "image/jpeg") => {
       // without the selection outline in the picture
       const keep = selected.map((e) => e.id);
@@ -843,6 +882,7 @@ export function BoardApp(p: BoardAppProps) {
     boardScale: session.boardScale ?? null, user: p.user ? { id: p.user.id, name: p.user.name } : null,
     center: () => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 },
     focus: (els) => { const b = unionRect(els.map(elBounds)); if (b && canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); },
+    place: (els, o) => { if (els.length) { setPlacingState({ el: els[0], with: els.slice(1), ...o }); setSelection([]); setTool("select"); } },
   } : null;
   const [moreOpen, setMoreOpen] = useState(false);
   const isPhone = useIsPhone();
@@ -855,22 +895,47 @@ export function BoardApp(p: BoardAppProps) {
     return () => document.removeEventListener("pointerdown", close, true);
   }, [moreOpen]);
   const gifInputRef = useRef<HTMLInputElement>(null);
+  const searchGifs = useCallback(async (query: string, page: number): Promise<GifPage> => {
+    const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
+    const res = await fetch(`/api/boards/${p.boardId}/gifs?q=${encodeURIComponent(query)}&page=${page}${share}`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "GIF search failed");
+    return res.json();
+  }, [p.boardId, p.shareToken]);
   const boardGifs = useMemo(() => Array.from(new Set(elements.filter((e) => e.type === "image" && (e as ImageElement).animated).map((e) => (e as ImageElement).src))), [elements]);
   /** Element to add for a sticker, emoji or GIF, centered on (0, 0). */
   const stickerTemplate = useCallback(async (pk: StickerPick): Promise<BoardElement> => {
     if (pk.kind === "gif") {
-      const img = new window.Image();
-      await new Promise((r) => { img.onload = r; img.onerror = r; img.src = pk.id; });
-      const k = Math.min(1, 320 / Math.max(img.width || 320, img.height || 320));
-      const w = (img.width || 320) * k, h = (img.height || 320) * k;
+      let src = pk.id;
+      // A GIF from search is copied to the board's own files first, so it keeps playing if KLIPY drops it, viewers of a
+      // shared board see it, and the board can still be exported.
+      if (!assetIdOf(src)) {
+        setImporting("Adding GIF…");
+        try {
+          const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
+          const res = await fetch(`/api/boards/${p.boardId}/fetch?url=${encodeURIComponent(src)}${share}`);
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't download that GIF");
+          const blob = await res.blob();
+          if (blob.type !== "image/gif") throw new Error("That wasn't a GIF");
+          src = await uploadBlob(blob, `${(pk.title || "gif").replace(/[^\w-]+/g, "-").slice(0, 60) || "gif"}.gif`);
+        } finally { setImporting(null); }
+      }
+      let iw = pk.width ?? 0, ih = pk.height ?? 0;
+      if (!iw || !ih) {
+        const img = new window.Image();
+        await new Promise((r) => { img.onload = r; img.onerror = r; img.src = src; });
+        iw = img.width; ih = img.height;
+      }
+      const k = Math.min(1, 320 / Math.max(iw || 320, ih || 320));
+      const w = (iw || 320) * k, h = (ih || 320) * k;
       const el = makeElement("image", -w / 2, -h / 2, { width: w, height: h, fill: "transparent", stroke: "transparent" });
-      return Object.assign(el, { src: pk.id, animated: true });
+      return Object.assign(el, { src, animated: true });
     }
     const size = pk.kind === "emoji" ? 120 : 180;
     const h = pk.kind === "emoji" ? size : size * (228 / 224);
     const el = makeElement("sticker", -size / 2, -h / 2, { width: size, height: h, fill: "transparent", stroke: "transparent" });
     return Object.assign(el as StickerElement, pk.kind === "emoji" ? { emoji: pk.id } : { sticker: pk.id });
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.boardId, p.shareToken]);
   /** Places a copy of a template element centered at a board point. */
   const placeTemplate = useCallback((t: BoardElement, at: { x: number; y: number }) => {
     const el = { ...t, id: makeElement(t.type, 0, 0).id, x: at.x - t.width / 2, y: at.y - t.height / 2, z: Date.now() } as BoardElement;
@@ -880,10 +945,15 @@ export function BoardApp(p: BoardAppProps) {
   }, [api, setSelection]);
   const addSticker = useCallback(async (pk: StickerPick, at?: { x: number; y: number }) => {
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
-    placeTemplate(await stickerTemplate(pk), c);
+    try { placeTemplate(await stickerTemplate(pk), c); } catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
   }, [placeTemplate, stickerTemplate]);
-  // Something picked from a menu follows the pointer as a ghost until a click puts it down (Esc cancels).
-  const [placing, setPlacing] = useState<BoardElement | null>(null);
+  // Something picked from a menu follows the pointer as a ghost until a click puts it down (Esc cancels). A plug-in can put
+  // down a group (a swatch and its caption), keep its own size, and hear where it went.
+  const [placingState, setPlacingState] = useState<{
+    el: BoardElement; with?: BoardElement[]; keepSize?: boolean; onPlaced?: (els: BoardElement[]) => void;
+  } | null>(null);
+  const placing = placingState?.el ?? null;
+  const setPlacing = useCallback((el: BoardElement | null) => setPlacingState(el ? { el } : null), []);
   const [coarsePointer, setCoarsePointer] = useState(false);
   useEffect(() => { setCoarsePointer(window.matchMedia?.("(pointer: coarse)").matches ?? false); }, []);
   // Safari on iPhone ignores user-scalable=no, so stop page pinch-zoom here (the canvas handles its own pinch first).
@@ -892,11 +962,24 @@ export function BoardApp(p: BoardAppProps) {
     document.addEventListener("gesturestart", stop);
     return () => document.removeEventListener("gesturestart", stop);
   }, []);
-  const onPlace = (at: { x: number; y: number }, sized: BoardElement) => {
-    if (!placing) return;
-    const el = placeTemplate(sized, at);
-    if (el.type === "doc") setOpenDoc(el.id);
+  const onPlace = (at: { x: number; y: number }, sized: BoardElement, withEls: BoardElement[]) => {
+    if (!placingState) return;
+    const { onPlaced } = placingState;
     setPlacing(null);
+    if (!withEls.length) {
+      const el = placeTemplate(sized, at);
+      if (el.type === "doc") setOpenDoc(el.id);
+      onPlaced?.([el]);
+      return;
+    }
+    // A group: each part where the ghost showed it, with new ids and a group of its own.
+    const z = Date.now(), groupId = newId();
+    const els = [sized, ...withEls].map((e, i) => ({
+      ...e, id: newId(), x: at.x + e.x, y: at.y + e.y, z: z + i, ...(e.groupId ? { groupId } : {}),
+    }) as BoardElement);
+    api.add(els);
+    setSelection(els.map((e) => e.id));
+    onPlaced?.(els);
   };
   const addImageFile = useCallback((f: File, at?: { x: number; y: number }) => addFiles([f], at), [addFiles]);
 
@@ -961,24 +1044,18 @@ export function BoardApp(p: BoardAppProps) {
     return { x: c.x + (cols * (size + gap)) / 2 + 300, y: c.y };
   }, [api, setSelection]);
 
-  /** Downloads pictures named in pasted HTML (data: links are read in the browser). */
+  /** Downloads pictures named in pasted HTML and puts them on the board. */
   const pasteImageLinks = useCallback(async (srcs: string[], at?: { x: number; y: number }) => {
     const files: File[] = [];
     for (const [i, src] of srcs.entries()) {
       setImporting(`Getting picture${srcs.length > 1 ? ` ${i + 1}/${srcs.length}` : ""}…`);
-      try {
-        const res = src.startsWith("data:") ? await fetch(src) : await fetch(`/api/boards/${p.boardId}/fetch${q ? `${q}&` : "?"}url=${encodeURIComponent(src)}`);
-        if (!res.ok) continue;
-        const blob = await res.blob();
-        if (!blob.type.startsWith("image/")) continue;
-        const name = decodeURIComponent(res.headers.get("x-file-name") ?? "") || "pasted";
-        files.push(new File([blob], withExtension(name, blob.type), { type: blob.type }));
-      } catch { /* skip that one */ }
+      const f = await fetchImage(src);
+      if (f) files.push(f);
     }
     setImporting(null);
     if (files.length) await addFiles(files, at);
     else setError("Couldn't download the pasted picture. Try saving it and dropping the file on the board");
-  }, [addFiles, p.boardId, q]);
+  }, [addFiles, fetchImage]);
 
   useEffect(() => {
     if (!canEdit) return;
@@ -1241,12 +1318,15 @@ export function BoardApp(p: BoardAppProps) {
         onOpenVideo={(el) => setPlayingVideo(el)}
         onOpenDoc={(id) => setOpenDoc(id)}
         placing={placing}
+        placingWith={placingState?.with}
+        placingKeepsSize={placingState?.keepSize}
         showAuthors={showAuthors}
         grid={prefs.grid}
         background={session.background}
         showCursors={prefs.showCursors}
         showConnectors={prefs.showConnectors}
         showDimensions={prefs.showDimensions}
+        perf={perf}
         onPlace={onPlace}
         onCancelPlace={() => setPlacing(null)}
         onCopyDoc={(from, to) => ydoc.transact(() => copyXml(ydoc.getXmlFragment(docFragment(from)), ydoc.getXmlFragment(docFragment(to))))}
@@ -1255,6 +1335,7 @@ export function BoardApp(p: BoardAppProps) {
         placingSymbol={placingSymbol}
         placingShape={placingShape}
         tableSize={tableSize}
+        onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenEmbed={(el) => {
           if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
@@ -1427,7 +1508,7 @@ export function BoardApp(p: BoardAppProps) {
               <History size={18} />
             </button>
           )}
-          <div data-keep-open className="contents"><BoardMenu prefs={prefs} setPref={setPref} board={boardActions}
+          <div data-keep-open className="contents"><BoardMenu prefs={prefs} setPref={setPref} perfLevel={perfLevel} board={boardActions}
             onExport={exportBoard} onImportCsv={() => setDialog("csv")} onImportMiro={p.user ? () => setDialog("miro") : undefined} onSaveTemplate={() => setDialog("template")}
             onShortcuts={() => setInfoDialog("shortcuts")} dark={dark} onToggleDark={() => setDarkMode(!dark)}
             onUndo={api.undo} onRedo={api.redo} onSelectAll={() => setSelection(elements.map((e) => e.id))}
@@ -1456,7 +1537,11 @@ export function BoardApp(p: BoardAppProps) {
           } : undefined} />
       )}
       {canEdit && stickersOpen && (
-        <StickerPicker gifs={boardGifs} onPick={async (pk) => { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
+        <StickerPicker gifs={boardGifs} searchGifs={p.gifSearch ? searchGifs : undefined}
+          onPick={async (pk) => {
+            try { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }
+            catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
+          }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
       )}
       {!placing && coarsePointer && canEdit && SHAPE_HINT[tool] && (
         // Touch has no hover cursor to say what happens next, so say it once a shape tool is picked.
@@ -1483,7 +1568,8 @@ export function BoardApp(p: BoardAppProps) {
         <ArchToolbar tool={tool} setTool={pickTool} onImportPlan={() => planInputRef.current?.click()} importing={importing}
           placingSymbol={placingSymbol} setPlacingSymbol={setPlacingSymbol}
           unit={unit} setUnit={(u) => api.setSession("unit", u)} scaleText={scaleText} mobileOpen={archOpen}
-          plugin={plugin} onPlugin={openPlugin} />
+          plugin={plugin} onPlugin={openPlugin} plugins={p.plugins}
+          browseHref={p.workspaceId ? `/w/${p.workspaceId}/plugins` : null} />
       )}
       <input ref={planInputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) importPlan(f); e.target.value = ""; }} />
@@ -1744,9 +1830,17 @@ export function BoardApp(p: BoardAppProps) {
           onLocate={() => { const b = elBounds(openDocEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
           uploadImage={(f) => uploadBlob(f, f.name)} />
       )}
+      {insideMapEl?.siteMap && (
+        <SiteMapDialog el={insideMapEl} onClose={() => setInsideMap(null)}
+          onApply={async (view) => { await applySiteView(insideMapEl, view); setInsideMap(null); }} />
+      )}
       {croppingEl && (
         <CropDialog el={croppingEl} onClose={() => setCropping(null)}
-          onApply={(c) => { api.update(croppingEl.id, applyCrop(croppingEl, c) as Partial<BoardElement>); setCropping(null); }} />
+          onApply={(c, trim) => {
+            const patch = applyCrop(croppingEl, c) as Partial<BoardElement>;
+            api.update(croppingEl.id, croppingEl.type === "video" ? { ...patch, trim } as Partial<BoardElement> : patch);
+            setCropping(null);
+          }} />
       )}
       {playingVideo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={() => setPlayingVideo(null)}>
@@ -1755,8 +1849,7 @@ export function BoardApp(p: BoardAppProps) {
               <span className="truncate font-medium">{playingVideo.name || "Video"}</span>
               <button className="btn-ghost text-white hover:bg-white/10" onClick={() => setPlayingVideo(null)}><X size={16} /></button>
             </div>
-            <video src={playingVideo.src} controls autoPlay playsInline className="max-h-[80vh] w-full rounded-lg bg-black"
-              controlsList={canEdit ? undefined : "nodownload"} onContextMenu={canEdit ? undefined : (e) => e.preventDefault()} />
+            <VideoPlayer el={playingVideo} canEdit={canEdit} />
           </div>
         </div>
       )}

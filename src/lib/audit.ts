@@ -37,6 +37,8 @@ export async function audit(
 export const AUDIT_LABELS: Record<string, string> = {
   "workspace.created": "Created the workspace",
   "workspace.renamed": "Renamed the workspace",
+  "workspace.plugin_added": "Added a plug-in",
+  "workspace.plugin_removed": "Removed a plug-in",
   "member.invited": "Invited a member",
   "invite.revoked": "Revoked an invite",
   "member.joined": "Joined from an invite",

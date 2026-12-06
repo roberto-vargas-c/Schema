@@ -2,7 +2,8 @@
 
 import { withGroups, groupRemapper, makeGroupId } from "./arrange";
 import { useDarkMode } from "@/components/ThemeToggle";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText } from "react-konva";
 import type Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
@@ -35,6 +36,7 @@ import { smoothPressureStroke, type Smoothing } from "@/lib/board/smoothing";
 import { eventPressure, keptPressures } from "@/lib/board/pressure";
 import { erasePieces, pieceElements } from "@/lib/board/erase";
 import { loadImage, THUMB_SIDE } from "./imageCache";
+import { PERF_PROFILES, type PerfProfile } from "@/lib/board/performance";
 import { stickerUrl } from "@/lib/board/stickers";
 import {
   DEFAULT_PX_PER_METER, formatArea, formatLength, metersPerPxAt, polygonArea, polylineLength, snapAngle, SYMBOL_BY_ID,
@@ -124,8 +126,12 @@ type Props = {
   onOpenDoc?: (id: string) => void;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
+  /** Elements that go down with `placing` as one group (a swatch's caption), placed where they sit relative to it. */
+  placingWith?: BoardElement[];
+  /** `placing` keeps its own size instead of being sized to the zoom (so a material board's swatches all match). */
+  placingKeepsSize?: boolean;
   /** Puts the picked item down centered at `at`, sized as its ghost (`el`) shows it. */
-  onPlace?: (at: { x: number; y: number }, el: BoardElement) => void;
+  onPlace?: (at: { x: number; y: number }, el: BoardElement, withEls: BoardElement[]) => void;
   onCancelPlace?: () => void;
   showAuthors?: boolean;
   /** A document was duplicated or pasted: copy its content to the new one. */
@@ -144,6 +150,8 @@ type Props = {
   /** Rows and columns (including the header row) of the table the table tool adds. */
   tableSize?: TableSize;
   onOpenEmbed?: (el: EmbedElement) => void;
+  /** Double-click on a site map: go inside it to pan, zoom or restyle it. */
+  onOpenSiteMap?: (el: ImageElement) => void;
   onComment: (p: { x: number; y: number }) => void;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
@@ -160,6 +168,8 @@ type Props = {
   showCursors?: boolean;
   showConnectors?: boolean;
   showDimensions?: boolean;
+  /** Performance level settings: zoom redraw rate, canvas resolution, how much is drawn off screen. */
+  perf?: PerfProfile;
 };
 
 const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape", table: "table" };
@@ -184,7 +194,7 @@ type Gesture =
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const { elements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
     onManualCamera, onVote, badges, hiddenIds, presenting, boardScale = null, unit = "m", placingSymbol, onCalibrate,
-    placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo } = props;
+    placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo, onOpenSiteMap } = props;
   const wheelMode = props.wheelMode ?? "auto";
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -237,7 +247,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const ghostFor = useMemo((): BoardElement | null => {
     if (!canEdit) return null;
     if (props.placing) {
-      const el = fitZoom({ ...props.placing });
+      const el = props.placingKeepsSize ? { ...props.placing } : fitZoom({ ...props.placing });
       return { ...el, x: -el.width / 2, y: -el.height / 2 };
     }
     const shapeType = tool === "cloud" ? "cloud" : SHAPE_TOOLS[tool];
@@ -257,7 +267,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.placing, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
+  }, [props.placing, props.placingKeepsSize, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
+  // What goes down with a placed item, at the same scale and offset from it as when it was picked.
+  const ghostWith = useMemo((): BoardElement[] => {
+    const src = props.placing;
+    if (!src || !ghostFor || !props.placingWith?.length) return [];
+    const k = ghostFor.width / (src.width || 1);
+    return props.placingWith.map((e) => ({
+      ...e, x: ghostFor.x + (e.x - src.x) * k, y: ghostFor.y + (e.y - src.y) * k, width: e.width * k, height: e.height * k,
+      ...(e.fontSize ? { fontSize: Math.max(1, Math.round(e.fontSize * k)) } : {}),
+    }) as BoardElement);
+  }, [props.placing, props.placingWith, ghostFor]);
   // Touch screens have no hover: show a freshly picked item in the middle of the view so it is
   // visible before it is put down. A mouse shows it under the pointer as soon as it moves.
   const lastPointerType = useRef("mouse");
@@ -296,6 +316,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return () => { window.removeEventListener("keydown", f); window.removeEventListener("keyup", f); };
   }, []);
   const dragState = useRef<{ start: Map<string, { x: number; y: number }>; children: Map<string, string[]> } | null>(null);
+  /** Where dragged items are right now, before the drop is saved; connectors attached to them are drawn from here. */
+  const liveRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
   const byId = useMemo(() => new Map(elements.map((e) => [e.id, e])), [elements]);
   const editing = editingId ? byId.get(editingId) : undefined;
@@ -356,39 +378,64 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => () => cancelAnimationFrame(camFrame.current), []);
 
   // Zooming with the wheel, a trackpad pinch or two fingers doesn't redraw the board on every step: the canvas already drawn is
-  // scaled on screen right away (like Miro does), and the board is redrawn sharp a few times a second and once the gesture stops.
-  const live = useRef<{ cam: Camera; idle: number; lastDraw: number; ending: boolean } | null>(null);
+  // scaled on screen right away (like Miro does), and the board is redrawn sharp while zooming as often as the performance
+  // level allows (on every frame, a few times a second, or only once the gesture stops).
+  const perf = props.perf ?? PERF_PROFILES.balanced;
+  const perfRef = useRef(perf);
+  perfRef.current = perf;
+  const live = useRef<{ cam: Camera; idle: number; frame: number; lastDraw: number; ending: boolean } | null>(null);
+  /** The camera the canvas pixels were last drawn at (they lag React's camera until Konva's next frame). */
+  const drawnCam = useRef<Camera>(camera);
+  /** The board layer skips its hit graph (what Konva reads to find the item under the pointer) while zooming; drawn once at the end. */
+  const hitStale = useRef(false);
+  const mainLayerRef = useRef<Konva.Layer>(null);
   const showLive = useCallback(() => {
     const l = live.current, el = stageRef.current?.container(), box = containerRef.current;
     if (!el) return;
-    // The text editor is placed from the drawn camera like the canvas, so it gets the same on-screen transform.
-    const layers = [el, editLayerRef.current].filter((n): n is HTMLDivElement => !!n);
-    const base = cameraRef.current;
     // HTML pinned to the board (comment pins, reactions) is placed from these variables, so it moves with the scaled canvas
     // while staying the same size on screen.
-    const cam = l?.cam ?? base;
+    const cam = l?.cam ?? cameraRef.current;
     box?.style.setProperty("--cam-x", `${cssNum(cam.x)}px`);
     box?.style.setProperty("--cam-y", `${cssNum(cam.y)}px`);
     box?.style.setProperty("--cam-s", cssNum(cam.scale, 6));
-    if (!l || l.cam === base) {
-      for (const n of layers) { n.style.transform = ""; n.style.transformOrigin = ""; }
-      return;
-    }
-    const k = l.cam.scale / base.scale;
-    for (const n of layers) {
+    // The canvas is scaled from the camera it was drawn at; the text editor from the camera React placed it at.
+    const place = (n: HTMLElement | null, base: Camera) => {
+      if (!n) return;
+      if (!l || sameCam(l.cam, base)) { n.style.transform = ""; n.style.transformOrigin = ""; return; }
+      const k = l.cam.scale / base.scale;
       n.style.transformOrigin = "0 0";
       n.style.transform = `matrix(${k}, 0, 0, ${k}, ${l.cam.x - base.x * k}, ${l.cam.y - base.y * k})`;
-    }
-    if (box) {
+    };
+    place(el, drawnCam.current);
+    place(editLayerRef.current, cameraRef.current);
+    if (box && l) {
       const g = gridStep(l.cam.scale);
       box.style.backgroundSize = `${g}px ${g}px`;
       box.style.backgroundPosition = `${l.cam.x}px ${l.cam.y}px`;
     }
   }, []);
+  const flushHit = useCallback(() => {
+    if (!hitStale.current) return;
+    window.setTimeout(() => {
+      if (live.current || !hitStale.current) return;
+      hitStale.current = false;
+      mainLayerRef.current?.drawHit();
+    }, 30);
+  }, []);
+  /** The zoom gesture is over and the board is drawn at its camera: back to the plain canvas. */
+  const endLive = useCallback(() => {
+    const l = live.current;
+    if (!l) return;
+    window.clearTimeout(l.idle);
+    cancelAnimationFrame(l.frame);
+    live.current = null;
+    showLive();
+    flushHit();
+  }, [showLive, flushHit]);
   const liveZoom = useCallback((u: (c: Camera) => Camera) => {
     let l = live.current;
     const cam = u(l?.cam ?? cameraRef.current);
-    if (!l) l = live.current = { cam, idle: 0, lastDraw: performance.now(), ending: false };
+    if (!l) l = live.current = { cam, idle: 0, frame: 0, lastDraw: performance.now(), ending: false };
     l.cam = cam;
     l.ending = false;
     showLive();
@@ -398,21 +445,58 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (!c) return;
       c.lastDraw = performance.now();
       c.ending = end;
+      // Nothing left to draw (the last sharp redraw was already at this camera).
+      if (end && cameraRef.current === c.cam && sameCam(drawnCam.current, c.cam)) { endLive(); return; }
       setCamera(c.cam);
     };
-    l.idle = window.setTimeout(() => draw(true), 120);
-    if (performance.now() - l.lastDraw > 220) draw(false);
-  }, [setCamera, showLive]);
-  // Once React has drawn a camera, scale the canvas from there (or not at all when the gesture is over). The board is drawn
-  // first, in this same frame, so the picture never jumps.
-  useLayoutEffect(() => {
-    const l = live.current;
-    if (!l) return;
-    stageRef.current?.draw();
-    if (l.ending && l.cam === camera) live.current = null;
-    showLive();
-  }, [camera, showLive]);
-  useEffect(() => () => { if (live.current) window.clearTimeout(live.current.idle); }, []);
+    const p = perfRef.current;
+    l.idle = window.setTimeout(() => draw(true), p.settleMs);
+    if (p.zoomRedrawMs !== Infinity && !l.frame) {
+      const mine = l;
+      l.frame = requestAnimationFrame(() => {
+        mine.frame = 0;
+        if (live.current === mine && performance.now() - mine.lastDraw >= p.zoomRedrawMs) draw(false);
+      });
+    }
+  }, [setCamera, showLive, endLive]);
+  // React placed the text editor at the new camera: rescale it from there. The canvas follows when Konva draws (below).
+  useLayoutEffect(() => { if (live.current) showLive(); }, [camera, showLive]);
+  // Each time the board layer is drawn, scale the canvas from the camera it now shows. Konva draws on the next frame, and
+  // this runs in that same frame, so the picture never jumps. While zooming, the hit graph waits for the end.
+  useEffect(() => {
+    const layer = mainLayerRef.current;
+    if (!layer) return;
+    const origHit = layer.drawHit;
+    layer.drawHit = function (this: Konva.Layer, ...a: Parameters<Konva.Layer["drawHit"]>) {
+      if (live.current) { hitStale.current = true; return this; }
+      return origHit.apply(this, a);
+    } as Konva.Layer["drawHit"];
+    const onDraw = () => {
+      const st = layer.getStage();
+      if (!st) return;
+      drawnCam.current = { x: st.x(), y: st.y(), scale: st.scaleX() };
+      const l = live.current;
+      if (!l) return;
+      if (l.ending && sameCam(l.cam, drawnCam.current)) endLive();
+      else showLive();
+    };
+    layer.on("draw.live", onDraw);
+    return () => { layer.off("draw.live"); layer.drawHit = origHit; };
+  }, [showLive, endLive]);
+  useEffect(() => () => { if (live.current) { window.clearTimeout(live.current.idle); cancelAnimationFrame(live.current.frame); } }, []);
+  // Canvas resolution: the device's own, or fewer pixels on lighter levels (a 2× tablet screen at 1× needs a quarter of the
+  // memory and drawing work).
+  const devicePixelRatio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const pixelRatio = Math.max(1, Math.min(devicePixelRatio, perf.maxPixelRatio));
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    for (const layer of stage.getLayers()) {
+      if (layer.getCanvas().getPixelRatio() === pixelRatio) continue;
+      layer.getCanvas().setPixelRatio(pixelRatio);
+      layer.batchDraw();
+    }
+  }, [pixelRatio]);
   const zoomLiveAround = useCallback((factor: number, sx: number, sy: number) => {
     liveZoom((c) => {
       const scale = clampScale(c.scale * factor);
@@ -722,7 +806,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (p && props.placing && canEdit && e.evt.button === 0) {
       // Touch has no hover, so the ghost follows the finger and lifting it puts the item down.
       if (e.evt.pointerType !== "mouse") { setGhostPt(p); setGesture({ kind: "place" }); return; }
-      if (ghostFor) props.onPlace?.(p, ghostFor); return;
+      if (ghostFor) props.onPlace?.(p, ghostFor, ghostWith); return;
     }
     const sp = stageRef.current?.getPointerPosition();
     if (!p || !sp) return;
@@ -787,6 +871,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     if (tool === "eraser") {
       props.onDrawStart?.();
+      erasingNow.current = null;
       setGesture({ kind: "erase", ids: eraseAlong([], p.x, p.y, p.x, p.y), x: p.x, y: p.y, path: [p.x, p.y] });
       return;
     }
@@ -863,6 +948,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   const lastCursor = useRef(0);
+  /** Redraws just the pen stroke being drawn (set by LivePen). */
+  const livePen = useRef<{ tick: (() => void) | null; frame: number }>({ tick: null, frame: 0 });
+  const registerLivePen = useCallback((f: (() => void) | null) => { livePen.current.tick = f; }, []);
+  /** The eraser drag as of the latest event (the state catches up once per frame). */
+  const erasingNow = useRef<Extract<Gesture, { kind: "erase" }> | null>(null);
+  const eraseFrame = useRef(0);
+  useEffect(() => () => { cancelAnimationFrame(livePen.current.frame); cancelAnimationFrame(eraseFrame.current); }, []);
   const onPointerMove = (e?: KonvaEventObject<PointerEvent>) => {
     if (pinch.current.start) return;
     const p = pointerWorld();
@@ -886,18 +978,45 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       case "connector":
         setGesture({ ...gesture, x1: p.x, y1: p.y });
         break;
-      case "pen":
-        // Shift draws a straight line from where the stroke started (15° steps).
+      case "pen": {
+        // The stroke grows in place and only the line being drawn is redrawn, once per frame: re-rendering the whole board
+        // on every pen event made drawing lag on tablets.
+        const g = gesture, pts = g.points, prs = g.pressures;
         // A stylus that lifts slightly can report no pressure for an event: it keeps the last one.
-        const pr = gesture.pressures ? eventPressure(e?.evt) ?? gesture.pressures[gesture.pressures.length - 1] : undefined;
+        const pressureOf = (ev?: PointerEvent) => (prs ? eventPressure(ev) ?? prs[prs.length - 1] : undefined);
         if (shiftDown.current) {
-          const q = snapAngle(gesture.points[0], gesture.points[1], p.x, p.y);
-          setGesture({ ...gesture, points: [gesture.points[0], gesture.points[1], q.x, q.y], ...(gesture.pressures ? { pressures: [gesture.pressures[0], pr!] } : {}) });
-        } else setGesture({ ...gesture, points: [...gesture.points, p.x, p.y], ...(gesture.pressures ? { pressures: [...gesture.pressures, pr!] } : {}) });
+          // Shift draws a straight line from where the stroke started (15° steps).
+          const q = snapAngle(pts[0], pts[1], p.x, p.y);
+          pts.length = 2;
+          pts.push(q.x, q.y);
+          if (prs) { const last = pressureOf(e?.evt)!; prs.length = 1; prs.push(last); }
+        } else {
+          // Events the browser merged into this one (a stylus reports far more often than the screen refreshes), so a
+          // fast curve stays round instead of turning into corners. Points closer than a pixel on screen add nothing.
+          const ev = e?.evt;
+          const merged = ev && typeof ev.getCoalescedEvents === "function" ? ev.getCoalescedEvents() : [];
+          const list: { x: number; y: number; ev?: PointerEvent }[] = [];
+          if (ev && merged.length > 1) {
+            const ox = sp.x - ev.clientX, oy = sp.y - ev.clientY;
+            for (const m of merged) list.push({ ...toWorld(m.clientX + ox, m.clientY + oy), ev: m });
+          } else list.push({ ...p, ev });
+          const minD = 1 / camera.scale;
+          for (const q of list) {
+            const n = pts.length;
+            if (n >= 2 && Math.abs(q.x - pts[n - 2]) < minD && Math.abs(q.y - pts[n - 1]) < minD) continue;
+            pts.push(q.x, q.y);
+            if (prs) prs.push(pressureOf(q.ev)!);
+          }
+        }
+        if (!livePen.current.frame) livePen.current.frame = requestAnimationFrame(() => { livePen.current.frame = 0; livePen.current.tick?.(); });
         break;
+      }
       case "erase": {
-        const ids = eraseAlong(gesture.ids, gesture.x, gesture.y, p.x, p.y);
-        setGesture({ ...gesture, ids, x: p.x, y: p.y, path: [...gesture.path, p.x, p.y] });
+        // Applied once per frame, so a fast swipe doesn't re-render the board for every event.
+        const g = erasingNow.current ?? gesture;
+        const ids = eraseAlong(g.ids, g.x, g.y, p.x, p.y);
+        erasingNow.current = { ...g, ids, x: p.x, y: p.y, path: [...g.path, p.x, p.y] };
+        if (!eraseFrame.current) eraseFrame.current = requestAnimationFrame(() => { eraseFrame.current = 0; const next = erasingNow.current; if (next) setGesture((cur) => (cur?.kind === "erase" ? next : cur)); });
         break;
       }
       case "line": {
@@ -923,13 +1042,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const onPointerUp = (e?: KonvaEventObject<PointerEvent>) => {
     // A finger has no hover: drop the eraser ring when it lifts.
     if (e && e.evt.pointerType !== "mouse") setEraserPt(null);
-    const g = gesture;
+    const g = gesture?.kind === "erase" && erasingNow.current ? erasingNow.current : gesture;
     if (g?.kind === "area") return; // areas are finished with a double-click, Enter, or by clicking the first point
+    erasingNow.current = null;
+    cancelAnimationFrame(eraseFrame.current);
+    eraseFrame.current = 0;
     setGesture(null);
     if (!g) return;
     if (g.kind === "place") {
       const p = pointerWorld() ?? ghostPt;
-      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor);
+      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor, ghostWith);
       return;
     }
     if (g.kind === "erase") {
@@ -1136,14 +1258,41 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       }
     }
     const kids = ds?.children.get(id);
-    if (!ds || !kids?.length) return;
-    const s = ds.start.get(id);
-    if (!node || !s) return;
-    const dx = node.x() - s.x, dy = node.y() - s.y;
-    for (const k of kids) {
-      const kn = stageRef.current?.findOne(`#${k}`);
-      const ks = ds.start.get(k);
-      if (kn && ks) kn.position({ x: ks.x + dx, y: ks.y + dy });
+    const s = ds?.start.get(id);
+    if (ds && kids?.length && node && s) {
+      const dx = node.x() - s.x, dy = node.y() - s.y;
+      for (const k of kids) {
+        const kn = stageRef.current?.findOne(`#${k}`);
+        const ks = ds.start.get(k);
+        if (kn && ks) kn.position({ x: ks.x + dx, y: ks.y + dy });
+      }
+    }
+    followConnectors();
+  };
+
+  /**
+   * Redraw the connectors attached to the items being dragged, from where those items are right now,
+   * so lines (mind map branches included) follow the drag instead of jumping on drop.
+   */
+  const followConnectors = () => {
+    const ds = dragState.current;
+    const stage = stageRef.current;
+    if (!ds || !stage) return;
+    const live = new Map<string, { x: number; y: number }>();
+    for (const mid of ds.start.keys()) {
+      const n = stage.findOne(`#${mid}`);
+      if (n) live.set(mid, { x: n.x(), y: n.y() });
+    }
+    liveRef.current = live;
+    const at = withLive(byId, live);
+    for (const e of elements) {
+      if (e.type !== "connector") continue;
+      const c = e as ConnectorElement;
+      if (!live.has(c.from.id ?? "") && !live.has(c.to.id ?? "")) continue;
+      const arrow = stage.findOne(`#${c.id}`);
+      if (!arrow) continue;
+      const { points, bezier } = connectorPath(c, at);
+      arrow.setAttrs({ points, bezier });
     }
   };
 
@@ -1167,8 +1316,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     ds?.children.delete(id);
     ds?.start.delete(id);
     if (ds && ds.start.size === 0) dragState.current = null;
+    if (!dragState.current) liveRef.current = null;
     // Konva fires dragend for every node in a multi-selection; clear state once the last one ends.
-    queueMicrotask(() => { if (dragState.current && !stage?.isDragging?.()) dragState.current = null; });
+    queueMicrotask(() => {
+      if (dragState.current && !stage?.isDragging?.()) dragState.current = null;
+      if (!dragState.current) liveRef.current = null;
+    });
   };
 
   const onTransformEnd = (id: string) => {
@@ -1197,6 +1350,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (!canEdit || hiddenIds?.has(id) || onVote) return;
+    if (el.type === "image" && (el as ImageElement).siteMap && onOpenSiteMap) { onOpenSiteMap(el as ImageElement); return; }
     if (el.type === "table") {
       const p = pointerWorld();
       const t = el as TableElement;
@@ -1331,18 +1485,34 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }), []);
   // Dark-mode copies are kept per element, so an unchanged element stays the same object.
   const darkCopies = useRef(new WeakMap<BoardElement, BoardElement>());
+  // A redraw in the middle of a drag (smart guides, a peer's edit) keeps connectors on the dragged items.
+  const liveById = liveRef.current ? withLive(byId, liveRef.current) : byId;
   const shown = (raw: BoardElement) => {
     if (!dark) return raw;
     let d = darkCopies.current.get(raw);
     if (!d) { d = forDark(raw); darkCopies.current.set(raw, d); }
     return d;
   };
+  // A connector's path and dash are kept while it and its ends are unchanged: a new array would make Konva redraw the
+  // whole board whenever the canvas re-renders.
+  const connectorCache = useRef(new Map<string, { c: ConnectorElement; a?: BoardElement; b?: BoardElement; v: { points: number[]; bezier: boolean; dash?: number[] } }>());
+  const connectorView = (c: ConnectorElement) => {
+    // Ends are read from liveById, so a redraw mid-drag keeps the connector on the dragged items.
+    const a = c.from.id ? liveById.get(c.from.id) : undefined, b = c.to.id ? liveById.get(c.to.id) : undefined;
+    const hit = connectorCache.current.get(c.id);
+    if (hit && hit.c === c && hit.a === a && hit.b === b) return hit.v;
+    const w = (c.weight ?? 2) / 2;
+    const v = { ...connectorPath(c, liveById), dash: c.pattern === "dashed" ? [10 * w, 7 * w] : c.pattern === "dotted" ? [0.1, 6 * w] : undefined };
+    if (connectorCache.current.size > 5000) connectorCache.current.clear();
+    connectorCache.current.set(c.id, { c, a, b, v });
+    return v;
+  };
   // Only items in or near the view are drawn (and their pictures loaded): half a screen of margin on every side,
   // so items are ready before they scroll in. Selected, edited and playing items are always kept.
   const view = useMemo(() => {
-    const w = size.width / s, h = size.height / s, m = Math.max(w, h) * 0.5;
+    const w = size.width / s, h = size.height / s, m = Math.max(w, h) * perf.margin;
     return { x: -camera.x / s - m, y: -camera.y / s - m, width: w + m * 2, height: h + m * 2 };
-  }, [camera.x, camera.y, s, size.width, size.height]);
+  }, [camera.x, camera.y, s, size.width, size.height, perf.margin]);
   const drawn = useMemo(() => {
     if (exportRects === "all") return elements;
     const rects = exportRects ? [view, ...exportRects] : [view];
@@ -1352,12 +1522,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return elements.filter((e) => e.type === "video" || keep.has(e.id) || rects.some((r) => intersects(r, worldBox(e, byId))));
   }, [elements, byId, view, exportRects, selection, editingId, pinned]);
   // Pictures drawn at no more than their preview's size use the preview (never in an export, which wants every pixel).
-  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  // Lighter levels stretch the preview further before loading the full picture.
   const isSmall = (el: BoardElement) => {
     if (el.type !== "image" || exportRects) return false;
     const c = (el as ImageElement).crop;
     const shown = Math.max(el.width / (c?.width || 1), el.height / (c?.height || 1));
-    return shown * s * dpr <= THUMB_SIDE;
+    return shown * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
   };
 
   return (
@@ -1368,7 +1538,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         cursor,
         touchAction: "none",
         // Dark mode keeps its own canvas color; the board's background color applies in light mode.
-        backgroundColor: dark ? "#12171e" : props.background ?? "#f8fafc",
+        backgroundColor: dark ? DARK_BOARD : props.background ?? "#f8fafc",
         backgroundImage: gridImage,
         backgroundSize: `${gridSize}px ${gridSize}px`,
         backgroundPosition: `${camera.x}px ${camera.y}px`,
@@ -1400,7 +1570,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         onPointerUp={onPointerUp}
         onContextMenu={(e) => e.evt.preventDefault()}
       >
-        <Layer>
+        <Layer ref={mainLayerRef}>
           {drawn.map((raw) => {
             if (erasing?.has(raw.id)) {
               if (!preciseEraser || gesture?.kind !== "erase") return null;
@@ -1419,11 +1589,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             if (el.type === "connector") {
               if (props.showConnectors === false) return null;
               const c = el as ConnectorElement;
-              const { points: pts, bezier } = connectorPath(c, byId);
+              const { points: pts, bezier, dash } = connectorView(c);
               const sel = selection.includes(c.id);
               return (
                 <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
-                  dash={c.pattern === "dashed" ? [10 * (c.weight ?? 2) / 2, 7 * (c.weight ?? 2) / 2] : c.pattern === "dotted" ? [0.1, 6 * (c.weight ?? 2) / 2] : undefined} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
+                  dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
                   strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={12} pointerWidth={12}
                   pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
               );
@@ -1436,9 +1606,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
                 onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
             );
           })}
+          {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
-            rotationSnaps={shiftHeld ? [0, 45, 90, 135, 180, 225, 270, 315] : [0, 90, 180, 270]} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
-            ignoreStroke boundBoxFunc={(o, n) => (n.width < 10 || n.height < 10 ? o : n)} />
+            rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
+            ignoreStroke boundBoxFunc={keepMinSize} />
         </Layer>
         <Layer listening={false}>
           {selection.map((id) => {
@@ -1490,8 +1661,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           )}
           {gesture?.kind === "pen" && (
             // Shown smoothed as it is drawn, so the line you see is the line that gets saved.
-            <PenStroke {...penLine(gesture)} stroke={tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
-              opacity={TIP_BY_ID[gesture.tip].opacity} />
+            // The stroke grows in place, so it is copied for Konva to see a new line.
+            <LivePen register={registerLivePen} render={() => (
+              <PenStroke {...penLine({ points: gesture.points.slice(), pressures: gesture.pressures?.slice() })} stroke={dark ? darkInk(tipColor(gesture.tip, penColor)) : tipColor(gesture.tip, penColor)} width={penWidth} tip={gesture.tip}
+                opacity={TIP_BY_ID[gesture.tip].opacity} />
+            )} />
           )}
           {gesture?.kind === "line" && (
             <>
@@ -1524,8 +1698,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           ))}
           {ghostFor && ghostPt && (!gesture || gesture.kind === "place") && (
             <Group x={ghostPt.x} y={ghostPt.y} opacity={0.55} listening={false}>
-              <ElementNode el={ghostFor} draggable={false} editing={false} selected={false} zoom={s}
-                onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+              {[ghostFor, ...ghostWith].map((g) => (
+                <ElementNode key={g.id} el={g} draggable={false} editing={false} selected={false} zoom={s}
+                  onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+              ))}
             </Group>
           )}
           {tool === "connector" && (() => {
@@ -1643,10 +1819,33 @@ function snapToOthers(b: Box, all: BoardElement[], skip: string, thr: number): {
 }
 
 /** Spacing of the grid on screen: it shrinks with the zoom and doubles when the dots would get too dense. */
+/** The stroke being drawn: re-renders on its own when the canvas calls `register`'s function, not with the whole board. */
+function LivePen({ register, render }: { register: (f: (() => void) | null) => void; render: () => React.ReactNode }) {
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { register(tick); return () => register(null); }, [register]);
+  return <>{render()}</>;
+}
+
+const SNAPS_45 = [0, 45, 90, 135, 180, 225, 270, 315];
+const SNAPS_90 = [0, 90, 180, 270];
+const keepMinSize = <B extends { width: number; height: number }>(o: B, n: B) => (n.width < 10 || n.height < 10 ? o : n);
+
+const sameCam = (a: Camera, b: Camera) => a === b || (a.x === b.x && a.y === b.y && a.scale === b.scale);
+
 function gridStep(scale: number) {
   let g = 24 * scale;
   while (g < 14) g *= 2;
   return g;
+}
+
+/** Elements by id, with dragged items moved to where they are being dragged. */
+function withLive(byId: Map<string, BoardElement>, live: Map<string, { x: number; y: number }>) {
+  const out = new Map(byId);
+  for (const [id, p] of live) {
+    const e = byId.get(id);
+    if (e) out.set(id, { ...e, x: p.x, y: p.y });
+  }
+  return out;
 }
 
 /** Board-space box an element can draw into, generous for rotated items; connectors span the items they join. */
@@ -1676,20 +1875,6 @@ function worldBox(el: BoardElement, byId: Map<string, BoardElement>): R {
 }
 
 const coarsePointer = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-
-const DARK_INK = new Set(["text", "pen", "dimension", "area", "cloud", "connector", "symbol"]);
-/** In dark mode, near-black lines and text are drawn light so they stay readable; white frames turn dark. Display only. */
-function forDark(el: BoardElement): BoardElement {
-  if (DARK_INK.has(el.type) && isDarkInk(el.stroke)) return { ...el, stroke: "#e5e7eb" };
-  if (el.type === "frame" && el.fill.toLowerCase() === "#ffffff") return { ...el, fill: "#1c232d", stroke: "#334155" };
-  return el;
-}
-function isDarkInk(c: string) {
-  const m = c.match(/^#([0-9a-f]{6})$/i);
-  if (!m) return false;
-  const n = parseInt(m[1], 16);
-  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 70;
-}
 
 /** Clipboard type that marks a copy made on this board (the value matches the copy). */
 const SCHEMA_CLIP = "application/x-schema-elements";

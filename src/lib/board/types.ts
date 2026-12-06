@@ -62,6 +62,8 @@ export type RoomProgram = { name: string; area: number; count?: number; group?: 
 export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string; texture?: string };
 /** Where a bundled material texture is served from. */
 export const textureUrl = (id: string) => `/textures/${id}.webp`;
+/** Its 96 px copy, for pickers. */
+export const textureThumbUrl = (id: string) => `/textures/thumbs/${id}.webp`;
 export type Verdict = "approved" | "revise" | "question";
 export type Precedent = { title: string; architect?: string; year?: string; source?: string; credit?: string; tags: string[] };
 
@@ -123,6 +125,8 @@ export type PlanScale = { metersPerPx: number; refWidth: number };
 export interface ImageElement extends BaseElement {
   type: "image";
   src: string;
+  /** The same picture drawn for dark mode (a chart made by a plug-in), shown instead of `src` while dark mode is on. */
+  darkSrc?: string;
   /** Set for imported plans (PDF pages or images). */
   plan?: { name: string; page?: number; /** width in PDF points (1/72 in) when imported from PDF */ paperWidthPt?: number;
     /** The original PDF, kept so editors can download it. */ source?: string };
@@ -136,6 +140,11 @@ export interface ImageElement extends BaseElement {
   tint?: string;
   /** Visible part of the picture, as fractions (0–1) of its natural size. */
   crop?: { x: number; y: number; width: number; height: number };
+  /** A map from the Site analysis plug-in: what it shows, so it can be panned, zoomed and restyled (double-click it). */
+  siteMap?: {
+    lat: number; lon: number; widthM: number; style: string; pin?: { lat: number; lon: number };
+    /** The caption under the map, kept in step with its width and style. */ captionId?: string;
+  };
 }
 
 export interface StickerElement extends BaseElement {
@@ -158,6 +167,10 @@ export interface VideoElement extends BaseElement {
   src: string;
   name?: string;
   mimeType?: string;
+  /** Visible part of the video, as fractions (0–1) of its natural frame size. The file itself is never cut. */
+  crop?: { x: number; y: number; width: number; height: number };
+  /** Part of the video that plays, in seconds from its start. The file itself is never cut. */
+  trim?: { start: number; end: number };
 }
 
 /** Dimension (2 points) or area (polygon) measurement; points are relative to x,y like pen strokes. */

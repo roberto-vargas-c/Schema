@@ -61,7 +61,7 @@ const GROUPS: Group[] = [
       { icon: <Ruler size={I} />, title: "Measure", text: "Lengths and areas with perimeter, in m, cm, mm or ft-in." },
       { icon: <BrickWall size={I} />, title: "Walls", text: "Click each corner to draw walls at plan scale; close a room on the first corner." },
       { icon: <Cloud size={I} />, title: "Redlining", text: "Revision clouds, red pen, highlighter and red text." },
-      { icon: <Shapes size={I} />, title: "Plan symbols", text: "Doors, windows, stairs, fixtures, furniture, trees and cars at real size." },
+      { icon: <Shapes size={I} />, title: "Plan symbols", text: "76 symbols at real size: doors, windows, stairs, ramps, lifts, fixtures, appliances, furniture, planting and drawing marks." },
     ],
   },
   {

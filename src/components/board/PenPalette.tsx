@@ -5,6 +5,8 @@ import { Brush, Eraser, Highlighter, PenLine, PenTool, Pencil, type LucideIcon }
 import { ColorWheel } from "./ColorWheel";
 import { PEN_TIPS, TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
 import { SMOOTHING_LEVELS, type Smoothing } from "@/lib/board/smoothing";
+import { darkInk } from "@/lib/board/darkMode";
+import { useDarkMode } from "@/components/ThemeToggle";
 
 const SWATCHES = ["#111827", "#ffffff", "#0f8573", "#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea580c", "#ca8a04", "#16a34a"];
 const TIP_ICONS: Record<PenTip, LucideIcon> = { pen: PenLine, pencil: Pencil, fineliner: PenTool, marker: Brush, highlighter: Highlighter };
@@ -29,7 +31,9 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
   const custom = !SWATCHES.includes(color.toLowerCase());
   // Scale the width dots so each tip's range fills the column.
   const k = Math.min(4, 22 / Math.max(...def.widths));
-  const ink = tipColor(def.id, color);
+  // The ink as the board will show it (dark mode lifts dark ink so it reads on the dark board).
+  const dark = useDarkMode();
+  const ink = dark ? darkInk(tipColor(def.id, color)) : tipColor(def.id, color);
   return (
     <div className={`${PLACE} flex gap-2`} onPointerDown={(e) => e.stopPropagation()}>
       <div className="flex flex-col gap-1 self-start rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:self-center">
@@ -106,7 +110,7 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
             <button key={w} title={`${w} px`} onClick={() => setWidth(w)}
               className={`flex h-7 w-full items-center justify-center rounded-md ${width === w ? "bg-brand-50 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
               <span className="block rounded-full" style={{
-                width: d, height: d, background: ink === "#ffffff" ? "#cbd5e1" : ink, opacity: Math.max(0.5, def.opacity),
+                width: d, height: d, background: ink === "#ffffff" && !dark ? "#cbd5e1" : ink, opacity: Math.max(0.5, def.opacity),
               }} />
             </button>
           );
@@ -141,7 +145,8 @@ const SMOOTH_ICON: Record<Smoothing, string> = {
  */
 export function PenMenuButton({ tip, color, onOpen }: { tip: PenTip | "eraser"; color: string; onOpen: () => void }) {
   const Icon = tip === "eraser" ? Eraser : TIP_ICONS[tip];
-  const ink = tip === "eraser" ? null : tipColor(tip, color);
+  const dark = useDarkMode();
+  const ink = tip === "eraser" ? null : dark ? darkInk(tipColor(tip, color)) : tipColor(tip, color);
   return (
     <div className={PLACE} onPointerDown={(e) => e.stopPropagation()}>
       <button title="Pen options" aria-label="Pen options" onClick={onOpen}

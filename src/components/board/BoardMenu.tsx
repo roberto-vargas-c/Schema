@@ -7,6 +7,7 @@ import {
   Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon,
 } from "lucide-react";
 import type { BoardPrefs, GridStyle } from "./boardPrefs";
+import { PERF_CHOICES, levelLabel, type PerfLevel } from "@/lib/board/performance";
 import type { WheelMode } from "./Canvas";
 import type { Sharing } from "./ShareDialog";
 import type { BoardElement } from "@/lib/board/types";
@@ -81,11 +82,13 @@ export const BACKGROUNDS: { color: string | null; name: string }[] = [
 ];
 
 export function BoardMenu({
-  prefs, setPref, board, onExport, onImportCsv, onImportMiro, onSaveTemplate, onShortcuts,
+  prefs, setPref, perfLevel, board, onExport, onImportCsv, onImportMiro, onSaveTemplate, onShortcuts,
   onUndo, onRedo, onSelectAll, onDuplicate, onDelete,
   canEdit, canTemplate, frameCount, hasSelection, dark, onToggleDark,
 }: {
   prefs: BoardPrefs; setPref: <K extends keyof BoardPrefs>(k: K, v: BoardPrefs[K]) => void;
+  /** The performance level in use (what "Automatic" picked, or the person's choice). */
+  perfLevel?: PerfLevel;
   board: BoardActions;
   onExport: (k: ExportKind) => void; onImportCsv: () => void; onImportMiro?: () => void; onSaveTemplate: () => void;
   onShortcuts: () => void;
@@ -227,6 +230,12 @@ export function BoardMenu({
       {toggle("Lighter pictures on big boards", <ImageDown size={16} />, prefs.autoImageQuality, (v) => setPref("autoImageQuality", v),
         "New pictures and PDF pages are made smaller as the board fills up: over 30 up to 2560 px, over 100 up to 1600 px, over 250 up to 1024 px")}
       <p className="px-3 pb-1 pt-1 text-xs text-slate-500">Shrinks new uploads as the board passes 30, 100 and 250 pictures.</p>
+      {divider}
+      {heading("Zoom and drawing speed")}
+      {PERF_CHOICES.map((c) => choice(c.label, prefs.perfMode === c.id, () => setPref("perfMode", c.id), c.hint))}
+      {prefs.perfMode === "auto" && perfLevel && (
+        <p className="px-3 pb-1 pt-1 text-xs text-slate-500">Using {levelLabel(perfLevel)} on this device and board. Bigger boards step down at 100 and 250 pictures.</p>
+      )}
     </>,
     a11y: <>
       {toggle("Reduce motion", <Wind size={16} />, prefs.reduceMotion, (v) => setPref("reduceMotion", v), "Jump instead of gliding when the view moves, and skip floating reactions")}
@@ -253,7 +262,7 @@ export function BoardMenu({
             ))}
           </div>
           {sub && (
-            <div role="menu" aria-label={subLabel} className="card max-h-[calc(100dvh-11rem)] overflow-y-auto p-1 sm:mt-[var(--sub-top)] sm:w-72"
+            <div role="menu" aria-label={subLabel} className="card max-h-[calc(100dvh-11rem)] overflow-y-auto p-1 sm:mt-[var(--sub-top)] sm:max-h-[calc(100dvh-8rem-var(--sub-top))] sm:w-72"
               style={{ ["--sub-top" as string]: `${subTop}px` }}>
               <button className="btn-ghost w-full justify-start gap-2 text-left font-medium sm:hidden" onClick={() => setSub(null)}>
                 <ChevronLeft size={16} /> {subLabel}

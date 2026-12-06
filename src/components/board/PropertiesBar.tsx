@@ -5,7 +5,7 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download } from "lucide-react";
-import { FONTS, fontFamily, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type CardElement, type ImageElement, type TableElement } from "@/lib/board/types";
+import { FONTS, fontFamily, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { QUALITIES, type Quality } from "./imageQuality";
 import { CARD_STATUS } from "./ElementNode";
@@ -16,7 +16,7 @@ export function PropertiesBar({
   selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, members = [],
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
-  onCrop?: (el: ImageElement) => void;
+  onCrop?: (el: ImageElement | VideoElement) => void;
   onQuality?: (q: Quality) => void;
   /** Groups the selection's text by theme with AI; missing when AI isn't set up. */
   onAiCluster?: () => void;
@@ -68,6 +68,7 @@ export function PropertiesBar({
   };
   const STROKES = ["#111827", "#dc2626", "#0f8573", "#2563eb", "#db2777", "#ea580c"];
   const images = selected.filter((s): s is ImageElement => s.type === "image");
+  const croppableVideo = selected.length === 1 && selected[0].type === "video" ? (selected[0] as VideoElement) : null;
   // Align / distribute: works on the selection's bounding box; connectors follow their ends.
   const movable = selected.filter((e) => e.type !== "connector" && !e.locked);
   const align = (mode: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => {
@@ -287,6 +288,7 @@ export function PropertiesBar({
       <button className="rounded-md p-1.5 hover:bg-slate-100" title={locked ? "Unlock" : "Lock"} onClick={() => setAll({ locked: !locked })}>
         {locked ? <Unlock size={16} /> : <Lock size={16} />}
       </button>
+      {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Crop and trim video" aria-label="Crop and trim video" onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
       {onDownload && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Download" aria-label="Download" onClick={onDownload}><Download size={16} /></button>}
       <button className="rounded-md p-1.5 hover:bg-slate-100" title="Duplicate (Ctrl+D)" onClick={onDuplicate}><Copy size={16} /></button>
       <button className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50" title="Delete" onClick={onDelete}><Trash2 size={16} /></button>

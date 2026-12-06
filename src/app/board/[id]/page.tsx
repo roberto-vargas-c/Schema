@@ -4,9 +4,11 @@ import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
 import { BoardApp } from "@/components/board/BoardApp";
 import { aiEnabled } from "@/lib/ai";
+import { gifSearchEnabled } from "@/lib/gifSearch";
 import { boardAccessForUser } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
 import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
+import { addedPlugins } from "@/components/board/plugins/registry";
 
 // The board zooms itself, so keep the phone from zooming the page: otherwise iOS zooms in when a text field
 // (like the board title) gets focus and stays zoomed, cropping the top bar.
@@ -35,9 +37,10 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
   // Starring needs workspace access to the board, not only a share link.
   const canStar = !!user && !!access.role && (await boardAccessForUser(user.id, board)).canView;
   const starred = canStar && !!(await db.boardStar.findUnique({ where: { userId_boardId: { userId: user!.id, boardId: board.id } } }));
-  const [folders, creator] = await Promise.all([
+  const [folders, creator, workspace] = await Promise.all([
     isMember ? db.folder.findMany({ where: { workspaceId: board.workspaceId }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
     isMember ? db.user.findUnique({ where: { id: board.createdById }, select: { name: true } }) : null,
+    db.workspace.findUnique({ where: { id: board.workspaceId }, select: { removedPlugins: true } }),
   ]);
   return (
     <BoardApp
@@ -53,9 +56,11 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
       members={members}
       realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
       ai={aiEnabled()}
+      gifSearch={gifSearchEnabled()}
       sidebar={sidebar}
       starred={canStar ? starred : null}
       folders={folders}
+      plugins={addedPlugins(workspace?.removedPlugins ?? [])}
       uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket() }}
       details={isMember ? {
         folderId: board.folderId, createdBy: creator?.name ?? null,

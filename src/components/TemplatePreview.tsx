@@ -2,6 +2,8 @@
 
 import { memo, useMemo } from "react";
 import { templateElements, type TemplateId } from "@/lib/board/templates";
+import { useDarkMode } from "@/components/ThemeToggle";
+import { forDark, SURFACE } from "@/lib/board/darkMode";
 import type { BoardElement, CardElement, ConnectorElement, ImageElement, StickerElement, TableElement } from "@/lib/board/types";
 
 const cache = new Map<string, BoardElement[]>();
@@ -44,18 +46,18 @@ function Label({ el, color, align = "center", pad = 12, valign = "middle" }: {
   );
 }
 
-const dark = (hex: string) => {
+const isDarkFill = (hex: string) => {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (!m) return false;
   const n = parseInt(m[1], 16);
   return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 150;
 };
-const ink = (fill: string) => (dark(fill) ? "#ffffff" : "#1f2937");
+const ink = (fill: string) => (isDarkFill(fill) ? "#ffffff" : "#1f2937");
 
-function Shape({ el, byId }: { el: BoardElement; byId: Map<string, BoardElement> }) {
+function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardElement>; P: typeof SURFACE.light }) {
   switch (el.type) {
     case "frame":
-      return <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={el.fill} stroke="#cbd5e1" strokeWidth={2} />;
+      return <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={el.fill} stroke={P.rule} strokeWidth={2} />;
     case "sticky":
       return (
         <g>
@@ -101,10 +103,10 @@ function Shape({ el, byId }: { el: BoardElement; byId: Map<string, BoardElement>
       const c = el as CardElement;
       return (
         <g>
-          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill="#ffffff" stroke="#e2e8f0" strokeWidth={2} />
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={P.paper} stroke={P.line} strokeWidth={2} />
           <rect x={el.x} y={el.y} width={8} height={el.height} fill={el.stroke} />
-          <text x={el.x + 24} y={el.y + 36} fontSize={el.fontSize ?? 16} fill="#1f2937" fontFamily="ui-sans-serif, system-ui, sans-serif">{el.text}</text>
-          <rect x={el.x + 24} y={el.y + el.height - 36} width={70} height={20} rx={10} fill={c.status === "done" ? "#bbf7d0" : c.status === "doing" ? "#bfdbfe" : "#e2e8f0"} />
+          <text x={el.x + 24} y={el.y + 36} fontSize={el.fontSize ?? 16} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{el.text}</text>
+          <rect x={el.x + 24} y={el.y + el.height - 36} width={70} height={20} rx={10} fill={c.status === "done" ? "#bbf7d0" : c.status === "doing" ? "#bfdbfe" : P.line} />
         </g>
       );
     }
@@ -114,13 +116,13 @@ function Shape({ el, byId }: { el: BoardElement; byId: Map<string, BoardElement>
       const rh = el.height / rows, cw = el.width / cols;
       return (
         <g>
-          <rect x={el.x} y={el.y} width={el.width} height={el.height} fill="#ffffff" stroke="#94a3b8" strokeWidth={2} />
-          {t.header && <rect x={el.x} y={el.y} width={el.width} height={rh} fill="#f1f5f9" />}
-          {Array.from({ length: rows - 1 }, (_, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + (i + 1) * rh} y2={el.y + (i + 1) * rh} stroke="#cbd5e1" strokeWidth={1.5} />)}
-          {Array.from({ length: cols - 1 }, (_, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + (i + 1) * cw} x2={el.x + (i + 1) * cw} stroke="#cbd5e1" strokeWidth={1.5} />)}
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={P.paper} stroke={P.faint} strokeWidth={2} />
+          {t.header && <rect x={el.x} y={el.y} width={el.width} height={rh} fill={P.header} />}
+          {Array.from({ length: rows - 1 }, (_, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + (i + 1) * rh} y2={el.y + (i + 1) * rh} stroke={P.rule} strokeWidth={1.5} />)}
+          {Array.from({ length: cols - 1 }, (_, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + (i + 1) * cw} x2={el.x + (i + 1) * cw} stroke={P.rule} strokeWidth={1.5} />)}
           {t.cells.map((row, r) => row.map((cell, c) => cell && (
             <text key={`${r}-${c}`} x={el.x + c * cw + 8} y={el.y + r * rh + rh * 0.66} fontSize={(el.fontSize ?? 14)} fontWeight={r === 0 && t.header ? 600 : 400}
-              fill="#334155" fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
+              fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
           )))}
         </g>
       );
@@ -128,8 +130,8 @@ function Shape({ el, byId }: { el: BoardElement; byId: Map<string, BoardElement>
     case "doc":
       return (
         <g>
-          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill="#ffffff" stroke="#cbd5e1" strokeWidth={2} />
-          {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i === 0 ? 0.6 : i % 3 === 2 ? 0.7 : 1)} height={i === 0 ? 18 : 10} rx={4} fill={i === 0 ? "#334155" : "#e2e8f0"} />)}
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i === 0 ? 0.6 : i % 3 === 2 ? 0.7 : 1)} height={i === 0 ? 18 : 10} rx={4} fill={i === 0 ? P.muted : P.line} />)}
         </g>
       );
     case "image":
@@ -158,6 +160,8 @@ function Shape({ el, byId }: { el: BoardElement; byId: Map<string, BoardElement>
 
 /** A drawing of a built-in template's board, for the gallery. */
 export const TemplatePreview = memo(function TemplatePreview({ id, className }: { id: TemplateId; className?: string }) {
+  // Drawn the way the board will show it, so in dark mode the preview is dark too.
+  const dark = useDarkMode();
   const { els, box, byId } = useMemo(() => {
     const els = previewElements(id);
     const solid = els.filter((e) => e.type !== "connector");
@@ -166,12 +170,13 @@ export const TemplatePreview = memo(function TemplatePreview({ id, className }: 
     const pad = 40;
     const box = solid.length ? { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 } : { x: 0, y: 0, w: 400, h: 300 };
     // connectors are drawn under the shapes they join
-    const ordered = [...els.filter((e) => e.type === "frame"), ...els.filter((e) => e.type === "connector"), ...els.filter((e) => e.type !== "frame" && e.type !== "connector")];
+    const ordered = [...els.filter((e) => e.type === "frame"), ...els.filter((e) => e.type === "connector"), ...els.filter((e) => e.type !== "frame" && e.type !== "connector")]
+      .map((e) => (dark ? forDark(e) : e));
     return { els: ordered, box, byId: new Map(els.map((e) => [e.id, e])) };
-  }, [id]);
+  }, [id, dark]);
   return (
     <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={className} preserveAspectRatio="xMidYMid meet" aria-hidden>
-      {els.map((e) => <Shape key={e.id} el={e} byId={byId} />)}
+      {els.map((e) => <Shape key={e.id} el={e} byId={byId} P={dark ? SURFACE.dark : SURFACE.light} />)}
     </svg>
   );
 });

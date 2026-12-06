@@ -18,8 +18,15 @@ export type PluginContext = {
   select: (ids: string[]) => void;
   /** Moves the view to show these elements. */
   focus: (els: BoardElement[]) => void;
+  /**
+   * Shows els as a ghost under the pointer until a click puts them down (Esc cancels): the first one centered on the
+   * pointer, the rest where they sit relative to it. They are sized to the zoom like other new items unless keepSize.
+   */
+  place: (els: BoardElement[], opts?: { keepSize?: boolean; onPlaced?: (placed: BoardElement[]) => void }) => void;
   toast: (msg: string) => void;
   upload: (blob: Blob, name: string) => Promise<string>;
+  /** Downloads a picture by its link (a pasted <img> source); null when that fails or it isn't a picture. */
+  fetchImage: (src: string) => Promise<File | null>;
   boardScale: BoardScale;
   unit: Unit;
   user: { id: string; name: string } | null;
