@@ -41,6 +41,7 @@ import { PEN_TIPS, type PenTip } from "@/lib/board/penTips";
 import { assetIdOf, setThumbUploader, thumbFromBlob } from "./imageCache";
 import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQuality, QUALITIES, type Quality } from "./imageQuality";
 import { CropDialog, applyCrop } from "./CropDialog";
+import { VideoPlayer } from "./VideoPlayer";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
@@ -607,7 +608,7 @@ export function BoardApp(p: BoardAppProps) {
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const openDocEl = openDoc ? (elements.find((e) => e.id === openDoc && e.type === "doc") as DocElement | undefined) : undefined;
   const addDoc = () => { setPlacing(makeElement("doc", -130, -160)); setTool("select"); };
-  const croppingEl = cropping ? (elements.find((e) => e.id === cropping) as ImageElement | undefined) : undefined;
+  const croppingEl = cropping ? (elements.find((e) => e.id === cropping && (e.type === "image" || e.type === "video")) as ImageElement | VideoElement | undefined) : undefined;
   const insideMapEl = insideMap ? (elements.find((e) => e.id === insideMap && e.type === "image") as ImageElement | undefined) : undefined;
   /** Redraws a site map for its new view (same place and size on the board), with its scale and caption. */
   const applySiteView = async (el: ImageElement, view: SiteView) => {
@@ -1807,7 +1808,11 @@ export function BoardApp(p: BoardAppProps) {
       )}
       {croppingEl && (
         <CropDialog el={croppingEl} onClose={() => setCropping(null)}
-          onApply={(c) => { api.update(croppingEl.id, applyCrop(croppingEl, c) as Partial<BoardElement>); setCropping(null); }} />
+          onApply={(c, trim) => {
+            const patch = applyCrop(croppingEl, c) as Partial<BoardElement>;
+            api.update(croppingEl.id, croppingEl.type === "video" ? { ...patch, trim } as Partial<BoardElement> : patch);
+            setCropping(null);
+          }} />
       )}
       {playingVideo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={() => setPlayingVideo(null)}>
@@ -1816,8 +1821,7 @@ export function BoardApp(p: BoardAppProps) {
               <span className="truncate font-medium">{playingVideo.name || "Video"}</span>
               <button className="btn-ghost text-white hover:bg-white/10" onClick={() => setPlayingVideo(null)}><X size={16} /></button>
             </div>
-            <video src={playingVideo.src} controls autoPlay playsInline className="max-h-[80vh] w-full rounded-lg bg-black"
-              controlsList={canEdit ? undefined : "nodownload"} onContextMenu={canEdit ? undefined : (e) => e.preventDefault()} />
+            <VideoPlayer el={playingVideo} canEdit={canEdit} />
           </div>
         </div>
       )}
