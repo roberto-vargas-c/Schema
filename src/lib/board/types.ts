@@ -62,6 +62,8 @@ export type RoomProgram = { name: string; area: number; count?: number; group?: 
 export type Material = { code: string; name: string; finish?: string; supplier?: string; cost?: number; color: string; texture?: string };
 /** Where a bundled material texture is served from. */
 export const textureUrl = (id: string) => `/textures/${id}.webp`;
+/** Its 96 px copy, for pickers. */
+export const textureThumbUrl = (id: string) => `/textures/thumbs/${id}.webp`;
 export type Verdict = "approved" | "revise" | "question";
 export type Precedent = { title: string; architect?: string; year?: string; source?: string; credit?: string; tags: string[] };
 

@@ -15,7 +15,11 @@ L.record('materials', {
     await p.keyboard.press('Escape'); P = await at(p);
     for (const [, pts] of ROOMS) { await p.keyboard.press('a'); for (const pt of pts) { await p.mouse.click(...P(...pt)); await p.waitForTimeout(120); } await p.keyboard.press('Enter'); await p.waitForTimeout(300); await p.keyboard.press('Escape'); }
     await p.click('button[title="Plug-ins: tracing paper, site analysis…"]'); await p.click('button:has-text("Material board")');
-    for (const name of ['Oak flooring', 'Ceramic tile', 'Lime plaster']) { await p.click(`button[title="${name}"]`); await p.click('button:has-text("Add swatch")'); await p.waitForTimeout(1200); }
+    // each swatch follows the pointer as a ghost until a click puts it down, in a row below the plan
+    for (const [i, name] of ['Oak flooring', 'Ceramic tile', 'Lime plaster'].entries()) {
+      await p.click(`button[title^="${name},"]`); await p.click('button:has-text("Place swatch")');
+      await p.mouse.move(...P(200 + i * 300, 900), { steps: 4 }); await p.mouse.click(...P(200 + i * 300, 900)); await p.waitForTimeout(1200);
+    }
     await p.keyboard.press('Escape'); await p.click('button[title="Fit to content"]');
     await p.waitForTimeout(5000);
     return url;

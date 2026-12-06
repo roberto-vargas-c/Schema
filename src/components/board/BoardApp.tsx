@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
-import { makeElement, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
+import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -876,6 +876,7 @@ export function BoardApp(p: BoardAppProps) {
     boardScale: session.boardScale ?? null, user: p.user ? { id: p.user.id, name: p.user.name } : null,
     center: () => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 },
     focus: (els) => { const b = unionRect(els.map(elBounds)); if (b && canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); },
+    place: (els, o) => { if (els.length) { setPlacingState({ el: els[0], with: els.slice(1), ...o }); setSelection([]); setTool("select"); } },
   } : null;
   const [moreOpen, setMoreOpen] = useState(false);
   const isPhone = useIsPhone();
@@ -940,8 +941,13 @@ export function BoardApp(p: BoardAppProps) {
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     try { placeTemplate(await stickerTemplate(pk), c); } catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
   }, [placeTemplate, stickerTemplate]);
-  // Something picked from a menu follows the pointer as a ghost until a click puts it down (Esc cancels).
-  const [placing, setPlacing] = useState<BoardElement | null>(null);
+  // Something picked from a menu follows the pointer as a ghost until a click puts it down (Esc cancels). A plug-in can put
+  // down a group (a swatch and its caption), keep its own size, and hear where it went.
+  const [placingState, setPlacingState] = useState<{
+    el: BoardElement; with?: BoardElement[]; keepSize?: boolean; onPlaced?: (els: BoardElement[]) => void;
+  } | null>(null);
+  const placing = placingState?.el ?? null;
+  const setPlacing = useCallback((el: BoardElement | null) => setPlacingState(el ? { el } : null), []);
   const [coarsePointer, setCoarsePointer] = useState(false);
   useEffect(() => { setCoarsePointer(window.matchMedia?.("(pointer: coarse)").matches ?? false); }, []);
   // Safari on iPhone ignores user-scalable=no, so stop page pinch-zoom here (the canvas handles its own pinch first).
@@ -950,11 +956,24 @@ export function BoardApp(p: BoardAppProps) {
     document.addEventListener("gesturestart", stop);
     return () => document.removeEventListener("gesturestart", stop);
   }, []);
-  const onPlace = (at: { x: number; y: number }, sized: BoardElement) => {
-    if (!placing) return;
-    const el = placeTemplate(sized, at);
-    if (el.type === "doc") setOpenDoc(el.id);
+  const onPlace = (at: { x: number; y: number }, sized: BoardElement, withEls: BoardElement[]) => {
+    if (!placingState) return;
+    const { onPlaced } = placingState;
     setPlacing(null);
+    if (!withEls.length) {
+      const el = placeTemplate(sized, at);
+      if (el.type === "doc") setOpenDoc(el.id);
+      onPlaced?.([el]);
+      return;
+    }
+    // A group: each part where the ghost showed it, with new ids and a group of its own.
+    const z = Date.now(), groupId = newId();
+    const els = [sized, ...withEls].map((e, i) => ({
+      ...e, id: newId(), x: at.x + e.x, y: at.y + e.y, z: z + i, ...(e.groupId ? { groupId } : {}),
+    }) as BoardElement);
+    api.add(els);
+    setSelection(els.map((e) => e.id));
+    onPlaced?.(els);
   };
   const addImageFile = useCallback((f: File, at?: { x: number; y: number }) => addFiles([f], at), [addFiles]);
 
@@ -1293,6 +1312,8 @@ export function BoardApp(p: BoardAppProps) {
         onOpenVideo={(el) => setPlayingVideo(el)}
         onOpenDoc={(id) => setOpenDoc(id)}
         placing={placing}
+        placingWith={placingState?.with}
+        placingKeepsSize={placingState?.keepSize}
         showAuthors={showAuthors}
         grid={prefs.grid}
         background={session.background}
