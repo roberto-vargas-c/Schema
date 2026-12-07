@@ -133,6 +133,38 @@ export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElemen
   return { points: [s.x, s.y, s.x, my, e.x, my, e.x, e.y], bezier: false };
 }
 
+/**
+ * Points along a connector's drawn line, for hit tests: the corners of a straight or elbow line,
+ * and samples along a curved one (its control points can sit well off the curve).
+ */
+export function connectorSamples(c: ConnectorElement, byId: Map<string, BoardElement>): { x: number; y: number }[] {
+  const { points: p, bezier } = connectorPath(c, byId);
+  if (!bezier || p.length < 8) {
+    const out = [];
+    for (let i = 0; i + 1 < p.length; i += 2) out.push({ x: p[i], y: p[i + 1] });
+    return out;
+  }
+  const out = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24, u = 1 - t;
+    const a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+    out.push({ x: a * p[0] + b * p[2] + d * p[4] + e * p[6], y: a * p[1] + b * p[3] + d * p[5] + e * p[7] });
+  }
+  return out;
+}
+
+/**
+ * Whether a selection box picks up a connector: when its whole line is inside the box, or when the
+ * items at both of its ends are picked up too (so a mind map or flowchart comes along with its links).
+ */
+export function marqueeTakesConnector(
+  c: ConnectorElement, box: Rect, byId: Map<string, BoardElement>, picked: Set<string>,
+): boolean {
+  if (c.from.id && c.to.id && picked.has(c.from.id) && picked.has(c.to.id)) return true;
+  const inBox = (q: { x: number; y: number }) => q.x >= box.x && q.x <= box.x + box.width && q.y >= box.y && q.y <= box.y + box.height;
+  return connectorSamples(c, byId).every(inBox);
+}
+
 /** A number CSS can parse: no exponent notation (`1e-7`), which JavaScript prints for tiny or huge values. */
 export const cssNum = (n: number, digits = 3) => (Number.isFinite(n) ? Number(n.toFixed(digits)).toString() : "0");
 
