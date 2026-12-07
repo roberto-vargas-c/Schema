@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download } from "lucide-react";
-import { FONTS, fontFamily, CONNECTOR_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus } from "lucide-react";
+import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { QUALITIES, type Quality } from "./imageQuality";
 import { CARD_STATUS } from "./ElementNode";
@@ -98,6 +98,31 @@ export function PropertiesBar({
   const item = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100 disabled:opacity-40";
   const label = (t: string) => <div className="px-2 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">{t}</div>;
   const textual = movable.filter((e) => e.text);
+  // Thickness of connectors and drawn strokes (pen, pencil…): presets, and for drawings steps that keep
+  // the strokes' widths relative to each other.
+  const lines = selected.filter((e) => e.type === "connector" || e.type === "pen");
+  const drawingsOnly = lines.length === selected.length && lines.some((e) => e.type === "pen");
+  const widthOf = (e: BoardElement) => (e.type === "pen" ? (e as PenElement).strokeWidth : e.weight ?? 2);
+  const setWidths = (w: (e: BoardElement) => number) =>
+    api.updateMany(lines.map((e) => ({ id: e.id, patch: (e.type === "pen" ? { strokeWidth: w(e) } : { weight: w(e) }) as Partial<BoardElement> })));
+  const step = (k: number) => setWidths((e) => Math.min(40, Math.max(0.5, Math.round(widthOf(e) * k * 4) / 4)));
+  const thickness = (steps: boolean) => (<>
+    {label("Thickness")}
+    <div className="flex gap-1 px-2">
+      {LINE_WEIGHTS.map(({ weight, label: l }) => (
+        <button key={weight} title={`${l} line`} aria-label={`${l} line`} onClick={() => setWidths(() => weight)}
+          className={`flex h-9 w-9 items-center justify-center rounded-md ${lines.every((e) => widthOf(e) === weight) ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
+          <svg width="24" height="20" viewBox="0 0 24 20"><path d="M5 10 H19" stroke="currentColor" strokeWidth={Math.min(weight, 8) * 0.8 + 0.6} strokeLinecap="round" /></svg>
+        </button>
+      ))}
+    </div>
+    {steps && (
+      <div className="flex gap-1 px-1 pt-1">
+        <button className={item} title="Make every selected line a little thinner" onClick={() => step(0.75)}><Minus size={15} /> Thinner</button>
+        <button className={item} title="Make every selected line a little thicker" onClick={() => step(4 / 3)}><Plus size={15} /> Thicker</button>
+      </div>
+    )}
+  </>);
 
   return (
     <div ref={barRef} className="absolute left-3 right-3 top-[4.25rem] z-10 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-lg sm:left-1/2 sm:right-auto sm:top-16 sm:flex-nowrap sm:-translate-x-1/2">
@@ -124,6 +149,7 @@ export function PropertiesBar({
             {showFill && (<>{label("Fill")}<div className="flex flex-wrap items-center gap-1.5 px-2">{fillColors.map((c) => sw(c, first.fill === c, () => setAll({ fill: c })))}{custom("fill", fillColors)}</div></>)}
             {showStroke && (<>{label(only("text") ? "Text color" : "Line color")}<div className="flex flex-wrap items-center gap-1.5 px-2">{STROKES.map((c) => sw(c, first.stroke === c, () => setAll({ stroke: c })))}{custom("stroke", STROKES)}</div></>)}
             {wheelFor && <div className="px-2 pt-2"><ColorWheel value={first[wheelFor].startsWith("#") ? first[wheelFor] : "#111827"} onChange={(c) => setAll({ [wheelFor]: c })} /></div>}
+            {drawingsOnly && thickness(true)}
             {!only("connector") && (<>{label("Transparency")}
               <label className="flex items-center gap-2 px-2 pb-1 text-xs text-slate-500">
                 <input type="range" min={5} max={100} step={5} className="flex-1" value={Math.round((first.opacity ?? 1) * 100)}
@@ -178,15 +204,7 @@ export function PropertiesBar({
                 </button>
               ))}
             </div>
-            {label("Thickness")}
-            <div className="flex gap-1 px-2">
-              {CONNECTOR_WEIGHTS.map(({ weight, label: l }) => (
-                <button key={weight} title={`${l} line`} aria-label={`${l} line`} onClick={() => setAll({ weight })}
-                  className={`flex h-9 w-9 items-center justify-center rounded-md ${(first.weight ?? 2) === weight ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
-                  <svg width="24" height="20" viewBox="0 0 24 20"><path d="M5 10 H19" stroke="currentColor" strokeWidth={Math.min(weight, 8) * 0.8 + 0.6} strokeLinecap="round" /></svg>
-                </button>
-              ))}
-            </div>
+            {thickness(false)}
             <div className="mt-1 border-t border-slate-100 pt-1">
               <button className={item} title="Arrow direction" onClick={() => {
                 const c = first as ConnectorElement;

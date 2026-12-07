@@ -118,8 +118,8 @@ export interface ConnectorElement extends BaseElement {
 
 export type ConnectorStyle = "straight" | "curved" | "elbow";
 
-/** The line thicknesses offered for connectors; 2 is the default. */
-export const CONNECTOR_WEIGHTS = [
+/** The line thicknesses offered for selected connectors and drawings; 2 is a connector's default. */
+export const LINE_WEIGHTS = [
   { weight: 1, label: "Thin" },
   { weight: 2, label: "Regular" },
   { weight: 4, label: "Medium" },
