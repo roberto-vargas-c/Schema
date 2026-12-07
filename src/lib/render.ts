@@ -247,7 +247,8 @@ export async function upscale(o: { image: string; prompt: string }, c: Creds) {
   });
 }
 
-// Free calls that need a valid key: listing the key's Mystic tasks (documented, answers 200 with { data: [...] }), and FLUX.2 Klein's.
+// Free calls that need a valid key: listing the key's Mystic tasks (documented, answers 200 with { data: [...] }, or 404 when the key
+// has made none), and FLUX.2 Klein's.
 const KEY_CHECKS = ["/v1/ai/mystic", "/v1/ai/text-to-image/flux-2-klein"];
 
 /**
@@ -267,6 +268,9 @@ export async function magnificKeyWorks(key: string): Promise<boolean> {
     }
     if (res.ok) return true;
     const detail = await res.text().catch(() => "");
+    // Magnific answers a list with nothing in it with a JSON 404 ("not found"), as for a new key that has made no tasks yet. It
+    // checks the key first (a wrong or missing key gets 401), so a JSON 404 from a list means the key was accepted.
+    if (res.status === 404 && /json/i.test(res.headers.get("content-type") ?? "")) return true;
     console.error("[render] magnific key check", path, res.status, detail.slice(0, 500));
     if (res.status === 401) return false;
     if (res.status === 403) {
