@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { RENDER_STYLES, costOf, type RenderKind } from "@/lib/board/render";
+import { RENDER_MODELS, RENDER_STYLES, costOf, modelFor, type RenderKind } from "@/lib/board/render";
 import { RenderError, dataUri, render, repaint, upscale } from "@/lib/render";
 import { PER_DAY, credsFor, usageSummary, usedToday } from "@/lib/renderUsage";
 
@@ -18,6 +18,7 @@ const fields = z.object({
   fidelity: z.enum(["exact", "balanced", "free"]).default("balanced"),
   count: z.coerce.number().int().min(1).max(4).default(1),
   aspect: z.string().regex(/^\d{1,2}:\d{1,2}$/).default("1:1"),
+  model: z.enum(RENDER_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
 });
 
 /**
@@ -40,7 +41,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 /**
- * Makes AI renders (and upscales, with Magnific). A form with the action, prompt, style, fidelity, count and aspect, and the pictures:
+ * Makes AI renders (and upscales, with Magnific). A form with the action, prompt, style, fidelity, count, aspect and, with Magnific, the
+ * model (see RENDER_MODELS; one that can't do the action falls back to the default), and the pictures:
  * `image` (the selection as the board shows it, or the picture to change), optionally `reference` (a picture whose look to match),
  * `mask` (white where to repaint) and `marked` (the picture with the part to repaint highlighted, for Magnific, which has no masks).
  * Answers with the new pictures as data URIs (the board uploads them like any other picture) and the estimated cost.
@@ -55,7 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const parsed = fields.safeParse(Object.fromEntries(["action", "prompt", "style", "fidelity", "count", "aspect"].flatMap((k) => {
+  const parsed = fields.safeParse(Object.fromEntries(["action", "prompt", "style", "fidelity", "count", "aspect", "model"].flatMap((k) => {
     const v = form.get(k);
     return typeof v === "string" && v !== "" ? [[k, v]] : [];
   })));
@@ -63,6 +65,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const f = parsed.data;
   if (f.action === "upscale") f.count = 1;
   const kind: RenderKind = f.action === "vary" ? "variation" : f.action;
+  const model = creds.provider === "magnific" && kind !== "upscale" ? modelFor(kind, f.model).id : undefined;
 
   const picture = async (name: string) => {
     const file = form.get(name);
@@ -89,12 +92,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     const withReference = f.action === "render" && !!reference;
     const images = f.action === "upscale" ? await upscale({ image, prompt: f.prompt }, creds)
-      : f.action === "edit" ? await repaint({ image, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count }, creds)
+      : f.action === "edit" ? await repaint({ image, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count, model }, creds)
       : await render({
         image, reference: f.action === "render" ? reference : undefined, aspect: f.aspect, count: f.count,
-        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary",
+        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary", model,
       }, creds);
-    const each = costOf(creds.provider, kind, withReference);
+    const each = costOf(creds.provider, kind, withReference, model);
     const cost = { credits: each.credits != null ? each.credits * images.length : null, cents: each.cents != null ? each.cents * images.length : null };
     await db.renderUse.create({
       data: { userId, boardId: id, kind, provider: creds.provider, images: images.length, credits: cost.credits, cents: cost.cents, own: !!creds.own },

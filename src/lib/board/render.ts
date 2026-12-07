@@ -63,16 +63,48 @@ export function renderCaption(kind: "render" | "variation" | "edit" | "upscale",
 export type RenderKind = "render" | "variation" | "edit" | "upscale";
 export type Cost = { credits?: number; cents?: number };
 
+/** A Magnific model someone can pick in the panel: what it does (render a drawing, repaint a picture) and its credits a picture. */
+export type RenderModel = {
+  id: string; name: string; hint: string; uses: ("render" | "edit")[];
+  /** Credits a picture, from Magnific's published table; with a style reference when it charges more for one. */
+  credits: number; withReference?: number;
+};
+
 /**
- * What one picture is estimated to cost. Magnific: its published credit table (magnific.com/ai/docs/ai-image-generator-credits):
- * Mystic 50 a picture, 100 with a style reference (variations always use one), FLUX.2 Klein 10 to 45 (counted as 45); it publishes no
- * credit figure for the upscaler. fal.ai: its prices in US cents (Nano Banana edit $0.04, FLUX Fill about $0.09 at 1536 px).
+ * The Magnific models offered, first the default for renders. Credits from magnific.com/ai/docs/ai-image-generator-credits; where it
+ * gives a range (FLUX.2 Pro 50 to 175, FLUX.2 Klein 10 to 45) the top of it is counted.
  */
-export function costOf(provider: "magnific" | "fal", kind: RenderKind, withReference = false): Cost {
+export const RENDER_MODELS: RenderModel[] = [
+  { id: "mystic", name: "Mystic", uses: ["render"], credits: 50, withReference: 100,
+    hint: "Magnific's own model. Keeps closest to the drawing's lines (Follow the drawing sets how close), natural light and materials." },
+  { id: "mystic-super-real", name: "Mystic Super Real", uses: ["render"], credits: 50, withReference: 100,
+    hint: "Mystic tuned for the most photographic result. Strongest on medium and close views." },
+  { id: "flux-2-pro", name: "FLUX.2 Pro", uses: ["render", "edit"], credits: 175,
+    hint: "Black Forest Labs' best model. Follows written instructions well, and the most detail. Up to 1440 px." },
+  { id: "seedream-4.5", name: "Seedream 4.5", uses: ["render", "edit"], credits: 50,
+    hint: "ByteDance's model. Strong on materials and context, large pictures (about 2K)." },
+  { id: "flux-2-klein", name: "FLUX.2 Klein", uses: ["render", "edit"], credits: 45,
+    hint: "Fast and cheap. Good for quick tries and small repaints." },
+];
+export const DEFAULT_MODEL = { render: "mystic", edit: "flux-2-klein" } as const;
+export const modelById = (id: string | undefined) => RENDER_MODELS.find((m) => m.id === id);
+/** The model to use for an action: the one asked for if it can do that, else the default. */
+export function modelFor(kind: RenderKind, id: string | undefined): RenderModel {
+  const use = kind === "edit" ? "edit" : "render";
+  const m = modelById(id);
+  return m && m.uses.includes(use) ? m : modelById(DEFAULT_MODEL[use])!;
+}
+
+/**
+ * What one picture is estimated to cost. Magnific: its published credit table, per model (see RENDER_MODELS; Mystic variations always
+ * use a style reference); it publishes no credit figure for the upscaler. fal.ai: its prices in US cents (Nano Banana edit $0.04, FLUX
+ * Fill about $0.09 at 1536 px).
+ */
+export function costOf(provider: "magnific" | "fal", kind: RenderKind, withReference = false, model?: string): Cost {
   if (provider === "fal") return kind === "upscale" ? {} : { cents: kind === "edit" ? 9 : 4 };
   if (kind === "upscale") return {};
-  if (kind === "edit") return { credits: 45 };
-  return { credits: kind === "variation" || withReference ? 100 : 50 };
+  const m = modelFor(kind, model);
+  return { credits: (kind === "variation" || withReference) && m.withReference ? m.withReference : m.credits };
 }
 
 /** "≈ 100 credits", "≈ $0.08" or "" for a number of pictures. */
