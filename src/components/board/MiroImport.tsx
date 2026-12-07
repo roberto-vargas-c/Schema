@@ -1,7 +1,12 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { X, Loader2, Link2, Unlink } from "lucide-react";
-import type { BoardElement, ConnectorElement } from "@/lib/board/types";
+import { makeElement, type BoardElement, type ConnectorElement, type EmbedElement, type ImageElement } from "@/lib/board/types";
+import { miroDocLayout, type MiroDocument } from "@/lib/board/miro";
+import { PDF_MAX_PAGES } from "@/lib/board/pdfPages";
+import { formatBytes } from "@/lib/board/folder";
+import { getQuality, pdfSideFor } from "./imageQuality";
+import { downloadUrl } from "./downloads";
 
 type MiroConnection = { id: string; teamId: string; teamName: string | null };
 
@@ -145,6 +150,114 @@ export async function copyMiroImages(
   return { elements: elements.filter((e) => !drop.has(e.id)).map((e) => byId.get(e.id)!), failed, firstError };
 }
 
+/** Calls the copy route a few times when Miro or the server is busy or briefly failing. */
+async function copyFromMiro(url: string, body: object): Promise<Record<string, unknown> & { error?: string }> {
+  let res: Response | null = null, j: Record<string, unknown> & { error?: string } = {};
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 1500 * 2 ** (attempt - 1)));
+    res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    j = res ? await res.json().catch(() => ({})) : {};
+    if (res && (res.ok || (res.status !== 429 && res.status < 500))) break;
+  }
+  if (!res?.ok) throw new Error(j.error ?? (res ? `the server answered ${res.status}` : "no connection"));
+  return j;
+}
+
+/** Stores one rendered page with the board (rendered pages are small enough to go up in one request). */
+async function uploadPage(schemaBoardId: string, q: string, blob: Blob): Promise<string> {
+  const res = await fetch(`/api/boards/${schemaBoardId}/assets${q}`, { method: "POST", headers: { "content-type": blob.type, "x-file-size": String(blob.size) }, body: blob });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.url) throw new Error(j.error ?? `Upload failed (${res.status})`);
+  return j.url as string;
+}
+
+/**
+ * Copies the documents on a Miro board (one request each) and puts them where Miro had them. A PDF becomes a PDF item, its
+ * first page, that expands into all its pages; one Miro showed with all its pages laid out comes over expanded, its pages in
+ * the same grid. Other files become file cards. Rendering happens here, in the browser, which has the PDF reader; the server
+ * only copies the file. A document that can't be copied is left as a labelled box, so the person sees what to bring over.
+ */
+export async function copyMiroDocuments(
+  schemaBoardId: string, miroBoardId: string, elements: BoardElement[], documents: MiroDocument[],
+  opts: { q?: string; token?: string; onProgress?: (msg: string) => void; shouldStop?: () => boolean } = {},
+): Promise<{ elements: BoardElement[]; failed: number; firstError?: string }> {
+  const q = opts.q ?? "";
+  const swap = new Map<string, BoardElement[]>();
+  let failed = 0, firstError: string | undefined;
+  // Pages a bit below full size, so each is a compressed picture that uploads in one request.
+  const side = Math.min(3000, pdfSideFor(getQuality()));
+  for (const [i, doc] of documents.entries()) {
+    const el = elements.find((e) => e.id === doc.elementId);
+    if (!el) continue;
+    const tag = documents.length > 1 ? ` ${i + 1}/${documents.length}` : "";
+    try {
+      if (opts.shouldStop?.()) throw new Error("stopped");
+      opts.onProgress?.(`Copying ${doc.name}${tag}…`);
+      const j = await copyFromMiro(`/api/boards/${schemaBoardId}/import/miro/image${q}`, { board: miroBoardId, url: doc.miroUrl, token: opts.token, document: true });
+      const src = String(j.src ?? ""), type = String(j.type ?? "");
+      if (!src) throw new Error("Miro didn't give the file");
+      const name = doc.name.replace(/\.pdf$/i, "");
+      const res = await fetch(downloadUrl(src, `${name}.pdf`, schemaBoardId, new URLSearchParams(q).get("share")));
+      const bytes = res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+      const isPdf = type === "application/pdf" || (!!bytes && new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-");
+      if (!isPdf || !bytes) {
+        // Not a PDF: a file card, like a file dropped on the board.
+        const card = makeElement("embed", el.x, el.y, { width: Math.max(240, Math.min(el.width, 420)), height: 96, z: el.z }) as EmbedElement;
+        card.url = `${src}?name=${encodeURIComponent(doc.name)}`;
+        card.title = doc.name;
+        card.site = [doc.name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toUpperCase() ?? (type.split("/").pop() || "File").toUpperCase().slice(0, 12), typeof j.size === "number" ? formatBytes(j.size) : ""].filter(Boolean).join(" · ");
+        swap.set(el.id, [card]);
+        continue;
+      }
+      opts.onProgress?.(`Reading ${doc.name}${tag}…`);
+      const { openPdf } = await import("./pdfImport");
+      const pdf = await openPdf(bytes, PDF_MAX_PAGES);
+      try {
+        const layout = miroDocLayout({ x: el.x, y: el.y, width: el.width, height: el.height }, pdf.sizes);
+        const pages: { w: number; h: number; src?: string }[] = pdf.sizes.map((s) => ({ w: s.w, h: s.h }));
+        const render = async (n: number) => {
+          opts.onProgress?.(`${doc.name}${tag}: page ${n} of ${layout.expanded ? pages.length : 1}…`);
+          return uploadPage(schemaBoardId, q, await pdf.render(n, side));
+        };
+        const cover = { ...el, ...layout.cover } as ImageElement;
+        cover.src = await render(1);
+        cover.plan = { name, page: 1, paperWidthPt: pages[0].w, source: src };
+        const out: BoardElement[] = [cover];
+        if (pages.length > 1) {
+          cover.plan.pages = pages;
+          if (pdf.numPages > PDF_MAX_PAGES) cover.plan.totalPages = pdf.numPages;
+        }
+        if (layout.expanded) {
+          // Laid out as Miro showed it: every page rendered now, each a picture that belongs to the item (Collapse gathers them).
+          for (const cell of layout.pages) {
+            if (opts.shouldStop?.()) throw new Error("stopped");
+            const url = await render(cell.page);
+            pages[cell.page - 1].src = url;
+            const pg = makeElement("image", cell.x, cell.y, { width: cell.width, height: cell.height, fill: "transparent", stroke: "transparent", z: (el.z ?? 0) + cell.page / 1000 }) as ImageElement;
+            pg.src = url;
+            pg.plan = { name, page: cell.page, paperWidthPt: pages[cell.page - 1].w, of: cover.id, source: src };
+            if (el.rotation) pg.rotation = el.rotation;
+            out.push(pg);
+          }
+          cover.plan.expanded = true;
+        }
+        swap.set(el.id, out);
+      } finally {
+        pdf.destroy();
+      }
+    } catch (e) {
+      failed++;
+      firstError ??= e instanceof Error ? e.message : "failed";
+      // The place it had stays marked, with its name.
+      swap.set(el.id, [makeElement("rect", el.x, el.y, {
+        width: el.width, height: el.height, z: el.z, text: `${doc.name} (couldn't copy from Miro)`, fontSize: Math.max(12, Math.min(28, el.width / 16)),
+        fill: "#f8fafc", stroke: "#94a3b8",
+      })]);
+    }
+  }
+  return { elements: elements.flatMap((e) => swap.get(e.id) ?? [e]), failed, firstError };
+}
+
 /** Imports a whole Miro board through Miro's API, with the connected Miro account or a token pasted by hand. */
 export function MiroDialog({ boardId, q, at, onImport, onClose }: {
   boardId: string; q: string; at: { x: number; y: number };
@@ -172,9 +285,13 @@ export function MiroDialog({ boardId, q, at, onImport, onClose }: {
       const copied = await copyMiroImages(boardId, j.miroBoardId, j.elements as BoardElement[], j.images ?? [], {
         q, token: token.trim() || undefined, onProgress: (d, n) => n && setProgress(`Copying pictures ${Math.min(d + 1, n)}/${n}…`),
       });
+      const docs = await copyMiroDocuments(boardId, j.miroBoardId, copied.elements, j.documents ?? [], {
+        q, token: token.trim() || undefined, onProgress: setProgress,
+      });
       setProgress(null);
-      const els = copied.elements;
+      const els = docs.elements;
       j.imageFailures = copied.failed;
+      j.documentFailures = docs.failed;
       if (!els.length) throw new Error("That board has nothing Schema can import");
       // Center the imported content on the current view.
       const placed = els.filter((x) => x.type !== "connector");
@@ -189,6 +306,7 @@ export function MiroDialog({ boardId, q, at, onImport, onClose }: {
         skipped ? `Skipped ${skipped}${j.skipped?.paint ? " (Miro doesn't share freehand drawings with apps)" : ""}.` : "",
         describeSkipped(j.placeholders) ? `${describeSkipped(j.placeholders)} kept as labelled boxes (Miro doesn't share what's in them).` : "",
         j.imageFailures ? `${j.imageFailures} image${j.imageFailures === 1 ? "" : "s"} couldn't be copied.` : "",
+        j.documentFailures ? `${j.documentFailures} document${j.documentFailures === 1 ? "" : "s"} couldn't be copied (${docs.firstError}).` : "",
         j.truncated ? "Only the first 3000 items were imported." : "",
       ].filter(Boolean).join(" ");
       setToken("");
@@ -206,7 +324,7 @@ export function MiroDialog({ boardId, q, at, onImport, onClose }: {
           <button type="button" className="btn-ghost p-1" onClick={onClose}><X size={18} /></button>
         </div>
         <p className="text-sm text-slate-600">
-          Brings over sticky notes, shapes, text, frames, cards, images, links and connectors with their positions and colors.
+          Brings over sticky notes, shapes, text, frames, cards, images, PDFs and other files, links and connectors with their positions and colors.
           Drawings, tables, mind maps and comments aren&apos;t available through Miro&apos;s API.
         </p>
         <div>
