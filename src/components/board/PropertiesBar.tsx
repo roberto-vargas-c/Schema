@@ -170,7 +170,8 @@ export function PropertiesBar({
             </select>
             <div className="flex items-center gap-2">
               <select className="input w-20 py-1 text-sm" value={first.fontSize ?? 16} onChange={(e) => setAll({ fontSize: Number(e.target.value) })} title="Font size">
-                {[12, 14, 16, 18, 24, 32, 48, 64].map((n) => <option key={n} value={n}>{n}</option>)}
+                {/* Resizing a sticky note or text scales its size, so list that size too when it isn't one of the presets. */}
+                {[...new Set([12, 14, 16, 18, 24, 32, 48, 64, first.fontSize ?? 16])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
               <div className="flex items-center gap-0.5">
                 {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([a, Icon]) => (

@@ -31,7 +31,7 @@ import {
   fontFamily,
   arrowSize,
 } from "@/lib/board/types";
-import { ElementNode } from "./ElementNode";
+import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
 import { smoothPressureStroke, type Smoothing } from "@/lib/board/smoothing";
@@ -1376,7 +1376,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       width: Math.max(20, el.width * sx), height: Math.max(20, el.height * sy),
     };
     if (hasPoints(el)) patch.points = el.points.map((v, i) => (i % 2 === 0 ? v * sx : v * sy));
-    if (el.type === "text" || el.type === "sticky") patch.fontSize = Math.max(8, Math.round((el.fontSize ?? 16) * (el.type === "text" ? sy : 1)));
+    if (el.type === "text") patch.fontSize = Math.max(8, Math.round((el.fontSize ?? 16) * sy));
+    // Sticky note words grow and shrink with the note (and still shrink further to fit, see stickyFontSize).
+    if (el.type === "sticky") patch.fontSize = resizedStickyFont(el, sx, sy);
     api.update(id, patch);
   };
 
@@ -1475,7 +1477,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       };
     }
     const isFrame = editing.type === "frame";
-    const pad = (editing.type === "sticky" ? 16 : editing.type === "text" ? 0 : 10) * s;
+    const sticky = editing.type === "sticky";
+    const pad = (sticky ? stickyPad(editing) : editing.type === "text" ? 0 : 10) * s;
     return {
       position: "absolute",
       left: editing.x * s + camera.x,
@@ -1484,7 +1487,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       height: isFrame ? 26 * s : editing.type === "text" ? undefined : editing.height * s,
       minHeight: editing.type === "text" ? (editing.fontSize ?? 24) * 1.3 * s : undefined,
       padding: pad,
-      fontSize: (isFrame ? 15 : editing.fontSize ?? 16) * s,
+      // A sticky note's editor uses the size its words are drawn at, which shrinks as you type more than fits.
+      fontSize: (isFrame ? 15 : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16) * s,
       lineHeight: 1.25,
       fontFamily: isFrame ? undefined : fontFamily(editing.font),
       textAlign: isFrame ? "left" : editing.align ?? (editing.type === "text" ? "left" : "center"),
