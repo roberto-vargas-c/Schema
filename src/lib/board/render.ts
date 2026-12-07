@@ -66,6 +66,8 @@ export type Cost = { credits?: number; cents?: number };
 /** A Magnific model someone can pick in the panel: what it does (render a drawing, repaint a picture) and its credits a picture. */
 export type RenderModel = {
   id: string; name: string; hint: string; uses: ("render" | "edit")[];
+  /** Reference pictures it takes besides the drawing (Mystic: one style reference; the others: their input pictures less the drawing). */
+  refs: number;
   /** Credits a picture, from Magnific's published table; with a style reference when it charges more for one. */
   credits: number; withReference?: number;
 };
@@ -75,17 +77,19 @@ export type RenderModel = {
  * gives a range (FLUX.2 Pro 50 to 175, FLUX.2 Klein 10 to 45) the top of it is counted.
  */
 export const RENDER_MODELS: RenderModel[] = [
-  { id: "mystic", name: "Mystic", uses: ["render"], credits: 50, withReference: 100,
+  { id: "mystic", name: "Mystic", refs: 1, uses: ["render"], credits: 50, withReference: 100,
     hint: "Magnific's own model. Keeps closest to the drawing's lines (Follow the drawing sets how close), natural light and materials." },
-  { id: "mystic-super-real", name: "Mystic Super Real", uses: ["render"], credits: 50, withReference: 100,
+  { id: "mystic-super-real", name: "Mystic Super Real", refs: 1, uses: ["render"], credits: 50, withReference: 100,
     hint: "Mystic tuned for the most photographic result. Strongest on medium and close views." },
-  { id: "flux-2-pro", name: "FLUX.2 Pro", uses: ["render", "edit"], credits: 175,
+  { id: "flux-2-pro", name: "FLUX.2 Pro", refs: 3, uses: ["render", "edit"], credits: 175,
     hint: "Black Forest Labs' best model. Follows written instructions well, and the most detail. Up to 1440 px." },
-  { id: "seedream-4.5", name: "Seedream 4.5", uses: ["render", "edit"], credits: 50,
+  { id: "seedream-4.5", name: "Seedream 4.5", refs: 4, uses: ["render", "edit"], credits: 50,
     hint: "ByteDance's model. Strong on materials and context, large pictures (about 2K)." },
-  { id: "flux-2-klein", name: "FLUX.2 Klein", uses: ["render", "edit"], credits: 45,
+  { id: "flux-2-klein", name: "FLUX.2 Klein", refs: 3, uses: ["render", "edit"], credits: 45,
     hint: "Fast and cheap. Good for quick tries and small repaints." },
 ];
+/** The most reference pictures any model takes, so the most the panel sends. */
+export const MAX_REFS = Math.max(...RENDER_MODELS.map((m) => m.refs));
 export const DEFAULT_MODEL = { render: "mystic", edit: "flux-2-klein" } as const;
 export const modelById = (id: string | undefined) => RENDER_MODELS.find((m) => m.id === id);
 /** The model to use for an action: the one asked for if it can do that, else the default. */
