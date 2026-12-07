@@ -138,7 +138,15 @@ export interface ImageElement extends BaseElement {
   darkSrc?: string;
   /** Set for imported plans (PDF pages or images). */
   plan?: { name: string; page?: number; /** width in PDF points (1/72 in) when imported from PDF */ paperWidthPt?: number;
-    /** The original PDF, kept so editors can download it. */ source?: string };
+    /** The original PDF, kept so editors can download it. */ source?: string;
+    /** A multi-page PDF shown as one item (its first page): every page's size, and its picture once rendered. See pdfPages.ts. */
+    pages?: PdfPage[];
+    /** True while its pages are laid out on the board (Expand). */
+    expanded?: boolean;
+    /** On a page laid out by Expand: the id of the PDF item it belongs to. */
+    of?: string;
+    /** The PDF has more pages than the board keeps (PDF_MAX_PAGES). */
+    totalPages?: number };
   scale?: PlanScale;
   /** Mirrored horizontally / vertically. */
   /** Animated GIF: played on the board. */
@@ -155,6 +163,9 @@ export interface ImageElement extends BaseElement {
     /** The caption under the map, kept in step with its width and style. */ captionId?: string;
   };
 }
+
+/** One page of a PDF item: its size in PDF points (1/72 in) and its rendered picture (missing until it has been rendered). */
+export type PdfPage = { w: number; h: number; src?: string };
 
 export interface StickerElement extends BaseElement {
   type: "sticker";

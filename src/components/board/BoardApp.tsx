@@ -50,6 +50,8 @@ import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPic
 import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
 import { downloadsFor, runDownloads, saveZip } from "./downloads";
+import { PdfViewer } from "./PdfViewer";
+import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
 import { FolderPanel } from "./FolderPanel";
 import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
@@ -668,6 +670,190 @@ export function BoardApp(p: BoardAppProps) {
       setError(e instanceof Error ? e.message : "Download failed");
     }
   };
+  // ── Multi-page PDFs: one item on the board (its first page) that expands into all its pages, and reads full screen ──
+  // Pages are rendered when they're needed: the first few in the background once a PDF is added, the rest when someone expands
+  // or reads it. Each rendered page is kept in the "pdfPages" map (by the PDF file and page), outside the elements, so filling it
+  // in never mixes with what undo takes back, and copies of the item share it.
+  const pdfRenders = useMemo(() => ydoc.getMap<string>("pdfPages"), [ydoc]);
+  const [pdfRenderTick, setPdfRenderTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setPdfRenderTick((t) => t + 1);
+    pdfRenders.observe(bump);
+    return () => pdfRenders.unobserve(bump);
+  }, [pdfRenders]);
+  const pdfKey = (source: string, page: number) => `${assetIdOf(source) ?? source}|${page}`;
+  /** A page's picture, if it has been rendered. */
+  const pdfPageSrc = useCallback((doc: ImageElement, page: number): string | undefined => {
+    const plan = doc.plan!;
+    if (page === 1) return doc.src;
+    return plan.pages?.[page - 1]?.src ?? (plan.source ? pdfRenders.get(pdfKey(plan.source, page)) : undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdfRenders, pdfRenderTick]);
+  const openPdfs = useRef(new Map<string, Promise<import("./pdfImport").OpenPdf>>());
+  const pdfInFlight = useRef(new Map<string, Promise<string>>());
+  /** Opens a PDF kept on the board (editors only: the original is a download), once per file. */
+  const openStoredPdf = (source: string, name: string, file?: File) => {
+    let open = openPdfs.current.get(source);
+    if (!open) {
+      open = (async () => {
+        const { openPdf } = await import("./pdfImport");
+        const { downloadUrl } = await import("./downloads");
+        const data = file ? await file.arrayBuffer() : await fetch(downloadUrl(source, `${name}.pdf`, p.boardId, p.shareToken)).then((r) => {
+          if (r.status === 403) throw new Error("Only editors can open the original PDF.");
+          if (!r.ok) throw new Error("Couldn't read the PDF.");
+          return r.arrayBuffer();
+        });
+        return openPdf(data, PDF_MAX_PAGES);
+      })();
+      open.catch(() => openPdfs.current.delete(source));
+      openPdfs.current.set(source, open);
+    }
+    return open;
+  };
+  /** Renders and uploads one page of a PDF item, unless it already has been; returns its picture. */
+  const renderPdfPage = (doc: ImageElement, page: number, file?: File): Promise<string> => {
+    const have = pdfPageSrc(doc, page);
+    if (have) return Promise.resolve(have);
+    const plan = doc.plan!;
+    if (!plan.source) return Promise.reject(new Error("The original PDF isn't on the board."));
+    const key = pdfKey(plan.source, page);
+    const known = pdfRenders.get(key) ?? pdfInFlight.current.get(key);
+    if (known) return Promise.resolve(known);
+    const job = (async () => {
+      const pdf = await openStoredPdf(plan.source!, plan.name, file);
+      const blob = await pdf.render(page, pdfSideFor(getQuality()));
+      const url = await uploadBlob(blob, `${plan.name}-p${page}.${blob.type.split("/")[1] ?? "png"}`);
+      pdfRenders.set(key, url);
+      return url;
+    })();
+    pdfInFlight.current.set(key, job);
+    job.finally(() => pdfInFlight.current.delete(key)).catch(() => undefined);
+    return job;
+  };
+  const [pdfWork, setPdfWork] = useState<{ id: string; msg: string; cancel: () => void } | null>(null);
+  /** Renders the pages of a PDF item that are missing, in order, showing progress. False when it was stopped or failed. */
+  const renderPdfPages = async (doc: ImageElement, pages: number[], verb: string, file?: File) => {
+    const todo = pages.filter((n) => !pdfPageSrc(doc, n));
+    if (!todo.length) return true;
+    let stop = false;
+    for (const [i, n] of todo.entries()) {
+      if (stop) break;
+      setPdfWork({ id: doc.id, msg: `${verb} page ${i + 1} of ${todo.length}…`, cancel: () => { stop = true; } });
+      try { await renderPdfPage(doc, n, file); } catch (e) {
+        setPdfWork(null);
+        setError(e instanceof Error ? e.message : "Couldn't render the PDF");
+        return false;
+      }
+    }
+    setPdfWork(null);
+    return !stop;
+  };
+  const pdfApi = useRef({ renderPdfPages });
+  pdfApi.current = { renderPdfPages };
+
+  /** Lays every page of a PDF item out on the board, next to its first page, rendering the pages that aren't ready yet. */
+  const expandPdf = async (id: string) => {
+    let doc = api.get(id) as ImageElement | undefined;
+    const laidOut = () => elements.some((e) => isPdfPageOf(e, id));
+    if (!canEdit || !isPdfDoc(doc) || (doc.plan!.expanded && laidOut())) return;
+    const n = doc.plan!.pages!.length;
+    if (!(await renderPdfPages(doc, Array.from({ length: n - 1 }, (_, i) => i + 2), "Preparing"))) return;
+    doc = api.get(id) as ImageElement | undefined;
+    if (!isPdfDoc(doc)) return;
+    const z = doc.z;
+    const pages = expandLayout(doc).map((cell) => {
+      const el = makeElement("image", cell.x, cell.y, { width: cell.width, height: cell.height, fill: "transparent", stroke: "transparent", z: z + cell.page / 1000 }) as ImageElement;
+      el.src = pdfPageSrc(doc!, cell.page)!;
+      el.plan = { name: doc!.plan!.name, page: cell.page, paperWidthPt: doc!.plan!.pages![cell.page - 1].w, of: id, ...(doc!.plan!.source && { source: doc!.plan!.source }) };
+      return el;
+    });
+    rawApi.add(pages);
+    api.update(id, { plan: { ...doc.plan!, expanded: true } } as Partial<BoardElement>);
+    const all = unionRect([doc, ...pages].map(elBounds));
+    if (all && canvasRef.current) {
+      const cam = canvasRef.current.cameraFor(all, 80);
+      if (cam.scale < camera.scale) flyTo(cam);
+    }
+    setToast(`Laid out ${n} pages. Collapse gathers them back into one.`);
+  };
+  /** Gathers a PDF's laid-out pages back into its first page. Markup drawn on the pages stays where it is. */
+  const collapsePdf = (id: string) => {
+    const doc = api.get(id) as ImageElement | undefined;
+    if (!canEdit || !isPdfDoc(doc)) return;
+    const pages = elements.filter((e) => isPdfPageOf(e, id)).map((e) => e.id);
+    ydoc.transact(() => {
+      if (pages.length) rawApi.remove(pages);
+      api.update(id, { plan: { ...doc.plan!, expanded: false } } as Partial<BoardElement>);
+    });
+    setSelection([id]);
+  };
+  /** PDFs added before they could be expanded (one picture per page): turns them into one item, their first page. */
+  const collapseLegacyPdf = (el: ImageElement) => {
+    const group = legacyPdfPages(el, elements);
+    if (!canEdit || !group) return;
+    const [first, ...rest] = group;
+    ydoc.transact(() => {
+      rawApi.remove(rest.map((e) => e.id));
+      api.update(first.id, { plan: { ...first.plan!, pages: pagesFromLegacy(group), expanded: false } } as Partial<BoardElement>);
+    });
+    setSelection([first.id]);
+  };
+  /** The Expand or Collapse button for the selection: a PDF item, some of its laid-out pages, or a PDF added page by page. */
+  const selectedPdf = (() => {
+    if (!selected.length || !canEdit) return undefined;
+    const byId = (id: string) => elements.find((e) => e.id === id);
+    const doc = pdfDocOf(selected[0], byId);
+    if (doc && selected.every((e) => e.id === doc.id || isPdfPageOf(e, doc.id))) {
+      // A copy of an expanded item says it's expanded but has no pages of its own.
+      const expanded = !!doc.plan!.expanded && elements.some((e) => isPdfPageOf(e, doc.id));
+      return { pages: doc.plan!.pages!.length, expanded, onToggle: () => (expanded ? collapsePdf(doc.id) : void expandPdf(doc.id)),
+        onRead: () => setReadingPdf({ id: doc.id, page: selected.length === 1 ? ((selected[0] as ImageElement).plan?.page ?? 1) : 1 }) };
+    }
+    const group = selected.length === 1 ? legacyPdfPages(selected[0], elements) : null;
+    return group ? { pages: group.length, expanded: true, onToggle: () => collapseLegacyPdf(selected[0] as ImageElement) } : undefined;
+  })();
+  const [readingPdf, setReadingPdf] = useState<{ id: string; page: number } | null>(null);
+  const readingDoc = readingPdf ? pdfDocOf(elements.find((e) => e.id === readingPdf.id), (id) => elements.find((e) => e.id === id)) : undefined;
+  /** Opens a PDF item (or one of its laid-out pages) full screen; false when the element isn't one. */
+  const openPdfReader = (el: BoardElement) => {
+    const doc = pdfDocOf(el, (id) => elements.find((e) => e.id === id));
+    if (!doc) return false;
+    setReadingPdf({ id: doc.id, page: el.id === doc.id ? 1 : ((el as ImageElement).plan?.page ?? 1) });
+    return true;
+  };
+  /** A PDF kept in a folder, read full screen (editors: the file is a download). */
+  const [readingFile, setReadingFile] = useState<{ file: FolderFile; pdf: import("./pdfImport").OpenPdf } | null>(null);
+  const filePreviews = useRef<Record<number, string>>({});
+  const openFolderPdf = async (file: FolderFile) => {
+    try {
+      setFolderBusy(openFolder ? { id: openFolder, msg: `Opening ${file.name}…` } : null);
+      const pdf = await openStoredPdf(file.url, file.name.replace(/\.pdf$/i, ""));
+      Object.values(filePreviews.current).forEach((u) => URL.revokeObjectURL(u));
+      filePreviews.current = {};
+      setReadingFile({ file, pdf });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't open the PDF");
+    } finally {
+      setFolderBusy(null);
+    }
+  };
+  /** Puts a PDF from a folder on the board, as one item that can be expanded. */
+  const placeFolderPdf = async (file: FolderFile) => {
+    try {
+      setImporting(`Reading ${file.name}…`);
+      const { downloadUrl } = await import("./downloads");
+      const res = await fetch(downloadUrl(file.url, file.name, p.boardId, p.shareToken));
+      if (!res.ok) throw new Error("Couldn't read the PDF.");
+      const f = new File([await res.blob()], file.name, { type: "application/pdf" });
+      setReadingFile(null);
+      setOpenFolder(null);
+      await addFiles([f]);
+    } catch (e) {
+      setImporting(null);
+      setError(e instanceof Error ? e.message : "Couldn't add the PDF");
+    }
+  };
+
   const croppingEl = cropping ? (elements.find((e) => e.id === cropping && (e.type === "image" || e.type === "video")) as ImageElement | VideoElement | undefined) : undefined;
   const insideMapEl = insideMap ? (elements.find((e) => e.id === insideMap && e.type === "image") as ImageElement | undefined) : undefined;
   /** Redraws a site map for its new view (same place and size on the board), with its scale and caption. */
@@ -793,6 +979,8 @@ export function BoardApp(p: BoardAppProps) {
     };
     // Each file's element, sized but not yet placed; laid out in rows once all are known.
     const items: BoardElement[][] = [];
+    // Multi-page PDFs added as one item each: their next pages are rendered in the background once they're on the board.
+    const pdfDocsAdded: string[] = [];
     try {
       for (let [i, f] of files.entries()) {
         const tag = files.length > 1 ? ` ${i + 1}/${files.length}` : "";
@@ -814,24 +1002,42 @@ export function BoardApp(p: BoardAppProps) {
             items.push([el]);
           } else if (kind === "pdf") {
             setImporting(`Reading PDF${tag}…`);
-            const { renderPdf } = await import("./pdfImport");
-            const pages = await renderPdf(f, (d, t) => setImporting(`Rendering page ${d}/${t}${tag}…`), (pages) => pdfSideFor(qualityFor(pages - 1)));
+            const { openPdf } = await import("./pdfImport");
+            const pdf = await openPdf(await f.arrayBuffer(), PDF_MAX_PAGES);
             const name = f.name.replace(/\.[^.]+$/, "");
+            const side = pdfSideFor(qualityFor());
             // The original file too, so editors can download the PDF itself and not only its pages.
             const source = await uploadBlob(f, f.name).catch(() => undefined);
-            const els: BoardElement[] = [];
-            let x = 0;
-            for (const pg of pages) {
-              setImporting(`Uploading page ${pg.page}/${pages.length}${tag}…`);
-              const url = await uploadBlob(pg.blob, `${name}-p${pg.page}.png`);
-              const k = Math.min(1, 900 / Math.max(pg.widthPt, pg.heightPt));
-              const el = makeElement("image", x, 0, { width: pg.widthPt * k, height: pg.heightPt * k, fill: "transparent", stroke: "transparent" }) as ImageElement;
+            const pageEl = (n: number, url: string, x: number) => {
+              const s = pdf.sizes[n - 1];
+              const k = Math.min(1, 900 / Math.max(s.w, s.h));
+              const el = makeElement("image", x, 0, { width: s.w * k, height: s.h * k, fill: "transparent", stroke: "transparent" }) as ImageElement;
               el.src = url;
-              el.plan = { name, page: pg.page, paperWidthPt: pg.widthPt, ...(source && { source }) };
-              els.push(el);
-              x += el.width + 40;
+              el.plan = { name, page: n, paperWidthPt: s.w, ...(source && { source }) };
+              return el;
+            };
+            if (pdf.sizes.length > 1 && source) {
+              // One item, its first page, that expands into all of them; the other pages are rendered when they're needed.
+              setImporting(`Rendering ${name}${tag}…`);
+              const cover = pageEl(1, await uploadBlob(await pdf.render(1, side), `${name}-p1.png`), 0);
+              cover.plan = { ...cover.plan!, pages: pdf.sizes.map((s) => ({ w: s.w, h: s.h })), ...(pdf.numPages > PDF_MAX_PAGES && { totalPages: pdf.numPages }) };
+              openPdfs.current.set(source, Promise.resolve(pdf));
+              pdfDocsAdded.push(cover.id);
+              items.push([cover]);
+            } else {
+              // One page (or the original couldn't be kept, so later pages couldn't be rendered): every page as a picture, as before.
+              const els: BoardElement[] = [];
+              let x = 0;
+              const total = Math.min(pdf.sizes.length, 30);
+              for (let n = 1; n <= total; n++) {
+                setImporting(`Rendering page ${n}/${total}${tag}…`);
+                const el = pageEl(n, await uploadBlob(await pdf.render(n, side), `${name}-p${n}.png`), x);
+                els.push(el);
+                x += el.width + 40;
+              }
+              pdf.destroy();
+              items.push(els);
             }
-            items.push(els);
           } else if (kind === "video") {
             setImporting(`Uploading video${tag}…`);
             const url = await uploadBlob(f, f.name);
@@ -890,6 +1096,13 @@ export function BoardApp(p: BoardAppProps) {
           if (cam.scale < camera.scale) flyTo(cam);
         }
       }
+      void (async () => {
+        for (const id of pdfDocsAdded) {
+          const doc = created.find((e) => e.id === id) as ImageElement | undefined;
+          const n = Math.min(doc?.plan?.pages?.length ?? 0, PDF_EAGER_PAGES);
+          if (doc && n > 1 && !(await pdfApi.current.renderPdfPages(doc, Array.from({ length: n - 1 }, (_, i) => i + 2), `${doc.plan!.name}: preparing`))) break;
+        }
+      })();
       if (failed.length) setError(`Couldn't add ${failed.join("; ")}`);
       else if (skipped) setToast(`${skipped} file${skipped > 1 ? "s were" : " was"} skipped (files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB)`);
       else if (autoUsed) {
@@ -1396,6 +1609,7 @@ export function BoardApp(p: BoardAppProps) {
         placingShape={placingShape}
         tableSize={tableSize}
         onOpenSiteMap={(el) => setInsideMap(el.id)}
+        onOpenPdf={openPdfReader}
         onOpenEmbed={(el) => {
           if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
@@ -1668,6 +1882,7 @@ export function BoardApp(p: BoardAppProps) {
         onAiCluster={p.ai ? clusterByTheme : undefined}
         onSelect={setSelection}
         onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
+        pdf={selectedPdf}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
       {/* Zoom */}
@@ -1692,6 +1907,13 @@ export function BoardApp(p: BoardAppProps) {
       </div>
       </>}
 
+      {pdfWork && !importing && (
+        <div className="absolute bottom-14 left-1/2 z-10 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
+          <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          <span className="truncate">{pdfWork.msg}</span>
+          <button className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => { pdfWork.cancel(); setPdfWork(null); }}>Stop</button>
+        </div>
+      )}
       {importing && (
         <div className="absolute bottom-14 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
           <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/30 border-t-white" /> {importing}
@@ -1897,7 +2119,27 @@ export function BoardApp(p: BoardAppProps) {
           onLocate={() => { const b = elBounds(openFolderEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
           onAddFiles={(fs) => addToFolder(openFolderEl.id, fs)}
           onDownload={(f) => downloadFolderFiles([f], f.name)}
-          onDownloadAll={() => downloadFolderFiles(openFolderEl.files, `${openFolderEl.title || "Folder"}.zip`)} />
+          onDownloadAll={() => downloadFolderFiles(openFolderEl.files, `${openFolderEl.title || "Folder"}.zip`)}
+          onOpenPdf={canEdit ? (f) => void openFolderPdf(f) : undefined} />
+      )}
+      {readingDoc && (
+        <PdfViewer key={readingDoc.id} title={readingDoc.plan!.name || "PDF"} sizes={readingDoc.plan!.pages!} start={readingPdf!.page}
+          pageSrc={(n) => pdfPageSrc(readingDoc, n)}
+          render={canEdit && readingDoc.plan!.source ? (n) => renderPdfPage(readingDoc, n) : undefined}
+          note={readingDoc.plan!.totalPages ? `the first ${readingDoc.plan!.pages!.length} of ${readingDoc.plan!.totalPages} pages` : undefined}
+          onClose={() => setReadingPdf(null)}
+          onDownload={canEdit ? () => downloadSelection([readingDoc]) : undefined}
+          onExpand={canEdit ? () => { setReadingPdf(null); if (readingDoc.plan!.expanded) collapsePdf(readingDoc.id); else void expandPdf(readingDoc.id); } : undefined}
+          expandLabel={readingDoc.plan!.expanded ? "Collapse on the board" : "Expand on the board"} />
+      )}
+      {readingFile && (
+        <PdfViewer key={readingFile.file.id} title={readingFile.file.name} sizes={readingFile.pdf.sizes}
+          pageSrc={(n) => filePreviews.current[n]}
+          render={async (n) => (filePreviews.current[n] ??= await readingFile.pdf.preview(n, 2400))}
+          note={readingFile.pdf.numPages > readingFile.pdf.sizes.length ? `the first ${readingFile.pdf.sizes.length} of ${readingFile.pdf.numPages} pages` : undefined}
+          onClose={() => setReadingFile(null)}
+          onDownload={() => downloadFolderFiles([readingFile.file], readingFile.file.name)}
+          onExpand={() => void placeFolderPdf(readingFile.file)} expandLabel="Put on the board" />
       )}
       {insideMapEl?.siteMap && (
         <SiteMapDialog el={insideMapEl} onClose={() => setInsideMap(null)}

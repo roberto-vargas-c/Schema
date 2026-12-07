@@ -154,6 +154,8 @@ type Props = {
   onOpenEmbed?: (el: EmbedElement) => void;
   /** Double-click on a site map: go inside it to pan, zoom or restyle it. */
   onOpenSiteMap?: (el: ImageElement) => void;
+  /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
+  onOpenPdf?: (el: ImageElement) => boolean;
   onComment: (p: { x: number; y: number }) => void;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
@@ -1352,6 +1354,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (el.type === "folder") { props.onOpenFolder?.(el.id); return; }
+    if (el.type === "image" && !hiddenIds?.has(id) && !onVote && props.onOpenPdf?.(el as ImageElement)) return;
     if (!canEdit || hiddenIds?.has(id) || onVote) return;
     if (el.type === "image" && (el as ImageElement).siteMap && onOpenSiteMap) { onOpenSiteMap(el as ImageElement); return; }
     if (el.type === "table") {

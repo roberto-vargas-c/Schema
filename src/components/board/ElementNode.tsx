@@ -480,12 +480,33 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     }
-    case "image":
+    case "image": {
+      const pages = (el as ImageElement).plan?.pages;
+      const doc = pages && pages.length > 1 ? (el as ImageElement).plan! : null;
+      // A PDF kept as one item: a stack of sheets behind its first page, and how many pages it has.
+      const off = Math.max(4, Math.min(el.width, el.height) * 0.025);
+      const badge = Math.max(12, Math.min(el.width * 0.055, 40));
       return (
         <Group {...common}>
+          {doc && !doc.expanded && [2, 1].map((i) => (
+            <Rect key={i} x={off * i} y={off * i} width={el.width} height={el.height} fill="#ffffff" stroke="#cbd5e1" strokeWidth={1}
+              shadowColor="#0f172a" shadowOpacity={0.1} shadowBlur={6} listening={false} />
+          ))}
           <ImageShape el={el as ImageElement} small={!!small} />
+          {doc && (() => {
+            const label = `${doc.expanded ? "1 / " : ""}${pages!.length}${doc.totalPages ? "+" : ""} pages`;
+            // Tucked into the bottom-right corner (its width estimated from the text, which is short).
+            const w = label.length * badge * 0.36 + badge * 0.44;
+            return (
+              <KLabel x={el.width - w - badge * 0.3} y={el.height - badge * 1.3} listening={false}>
+                <Tag fill="#e5484d" cornerRadius={badge * 0.3} shadowColor="#0f172a" shadowOpacity={0.25} shadowBlur={4} />
+                <Text text={label} fontSize={badge * 0.62} fontStyle="600" fill="#ffffff" padding={badge * 0.22} />
+              </KLabel>
+            );
+          })()}
         </Group>
       );
+    }
     case "doc": {
       const d = el as DocElement;
       const fold = 22, pad = 18;
