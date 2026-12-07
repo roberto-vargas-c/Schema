@@ -1,14 +1,14 @@
 import "server-only";
-import { FIDELITY, styleById, type Fidelity } from "@/lib/board/render";
+import { FIDELITY, MAX_REFS, modelFor, styleById, type Fidelity } from "@/lib/board/render";
 import { fetchPublic, readLimited } from "@/lib/safeFetch";
 
 // AI renders go through one of two image services, with the key kept on the server:
 //
 //  Magnific (https://www.magnific.com, the former Freepik API), with MAGNIFIC_API_KEY:
-//   - Renders: Mystic, with the selection as its structure reference (how closely it follows comes from "Follow the drawing")
+//   - Renders: Mystic by default (or the model the person picks, see RENDER_MODELS), with the selection as its structure reference (how closely it follows comes from "Follow the drawing")
 //     and the reference picture, if any, as its style reference.
 //   - Variations: Mystic again, with the render as both structure and style reference.
-//   - Repaints and whole-picture edits: FLUX.2 Klein, which edits from up to 4 pictures. Magnific has no masked inpainting, so the
+//   - Repaints and whole-picture edits: FLUX.2 Klein by default (or FLUX.2 Pro, Seedream 4.5 Edit), which edits from up to 4 pictures. Magnific has no masked inpainting, so the
 //     marked part is shown to it in a second picture, highlighted, and the board keeps the rest of the original (see RenderPanel).
 //   - Upscale: Magnific's creative upscaler, 2×.
 //   Each call uses credits from the Magnific organization's API balance.
@@ -136,6 +136,36 @@ const MYSTIC_RATIOS: [string, number][] = [["square_1_1", 1], ["classic_4_3", 4 
 const KLEIN_RATIOS: [string, number][] = [["square_1_1", 1], ["widescreen_16_9", 16 / 9], ["social_story_9_16", 9 / 16], ["portrait_2_3", 2 / 3],
   ["traditional_3_4", 3 / 4], ["vertical_1_2", 1 / 2], ["horizontal_2_1", 2], ["social_post_4_5", 4 / 5], ["standard_3_2", 3 / 2], ["classic_4_3", 4 / 3]];
 
+const SEEDREAM_RATIOS: [string, number][] = [["square_1_1", 1], ["widescreen_16_9", 16 / 9], ["social_story_9_16", 9 / 16], ["portrait_2_3", 2 / 3],
+  ["traditional_3_4", 3 / 4], ["standard_3_2", 3 / 2], ["classic_4_3", 4 / 3], ["cinematic_21_9", 21 / 9]];
+
+/** Width and height for "w:h" with the longest side `side`, in steps of 16 px. */
+function sizeFor(aspect: string, side: number) {
+  const [w, h] = aspect.split(":").map(Number);
+  const k = side / Math.max(w, h);
+  return { width: Math.max(256, Math.round((w * k) / 16) * 16), height: Math.max(256, Math.round((h * k) / 16) * 16) };
+}
+
+/**
+ * A picture from Magnific's instruction-following models (FLUX.2 Pro, Seedream 4.5 Edit, FLUX.2 Klein), which take the prompt and up to 4
+ * pictures (base64, Seedream 5), the first being the one to work from; with no pictures, from the words alone.
+ */
+function magnificEdit(key: string, model: string, prompt: string, images: string[], aspect: string) {
+  const pics = images.map(base64Of);
+  const inputs = Object.fromEntries(pics.map((b, i) => [i ? `input_image_${i + 1}` : "input_image", b]));
+  if (model === "flux-2-pro") return magnific(key, "/v1/ai/text-to-image/flux-2-pro", { prompt, ...inputs, ...sizeFor(aspect, 1440) });
+  if (model === "seedream-4.5" && !pics.length) {
+    // Seedream's edit endpoint needs a picture; with words only it's its text-to-image one
+    return magnific(key, "/v1/ai/text-to-image/seedream-v4-5", { prompt: prompt.slice(0, 4096), aspect_ratio: nearestNamed(aspect, SEEDREAM_RATIOS) });
+  }
+  if (model === "seedream-4.5") {
+    return magnific(key, "/v1/ai/text-to-image/seedream-v4-5-edit", { prompt: prompt.slice(0, 4096), reference_images: pics, aspect_ratio: nearestNamed(aspect, SEEDREAM_RATIOS) });
+  }
+  return magnific(key, "/v1/ai/text-to-image/flux-2-klein", {
+    prompt, ...inputs, aspect_ratio: nearestNamed(aspect, KLEIN_RATIOS), resolution: "2k", output_format: "jpeg", safety_tolerance: 2,
+  });
+}
+
 /** How strongly Mystic keeps to the drawing, for each "Follow the drawing" choice. */
 const STRUCTURE: Record<Fidelity, number> = { exact: 90, balanced: 65, free: 40 };
 
@@ -165,8 +195,18 @@ async function fal(key: string, model: string, input: Record<string, unknown>): 
   return Promise.all(urls.map(inline));
 }
 
-/** The instruction fal's editing model gets for a render: what the drawing is, the look, how closely to follow it, the brief. */
-export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fidelity; reference: boolean; variation: boolean }) {
+/** "second", "third"… for the nth picture sent (1 is the first). */
+const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth"];
+const ordinals = (from: number, n: number) => {
+  const w = Array.from({ length: n }, (_, i) => ORDINAL[from + i - 1] ?? `${from + i}th`);
+  return w.length > 1 ? `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]} images` : `${w[0]} image`;
+};
+
+/**
+ * The instruction an instruction-following model gets for a render: what the drawing is (when there is one), the look, how closely to
+ * follow it, what the reference pictures (sent after the drawing) are for, and the brief.
+ */
+export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fidelity; refs: number; drawing?: boolean; variation: boolean }) {
   const look = styleById(o.style)?.prompt;
   const keep = FIDELITY.find((f) => f.id === o.fidelity)!.prompt;
   if (o.variation) {
@@ -174,58 +214,80 @@ export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fide
       Vary the lighting, weather, materials details, planting and people slightly so it reads as an alternative take.
       ${o.prompt ? `Also: ${o.prompt}.` : ""}`);
   }
-  return clean(`The first image is an architectural sketch, massing model, plan or photo from a design team's board.
-    Turn it into ${look ?? "a photorealistic architectural visualization"}. ${keep}
-    ${o.reference ? "Match the materials, colors, light and mood of the second image, but not its building or layout." : ""}
+  const drawing = o.drawing !== false;
+  const refs = o.refs
+    ? drawing
+      ? `Match the materials, colors, light and mood of the ${ordinals(2, o.refs)}, but not their buildings or layout.`
+      : `Use the ${ordinals(1, o.refs)} as references for the design, materials, light and mood.`
+    : "";
+  return clean(`${drawing
+    ? `The first image is an architectural sketch, massing model, plan or photo from a design team's board.
+      Turn it into ${look ?? "a photorealistic architectural visualization"}. ${keep}`
+    : `Create ${look ?? "a photorealistic architectural visualization"}.`}
+    ${refs}
     ${o.prompt ? `Design brief: ${o.prompt}.` : ""}
     Show no text, labels, annotations, watermarks or drawing borders.`);
 }
 
 // ── What the route calls ────────────────────────────────────────────────────
 
-type RenderIn = { image: string; reference?: string; prompt: string; style?: string; fidelity: Fidelity; variation: boolean; aspect: string; count: number };
+type RenderIn = {
+  /** The picture of the selection; none when the render starts from words (and references) only. */
+  image?: string;
+  /** Pictures whose look (or, without `image`, whose design) to follow, in order; a model takes as many as it can (RenderModel.refs). */
+  references?: string[];
+  prompt: string; style?: string; fidelity: Fidelity; variation: boolean; aspect: string; count: number;
+  /** A Magnific model id from RENDER_MODELS; Mystic when left out or when it can't render. */
+  model?: string;
+};
 
-/** Renders (or variations of a render) from the picture of the selection, and an optional reference picture for the look. */
+/**
+ * Renders (or variations of a render) from the picture of the selection and reference pictures for the look; or, with no picture, from
+ * the prompt and the references alone.
+ */
 export async function render(o: RenderIn, c: Creds): Promise<string[]> {
+  if (!o.image && !o.prompt && !o.references?.length) throw new RenderError("Nothing to render: select something on the board, or write what to make.", 400);
+  if (o.variation && !o.image) throw new RenderError("Select a render to make variations of it.", 400);
+  const all = o.variation ? [] : (o.references ?? []);
   if (c.provider === "magnific") {
-    const style = o.variation ? o.image : o.reference;
+    const m = modelFor(o.variation ? "variation" : "render", o.model);
+    if (!m.id.startsWith("mystic")) {
+      // the drawing and the references together fit in the model's pictures (its references, plus one more when there's no drawing)
+      const refs = all.slice(0, m.refs + (o.image ? 0 : 1));
+      const prompt = renderPrompt({ ...o, refs: refs.length, drawing: !!o.image });
+      return several(o.count, () => magnificEdit(c.key, m.id, prompt, [...(o.image ? [o.image] : []), ...refs], o.aspect));
+    }
+    const style = o.variation ? o.image : all[0];
     return several(o.count, () => magnific(c.key, "/v1/ai/mystic", {
       prompt: mysticPrompt(o),
-      structure_reference: base64Of(o.image),
-      structure_strength: o.variation ? 80 : STRUCTURE[o.fidelity],
+      ...(o.image && { structure_reference: base64Of(o.image), structure_strength: o.variation ? 80 : STRUCTURE[o.fidelity] }),
       ...(style && { style_reference: base64Of(style), adherence: o.variation ? 75 : 60 }),
-      model: "realism",
+      model: m.id === "mystic-super-real" ? "super_real" : "realism",
       resolution: process.env.MAGNIFIC_RESOLUTION === "1k" || process.env.MAGNIFIC_RESOLUTION === "4k" ? process.env.MAGNIFIC_RESOLUTION : "2k",
       aspect_ratio: nearestNamed(o.aspect, MYSTIC_RATIOS),
     }));
   }
-  return fal(c.key, FAL_RENDER_MODEL(), {
-    prompt: renderPrompt({ ...o, reference: !!o.reference && !o.variation }),
-    image_urls: o.reference && !o.variation ? [o.image, o.reference] : [o.image],
-    num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg",
-  });
+  // fal: Nano Banana edit takes the drawing and references together; with no pictures at all, its text-to-image version
+  const pics = [...(o.image ? [o.image] : []), ...all.slice(0, MAX_REFS)];
+  const prompt = renderPrompt({ ...o, refs: pics.length - (o.image ? 1 : 0), drawing: !!o.image });
+  if (!pics.length) return fal(c.key, process.env.RENDER_TEXT_MODEL || "fal-ai/nano-banana", { prompt, num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg" });
+  return fal(c.key, FAL_RENDER_MODEL(), { prompt, image_urls: pics, num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg" });
 }
 
 /**
  * Repaints what the mask marks (white, same size as the picture) as the prompt says; without a mask, edits the whole picture.
  * `marked` is the picture with the marked part highlighted in magenta, for a service that has no masks.
  */
-export async function repaint(o: { image: string; mask?: string; marked?: string; prompt: string; aspect: string; count: number }, c: Creds) {
+export async function repaint(o: { image: string; mask?: string; marked?: string; prompt: string; aspect: string; count: number; model?: string }, c: Creds) {
   const whole = clean(`Edit this architectural image: ${o.prompt}. Keep everything else, the building, the viewpoint and the framing exactly as it is.`);
   if (c.provider === "magnific") {
     const marked = o.mask && o.marked;
-    return several(o.count, () => magnific(c.key, "/v1/ai/text-to-image/flux-2-klein", {
-      prompt: marked
-        ? clean(`Edit the first image. Change only the area that is highlighted in magenta in the second image: ${o.prompt}.
-            Keep everything outside that area exactly as it is, with the same viewpoint, framing, light and style. The result shows no magenta.`)
-        : whole,
-      input_image: base64Of(o.image),
-      ...(marked && { input_image_2: base64Of(o.marked!) }),
-      aspect_ratio: nearestNamed(o.aspect, KLEIN_RATIOS),
-      resolution: "2k",
-      output_format: "jpeg",
-      safety_tolerance: 2,
-    }));
+    const prompt = marked
+      ? clean(`Edit the first image. Change only the area that is highlighted in magenta in the second image: ${o.prompt}.
+          Keep everything outside that area exactly as it is, with the same viewpoint, framing, light and style. The result shows no magenta.`)
+      : whole;
+    const model = modelFor("edit", o.model).id;
+    return several(o.count, () => magnificEdit(c.key, model, prompt, marked ? [o.image, o.marked!] : [o.image], o.aspect));
   }
   if (!o.mask) return fal(c.key, FAL_RENDER_MODEL(), { prompt: whole, image_urls: [o.image], num_images: o.count, aspect_ratio: o.aspect, output_format: "jpeg" });
   return fal(c.key, FAL_EDIT_MODEL(), {

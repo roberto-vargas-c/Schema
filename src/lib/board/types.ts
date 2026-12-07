@@ -118,6 +118,18 @@ export interface ConnectorElement extends BaseElement {
 
 export type ConnectorStyle = "straight" | "curved" | "elbow";
 
+/** The line thicknesses offered for selected connectors and drawings; 2 is a connector's default. */
+export const LINE_WEIGHTS = [
+  { weight: 1, label: "Thin" },
+  { weight: 2, label: "Regular" },
+  { weight: 4, label: "Medium" },
+  { weight: 6, label: "Thick" },
+  { weight: 10, label: "Extra thick" },
+] as const;
+
+/** Arrowhead length and width for a connector this thick: 12 up to 3 (as before), then growing with the line. */
+export const arrowSize = (weight = 2) => Math.max(12, weight * 4);
+
 export interface PenElement extends BaseElement {
   type: "pen";
   points: number[]; // relative to x,y

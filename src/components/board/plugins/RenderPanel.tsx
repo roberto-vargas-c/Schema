@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Brush, Coins, Copy, ExternalLink, ImagePlus, KeyRound, Maximize2, Sparkles, X } from "lucide-react";
-import { makeElement, newId, type BoardElement, type ImageElement } from "@/lib/board/types";
-import { FIDELITY, RENDER_STYLES, costLabel, costOf, nearestRatio, pixelsFor, renderCaption, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
+import { Brush, Coins, Copy, ExternalLink, ImagePlus, KeyRound, Maximize2, Sparkles, StickyNote, Workflow, X } from "lucide-react";
+import { makeElement, newId, type BoardElement, type ConnectorElement, type ImageElement } from "@/lib/board/types";
+import { DEFAULT_MODEL, FIDELITY, MAX_REFS, RENDER_MODELS, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, pixelsFor, renderCaption, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 
 type Kind = "render" | "variation" | "edit" | "upscale";
@@ -19,6 +19,34 @@ const monthLabel = (m: { credits: number; cents: number }) =>
 const KIND_NAME: Record<Kind, string> = { render: "Render", variation: "Variation", edit: "Repaint", upscale: "Upscale" };
 const MAGNIFIC_KEYS = "https://www.magnific.com/user/organization/api-keys";
 
+/** The Magnific model last picked for renders or for repaints, kept in this browser. */
+function useModel(use: "render" | "edit") {
+  const store = `schema.render.model.${use}`;
+  const [id, setId] = useState<string>(DEFAULT_MODEL[use]);
+  useEffect(() => {
+    const saved = localStorage.getItem(store);
+    if (saved && modelFor(use, saved).id === saved) setId(saved);
+  }, [store, use]);
+  return [id, (v: string) => { setId(v); localStorage.setItem(store, v); }] as const;
+}
+
+/** A dropdown of the Magnific models that can do `use`, with what the chosen one is good at under it. */
+function ModelPicker({ use, value, onChange }: { use: "render" | "edit"; value: string; onChange: (id: string) => void }) {
+  const models = RENDER_MODELS.filter((m) => m.uses.includes(use));
+  const chosen = modelFor(use, value);
+  return (
+    <div className="space-y-0.5">
+      <label className="flex items-center gap-2 text-xs text-slate-500">
+        <span className="shrink-0">Model</span>
+        <select className="input min-w-0 flex-1 py-1 text-xs" value={chosen.id} onChange={(e) => onChange(e.target.value)} aria-label={use === "edit" ? "Repaint model" : "Render model"}>
+          {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      </label>
+      <p className="text-[11px] text-slate-400">{chosen.hint}</p>
+    </div>
+  );
+}
+
 const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
   const img = new window.Image();
   img.onload = () => ok(img);
@@ -30,7 +58,7 @@ const toBlob = (c: HTMLCanvasElement, type: string) => new Promise<Blob>((ok, fa
 const canvas = (w: number, h: number) => Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
 
 /** A reference picture, made smaller so it goes up quickly. */
-async function shrink(file: File, side = 1024): Promise<Blob> {
+async function shrink(file: Blob, side = 1024): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImage(url);
@@ -88,6 +116,42 @@ export async function keepUnmarked(original: Blob, mask: Blob, edited: string): 
     g.drawImage(layer, 0, 0);
     return await toBlob(out, "image/jpeg");
   } finally { URL.revokeObjectURL(ou); URL.revokeObjectURL(mu); }
+}
+
+/** The words on a note, text box or shape, as plain text. */
+const wordsOf = (e: BoardElement) => (e.text ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+/** Elements that are only words (notes, text boxes, mind map topics): a render from them alone starts from the words, not a picture. */
+const WORDS = new Set(["sticky", "text", "topic"]);
+
+/**
+ * A render as a small flow chart: pictures and notes joined by a connector to the selection (the arrow pointing at it; with no arrow
+ * heads, from the connector's start) feed it, as reference pictures and as words for the prompt. Selecting the whole flow works too:
+ * the items that feed another selected item are inputs, the rest is what gets rendered. When what's left is only words, the render
+ * starts from the words and pictures alone, with no drawing.
+ */
+export function flowOf(selected: BoardElement[], elements: BoardElement[]) {
+  const sel = selected.filter((e) => e.type !== "connector");
+  const ids = new Set(sel.map((e) => e.id));
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const inputs = new Map<string, BoardElement>();
+  const links: ConnectorElement[] = [];
+  for (const c of elements) {
+    if (c.type !== "connector") continue;
+    const k = c as ConnectorElement;
+    const [src, dst] = k.arrowStart && !k.arrowEnd ? [k.to.id, k.from.id] : [k.from.id, k.to.id];
+    if (!src || !dst || src === dst || !ids.has(dst)) continue;
+    const e = byId.get(src);
+    if (!e || inputs.has(e.id) || !(e.type === "image" && !(e as ImageElement).animated) && !wordsOf(e)) continue;
+    inputs.set(e.id, e); links.push(k);
+  }
+  let subject = sel.filter((e) => !inputs.has(e.id));
+  // everything selected feeds something else selected (a loop): render the selection as it is
+  if (!subject.length) { subject = sel; inputs.clear(); }
+  const wordsOnly = subject.length > 0 && subject.every((e) => WORDS.has(e.type) && wordsOf(e));
+  const pictures = [...inputs.values()].filter((e): e is ImageElement => e.type === "image");
+  const notes = [...inputs.values()].filter((e) => e.type !== "image").map(wordsOf);
+  if (wordsOnly) notes.unshift(...subject.map(wordsOf));
+  return { subject, pictures, notes, wordsOnly, flow: inputs.size > 0 };
 }
 
 const overlaps = (a: BoardElement, b: { x: number; y: number; width: number; height: number }) =>
@@ -170,7 +234,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
   const [prompt, setPrompt] = useState("");
   const [fidelity, setFidelity] = useState<Fidelity>("balanced");
   const [count, setCount] = useState(2);
-  const [reference, setReference] = useState<File | null>(null);
+  const [references, setReferences] = useState<File[]>([]);
   const [change, setChange] = useState("");
   const [busy, setBusy] = useState<Kind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -180,6 +244,8 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
   const [key, setKey] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
+  const [renderModel, setRenderModel] = useModel("render");
+  const [editModel, setEditModel] = useModel("edit");
 
   const refresh = () => fetch(`/api/boards/${ctx.boardId}/render${query}`).then((r) => r.json()).then((s: Status) => setStatus(s)).catch(() => {});
   useEffect(() => {
@@ -207,14 +273,19 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
     await refresh();
   };
   /** The estimated cost of an action, for the label next to its button. */
-  const priceOf = (kind: Kind, n: number) => (status?.provider ? costLabel(costOf(status.provider, kind, kind === "render" && !!reference), n) : "");
+  const priceOf = (kind: Kind, n: number) => (status?.provider
+    ? costLabel(costOf(status.provider, kind, kind === "render" && refCount > 0, kind === "edit" ? editModel : renderModel), n) : "");
+  const magnific = status?.provider === "magnific";
 
   const sel = ctx.selected.filter((e) => e.type !== "connector");
+  const flow = flowOf(ctx.selected, ctx.elements);
+  const refCount = flow.pictures.length + references.length;
+  const usesRefs = magnific ? modelFor("render", renderModel).refs + (flow.wordsOnly ? 1 : 0) : MAX_REFS;
   const images = sel.filter((e): e is ImageElement => e.type === "image" && !(e as ImageElement).animated);
   // what a repaint or a variation works on: a render if one is selected, else the biggest picture
   const target = [...images].sort((a, b) => Number(!!b.meta?.render) - Number(!!a.meta?.render) || b.width * b.height - a.width * a.height)[0];
   const marks = target ? sel.filter((e) => e.id !== target.id && !(target.groupId && e.groupId === target.groupId) && overlaps(e, boxOf([target])!)) : [];
-  const box = boxOf(sel);
+  const box = boxOf(flow.subject.length ? flow.subject : sel);
 
   const call = async (kind: Kind, form: FormData) => {
     const res = await fetch(`/api/boards/${ctx.boardId}/render${query}`, { method: "POST", body: form });
@@ -228,7 +299,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
 
   /** Puts the new pictures in a row to the right of what they came from (after earlier ones from the same source), each with a caption. */
   const place = async (kind: Kind, uris: string[], from: { x: number; y: number; width: number; height: number }, of: string, text: string,
-    look: string | undefined, source: BoardElement[], finish?: (uri: string) => Promise<Blob>) => {
+    look: string | undefined, source: BoardElement[], finish?: (uri: string) => Promise<Blob>, link?: BoardElement) => {
     const h = from.height, added: BoardElement[] = [];
     // on empty space: right of the source, stepping past anything in the way (frames don't count, the source may sit in one)
     const obstacles = ctx.elements.filter((e) => e.type !== "frame" && e.type !== "connector");
@@ -265,6 +336,15 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       added.push(pic, label);
       x += w + 32;
     }
+    if (link) {
+      for (const pic of added.filter((e) => e.type === "image")) {
+        added.push(Object.assign(makeElement("connector", 0, 0, { z: z++ }) as ConnectorElement, {
+          width: 0, height: 0, stroke: "#64748b", arrowEnd: true, arrowStart: false, style: "curved" as const,
+          from: { id: link.id, x: link.x + link.width / 2, y: link.y + link.height / 2 },
+          to: { id: pic.id, x: pic.x + pic.width / 2, y: pic.y + pic.height / 2 },
+        }));
+      }
+    }
     ctx.api.add(added);
     ctx.focus([...source, ...added]);
     const spent = lastCost.current ? ` (${lastCost.current})` : "";
@@ -277,8 +357,10 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       const form = new FormData();
       form.set("action", kind === "variation" ? "vary" : kind);
       form.set("count", String(count));
+      if (magnific && kind !== "upscale") form.set("model", kind === "edit" ? editModel : renderModel);
       let from: { x: number; y: number; width: number; height: number }, of: string, text: string, look: string | undefined, source: BoardElement[];
       let finish: ((uri: string) => Promise<Blob>) | undefined;
+      let link: BoardElement | undefined;
       if (kind === "upscale") {
         if (!target) throw new Error("Select a render or a picture first.");
         // the stored picture itself when it can go as it is (no re-encoding), else as the board shows it
@@ -304,21 +386,33 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         const src = kind === "variation" && target ? target : null;
         from = src ? { x: src.x, y: src.y, width: src.width, height: src.height } : box!;
         if (!from) throw new Error("Select a sketch, model, plan or picture first.");
-        const pic = await ctx.exportImage(from, pixelsFor(from.width, from.height), "image/png");
-        if (!pic) throw new Error("Couldn't take a picture of the selection.");
-        form.set("image", await onWhite(pic), "selection.jpg");
-        if (kind === "render" && reference) form.set("reference", await shrink(reference), "reference.jpg");
+        const words = kind === "render" && flow.wordsOnly;
+        if (!words) {
+          const pic = await ctx.exportImage(from, pixelsFor(from.width, from.height), "image/png");
+          if (!pic) throw new Error("Couldn't take a picture of the selection.");
+          form.set("image", await onWhite(pic), "selection.jpg");
+        }
+        if (kind === "render") {
+          // the pictures joined to the selection first, then the ones added in the panel, as many as the model takes
+          const board = await Promise.all(flow.pictures.map((p) => fetch(p.src).then((r) => (r.ok ? r.blob() : null)).catch(() => null)));
+          const refs = [...board.filter((b): b is Blob => !!b), ...references].slice(0, usesRefs);
+          for (const [i, r] of refs.entries()) form.append("reference", await shrink(r), `reference-${i + 1}.jpg`);
+          if (flow.flow && board.some((b) => !b)) ctx.toast("A connected picture couldn't be read, so it was left out.");
+        }
         form.set("style", style);
         form.set("fidelity", kind === "variation" ? "exact" : fidelity);
-        text = (kind === "variation" ? src?.meta?.render?.prompt ?? prompt : prompt).trim();
-        of = src?.id ?? sel[0].id;
+        text = (kind === "variation" ? src?.meta?.render?.prompt ?? prompt : [...(kind === "render" ? flow.notes : []), prompt.trim()].filter(Boolean).join(". ")).trim().slice(0, 4000);
+        if (words && !text && !form.getAll("reference").length) throw new Error("Write on the notes what to make, or connect pictures to them.");
+        of = src?.id ?? (flow.subject[0] ?? sel[0]).id;
         look = src ? src.meta?.render?.style : style;
-        source = src ? [src] : sel;
+        source = src ? [src] : flow.subject.length ? flow.subject : sel;
+        // a render from a flow carries on the flow: an arrow from what was rendered to each result
+        if (kind === "render" && flow.flow && flow.subject.length === 1) link = flow.subject[0];
         if (src?.meta?.render?.style) form.set("style", src.meta.render.style);
       }
       form.set("prompt", text);
       form.set("aspect", nearestRatio(from.width, from.height));
-      await place(kind, await call(kind, form), from, of, text, look, source, finish);
+      await place(kind, await call(kind, form), from, of, text, look, source, finish, link);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally { setBusy(null); }
@@ -400,7 +494,9 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       )}
 
       <Section title="Render the selection"
-        hint={box ? `${sel.length} item${sel.length > 1 ? "s" : ""} selected. They're rendered as the board shows them.` : "Select a sketch, massing model, plan view or photo."}>
+        hint={!box ? "Select a sketch, massing model, plan view or photo. To combine several references and notes, connect them to it with arrows."
+          : flow.wordsOnly ? `Makes a new picture from the words on the ${flow.subject.length > 1 ? `${flow.subject.length} notes` : "note"}${refCount ? " and the reference pictures" : ""}, with no drawing to follow.`
+          : `${flow.subject.length} item${flow.subject.length > 1 ? "s" : ""} rendered as the board shows them.${flow.flow ? "" : " Connect pictures and notes to it with arrows to use them as references and brief."}`}>
         <div className="grid grid-cols-4 gap-1">
           {RENDER_STYLES.map((s) => (
             <button key={s.id} title={s.prompt} onClick={() => setStyle(s.id)}
@@ -410,23 +506,54 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
             </button>
           ))}
         </div>
+        {magnific && <ModelPicker use="render" value={renderModel} onChange={setRenderModel} />}
         <textarea className="input min-h-16 py-1.5" placeholder="Materials, setting, season, people… e.g. timber facade, birch trees, autumn" aria-label="Prompt"
           value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={2000} />
-        <div className="flex items-center gap-2 text-xs text-slate-500">
+        {!flow.wordsOnly && <div className="flex items-center gap-2 text-xs text-slate-500">
           <span>Follow the drawing</span>
           <div className="flex overflow-hidden rounded-md border border-slate-200">
             {FIDELITY.map((f) => (
               <button key={f.id} title={f.prompt} onClick={() => setFidelity(f.id)} className={`px-2 py-1 ${fidelity === f.id ? "bg-rose-700 text-white" : "hover:bg-slate-50"}`}>{f.name}</button>
             ))}
           </div>
+        </div>}
+        {flow.flow && (
+          <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs" data-testid="render-flow">
+            <p className="flex items-center gap-1.5 font-medium"><Workflow size={14} className="text-rose-700" /> Connected to {flow.wordsOnly ? "the notes" : "the selection"}</p>
+            {flow.pictures.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {flow.pictures.map((p, i) => (
+                  <img key={p.id} src={p.src} alt="" title={i < usesRefs ? "Reference picture" : "Not used: the model takes fewer pictures"}
+                    className={`h-10 w-10 rounded border border-slate-200 object-cover ${i < usesRefs ? "" : "opacity-30"}`} />
+                ))}
+              </div>
+            )}
+            {flow.notes.slice(flow.wordsOnly ? flow.subject.length : 0).map((n, i) => (
+              <p key={i} className="flex gap-1 text-slate-600"><StickyNote size={12} className="mt-0.5 shrink-0 text-amber-500" /><span className="line-clamp-2">{n}</span></p>
+            ))}
+          </div>
+        )}
+        <div className="space-y-1">
+          {references.map((r, i) => (
+            <div key={i} className={`flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs ${flow.pictures.length + i < usesRefs ? "" : "opacity-40"}`}>
+              <ImagePlus size={13} className="shrink-0 text-slate-400" /><span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <button className="btn-ghost p-0.5" title="Remove this reference" onClick={() => setReferences(references.filter((_, j) => j !== i))}><X size={12} /></button>
+            </div>
+          ))}
+          {refCount < MAX_REFS && (
+            <button className="btn-outline w-full" onClick={() => refInput.current?.click()} title="Pictures whose materials, light and mood to match">
+              <ImagePlus size={15} /> {refCount ? "Add another reference" : "Match reference pictures"}
+            </button>
+          )}
+          {refCount > usesRefs && (
+            <p className="text-[11px] text-amber-700">
+              {magnific ? modelFor("render", renderModel).name : "This model"} takes {usesRefs} reference picture{usesRefs === 1 ? "" : "s"}, so only the first {usesRefs === 1 ? "one is" : `${usesRefs} are`} used
+              {magnific && usesRefs < 3 ? ". FLUX.2 Pro and FLUX.2 Klein take 3, Seedream 4.5 takes 4." : "."}
+            </p>
+          )}
         </div>
-        <div className="flex gap-1">
-          <button className={`btn-outline min-w-0 flex-1 ${reference ? "border-rose-400" : ""}`} onClick={() => refInput.current?.click()} title="A picture whose materials, light and mood to match">
-            <ImagePlus size={15} /> <span className="truncate">{reference ? reference.name : "Match a reference look"}</span>
-          </button>
-          {reference && <button className="btn-ghost p-1" title="No reference" onClick={() => setReference(null)}><X size={14} /></button>}
-        </div>
-        <input ref={refInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { setReference(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+        <input ref={refInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden
+          onChange={(e) => { setReferences([...references, ...Array.from(e.target.files ?? [])].slice(0, MAX_REFS - flow.pictures.length)); e.target.value = ""; }} />
         {counter}
         <button className="btn-primary w-full" disabled={!can || !box} onClick={() => run("render")}>
           <Sparkles size={15} /> {busy === "render" ? "Rendering… (up to a minute)" : `Render ${count > 1 ? `${count} options` : ""}`}
@@ -434,7 +561,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         </button>
       </Section>
 
-      <Section title="Variations" divided hint={target ? "New takes on the selected picture: same building and view, different light and details." : "Select a render to get more takes on it."}>
+      <Section title="Variations" divided hint={target ? `New takes on the selected picture: same building and view, different light and details${magnific ? `, with ${modelFor("variation", renderModel).name}` : ""}.` : "Select a render to get more takes on it."}>
         <button className="btn-outline w-full" disabled={!can || !target} onClick={() => run("variation")}>
           <Copy size={15} /> {busy === "variation" ? "Making variations…" : `Make ${count} variation${count > 1 ? "s" : ""}`}
           {busy !== "variation" && priceOf("variation", count) && <span className="text-xs text-slate-400">{priceOf("variation", count)}</span>}
@@ -445,6 +572,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         hint={target ? (marks.length ? `Repaints what the ${marks.length} selected mark${marks.length > 1 ? "s" : ""} cover${marks.length > 1 ? "" : "s"}, keeping the rest.`
           : "No marks selected, so the whole picture changes. To change one part, draw over it with the pen, a rectangle or an ellipse and select the marks with the picture.")
           : "Select a render or picture, plus pen strokes, rectangles or ellipses drawn over the part to change."}>
+        {magnific && <ModelPicker use="edit" value={editModel} onChange={setEditModel} />}
         <input className="input py-1.5" placeholder="e.g. replace the cladding with brick, add a tree here" aria-label="What to change" value={change}
           onChange={(e) => setChange(e.target.value)} maxLength={2000} onKeyDown={(e) => { if (e.key === "Enter" && can && target && change.trim()) run("edit"); }} />
         <button className="btn-outline w-full" disabled={!can || !target || !change.trim()} onClick={() => run("edit")}>
