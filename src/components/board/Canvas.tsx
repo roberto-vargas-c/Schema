@@ -28,6 +28,7 @@ import {
   type StickerElement,
   hasPoints,
   fontFamily,
+  arrowSize,
 } from "@/lib/board/types";
 import { ElementNode } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
@@ -1597,7 +1598,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               return (
                 <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
                   dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
-                  strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={12} pointerWidth={12}
+                  strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
                   pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
               );
             }
