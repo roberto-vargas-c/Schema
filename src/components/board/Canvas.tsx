@@ -1,6 +1,7 @@
 "use client";
 
-import { withGroups, groupRemapper, makeGroupId } from "./arrange";
+import { withGroups, makeGroupId } from "./arrange";
+import { copyItems, itemsBox, itemsToCopy, readClip, writeClip, type Clip, type DocNode } from "./clip";
 import { useDarkMode } from "@/components/ThemeToggle";
 import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -28,6 +29,7 @@ import {
   type StickerElement,
   hasPoints,
   fontFamily,
+  arrowSize,
 } from "@/lib/board/types";
 import { ElementNode } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
@@ -53,6 +55,7 @@ import {
   contains,
   hitElement,
   intersects,
+  marqueeTakesConnector,
   penStrokeHit,
   normRect,
   unionRect,
@@ -136,8 +139,14 @@ type Props = {
   onPlace?: (at: { x: number; y: number }, el: BoardElement, withEls: BoardElement[]) => void;
   onCancelPlace?: () => void;
   showAuthors?: boolean;
-  /** A document was duplicated or pasted: copy its content to the new one. */
+  /** A document was duplicated: copy its content to the new one. */
   onCopyDoc?: (fromId: string, toId: string) => void;
+  /** This board's id, so a paste knows whether the items came from here. */
+  boardId?: string;
+  /** A document's body as plain data, for copying it to the clipboard. */
+  readDoc?: (id: string) => DocNode[];
+  /** Fills a pasted document's (empty) body. */
+  writeDoc?: (id: string, body: DocNode[]) => void;
   /** What the scroll wheel does: auto (mouse zooms, trackpad pans), always zoom, or always pan. */
   wheelMode?: WheelMode;
   /** Connector style for new connectors. */
@@ -694,8 +703,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const pinching = () => !!pinch.current.start || performance.now() - pinchEnded.current < 150;
 
   // ── Keyboard ─────────────────────────────────────────────────────────────
-  const clipboard = useRef<BoardElement[]>([]);
-  const clipboardStamp = useRef("");
   useEffect(() => {
     const isTyping = () => {
       const a = document.activeElement;
@@ -728,7 +735,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const src = selection.map((id) => byId.get(id)!).filter(Boolean);
         if (!src.length) return;
         e.preventDefault();
-        const copies = duplicate(src);
+        const copies = copyItems(src, 24, 24);
         src.forEach((s, i) => { if (s.type === "doc") props.onCopyDoc?.(s.id, copies[i].id); });
         api.add(copies);
         setSelection(copies.map((c) => c.id));
@@ -757,7 +764,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
   }, [api, byId, canEdit, elements, selection, setSelection, setTool]);
 
-  // Copy puts a marker next to the items' text; paste uses our items only when the marker is still there.
+  // Copy and cut put the items on the system clipboard, so they paste on this board or any other, in any tab.
+  const pasteRun = useRef({ key: "", n: 0 });
   useEffect(() => {
     const typing = () => {
       const a = document.activeElement;
@@ -765,30 +773,54 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     };
     const onCopy = (e: ClipboardEvent) => {
       if (typing() || !selection.length || !e.clipboardData) return;
-      const src = selection.map((id) => byId.get(id)!).filter(Boolean);
+      const src = itemsToCopy(selection, elements);
       if (!src.length) return;
-      const stamp = `${Date.now()}-${Math.random()}`;
-      clipboard.current = src;
-      clipboardStamp.current = stamp;
+      const docs: Clip["docs"] = {};
+      for (const s of src) if (s.type === "doc" && props.readDoc) docs[s.id] = props.readDoc(s.id);
       e.preventDefault();
-      e.clipboardData.setData("text/plain", src.map((x) => x.text ?? "").filter(Boolean).join("\n"));
-      e.clipboardData.setData(SCHEMA_CLIP, stamp);
+      writeClip(e.clipboardData, { v: 1, board: props.boardId ?? "", elements: src, docs });
+      pasteRun.current = { key: "", n: 0 };
+      if (e.type === "cut" && canEdit) {
+        api.remove(src.map((x) => x.id));
+        setSelection([]);
+      }
     };
     const onPaste = (e: ClipboardEvent) => {
-      if (typing() || !canEdit || !clipboard.current.length) return;
-      if (e.clipboardData?.getData(SCHEMA_CLIP) !== clipboardStamp.current) return;
+      if (typing() || !canEdit || !e.clipboardData) return;
+      const clip = readClip(e.clipboardData);
+      if (!clip) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      const src = clipboard.current;
-      const copies = duplicate(src);
-      src.forEach((s, i) => { if (s.type === "doc") props.onCopyDoc?.(s.id, copies[i].id); });
+      const box = itemsBox(clip.elements);
+      if (!box) return;
+      const view = { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: size.width / camera.scale, height: size.height / camera.scale };
+      const key = `${clip.board}:${clip.elements.map((x) => x.id).join(",")}`;
+      const run = pasteRun.current.key === key ? pasteRun.current.n + 1 : 1;
+      pasteRun.current = { key, n: run };
+      let dx: number, dy: number;
+      if (clip.board === props.boardId && intersects(box, view)) {
+        // Same board, still in view: each paste lands a step down and to the right of the last.
+        dx = dy = 24 * run;
+      } else {
+        // Another board (or far away): centered in the view, then stepped like above.
+        dx = view.x + view.width / 2 - (box.x + box.width / 2) + 24 * (run - 1);
+        dy = view.y + view.height / 2 - (box.y + box.height / 2) + 24 * (run - 1);
+      }
+      const copies = copyItems(clip.elements, dx, dy);
+      clip.elements.forEach((s, i) => {
+        if (s.type !== "doc") return;
+        const body = clip.docs[s.id];
+        if (body) props.writeDoc?.(copies[i].id, body);
+        else props.onCopyDoc?.(s.id, copies[i].id);
+      });
       api.add(copies);
       setSelection(copies.map((c) => c.id));
     };
     window.addEventListener("copy", onCopy);
+    window.addEventListener("cut", onCopy);
     window.addEventListener("paste", onPaste, true);
-    return () => { window.removeEventListener("copy", onCopy); window.removeEventListener("paste", onPaste, true); };
-  }, [api, byId, canEdit, selection, setSelection, props]);
+    return () => { window.removeEventListener("copy", onCopy); window.removeEventListener("cut", onCopy); window.removeEventListener("paste", onPaste, true); };
+  }, [api, elements, canEdit, selection, setSelection, props, camera, size.width, size.height]);
 
   // ── Pointer handling ─────────────────────────────────────────────────────
   const elementIdFromTarget = (t: Konva.Node): string | null => {
@@ -1100,11 +1132,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (g.kind === "marquee") {
       const r = normRect(g.x0, g.y0, g.x1, g.y1);
       if (r.width < 3 && r.height < 3) return;
-      const hits = elements.filter((el) => {
+      const items = elements.filter((el) => {
         if (el.type === "connector" || el.locked) return false;
         const b = bounds(el);
         return el.type === "frame" ? contains(r, b) : intersects(r, b);
       }).map((el) => el.id);
+      // Connectors come along when their whole line is in the box, or when both items they join do.
+      const picked = new Set(items);
+      const links = elements.filter((el) => el.type === "connector" && !el.locked
+        && marqueeTakesConnector(el as ConnectorElement, r, byId, picked)).map((el) => el.id);
+      const hits = [...items, ...links];
       const grouped = withGroups(hits, elements);
       setSelection(g.additive ? Array.from(new Set([...selection, ...grouped])) : grouped);
     } else if (g.kind === "shape") {
@@ -1597,7 +1634,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               return (
                 <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
                   dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
-                  strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={12} pointerWidth={12}
+                  strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
                   pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
               );
             }
@@ -1878,30 +1915,5 @@ function worldBox(el: BoardElement, byId: Map<string, BoardElement>): R {
 }
 
 const coarsePointer = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-
-/** Clipboard type that marks a copy made on this board (the value matches the copy). */
-const SCHEMA_CLIP = "application/x-schema-elements";
-
-/** Copy elements with fresh ids, keeping connectors between copied elements attached to the copies. Copied groups become new groups. */
-function duplicate(src: BoardElement[]): BoardElement[] {
-  const idMap = new Map<string, string>();
-  const offset = 24;
-  const newGroupId = groupRemapper();
-  const copies = src.map((e) => {
-    const c = makeElement(e.type, 0, 0);
-    idMap.set(e.id, c.id);
-    return { ...e, id: c.id, groupId: newGroupId(e.groupId), x: e.x + offset, y: e.y + offset, z: e.type === "frame" ? e.z : Date.now() + Math.random() } as BoardElement;
-  });
-  return copies.map((c) => {
-    if (c.type !== "connector") return c;
-    const k = c as ConnectorElement;
-    const remap = (end: ConnectorElement["from"]) => ({
-      id: end.id ? idMap.get(end.id) : undefined,
-      x: end.x + offset,
-      y: end.y + offset,
-    });
-    return { ...k, from: remap(k.from), to: remap(k.to) };
-  });
-}
 
 export type { R as WorldRect };
