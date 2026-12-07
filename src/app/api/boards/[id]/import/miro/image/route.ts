@@ -8,10 +8,12 @@ const Body = z.object({
   board: z.string().min(3).max(200),
   url: z.string().min(10).max(1000),
   token: z.string().min(10).max(500).optional(),
+  /** A document item's file (a PDF, say), copied whatever its type. */
+  document: z.boolean().optional(),
 });
 
 /**
- * Copies one picture from a Miro board into this board's storage, for board imports and "Migrate from
+ * Copies one picture (or, with `document`, one document's file) from a Miro board into this board's storage, for board imports and "Migrate from
  * Miro". One picture per request keeps each request well inside Cloudflare's CPU and memory limits.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -22,9 +24,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.success) return NextResponse.json({ error: "Missing the Miro board or picture" }, { status: 400 });
   try {
     const { token } = await miroBoardAccess(r.user.id, parsed.data.board, parsed.data.token);
-    return NextResponse.json(await copyMiroImage(token, parsed.data.url, id));
+    return NextResponse.json(await copyMiroImage(token, parsed.data.url, id, { document: parsed.data.document }));
   } catch (e) {
     if (e instanceof MiroError) return NextResponse.json({ error: e.message, needsConnect: e.needsConnect || undefined }, { status: e.status });
-    return NextResponse.json({ error: "Couldn't copy the picture from Miro" }, { status: 502 });
+    return NextResponse.json({ error: `Couldn't copy the ${parsed.data.document ? "document" : "picture"} from Miro` }, { status: 502 });
   }
 }

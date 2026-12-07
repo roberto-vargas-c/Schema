@@ -136,10 +136,15 @@ export function miroShapeStyle(s: Record<string, string | undefined>) {
   };
 }
 
+/** A document (PDF or other file) on a Miro board, still to copy: its element is an empty picture where Miro had the item. */
+export type MiroDocument = { elementId: string; miroUrl: string; name: string };
+
 export type MiroImport = {
   elements: BoardElement[];
   /** Image elements whose src is still the Miro image API link; the server swaps in a stored copy. */
   images: { elementId: string; miroUrl: string }[];
+  /** Documents to copy (see copyMiroDocuments): PDFs become PDF items that expand into their pages, other files file cards. */
+  documents: MiroDocument[];
   skipped: Record<string, number>;
   /** Items Miro doesn't share the content of, kept as labelled boxes where they were. */
   placeholders: Record<string, number>;
@@ -207,6 +212,7 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
 
   const elements: BoardElement[] = [];
   const images: MiroImport["images"] = [];
+  const documents: MiroDocument[] = [];
   const skipped: Record<string, number> = {};
   const placeholders: Record<string, number> = {};
   const idMap = new Map<string, string>();
@@ -277,11 +283,20 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
         images.push({ elementId: el.id, miroUrl: url });
         break;
       }
-      case "embed":
-      case "document": {
+      case "document":
+        if (typeof it.data?.documentUrl === "string" && it.data.documentUrl) {
+          // The file itself is copied afterwards (one request each); until then an empty picture keeps its place and size.
+          const g = at(300, 400);
+          el = makeElement("image", g.x, g.y, { ...g, fill: "transparent", stroke: "transparent" });
+          (el as ImageElement).src = "";
+          documents.push({ elementId: el.id, miroUrl: it.data.documentUrl, name: htmlToText(it.data.title) || "Document" });
+          break;
+        }
+      // falls through: no file, but maybe a link or a preview picture
+      case "embed": {
         const d = it.data ?? {};
         const html = typeof d.html === "string" ? d.html : "";
-        const url = [d.url, d.documentUrl, html.match(/\b(?:src|href)\s*=\s*["']([^"']+)["']/i)?.[1]]
+        const url = [d.url, html.match(/\b(?:src|href)\s*=\s*["']([^"']+)["']/i)?.[1]]
           .find((v): v is string => typeof v === "string" && /^https?:\/\//i.test(v.replace(/&amp;/g, "&")))?.replace(/&amp;/g, "&") ?? "";
         const preview = typeof d.previewUrl === "string" ? d.previewUrl : "";
         if (url) {
@@ -375,7 +390,42 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       } else { e.x -= minX; e.y -= minY; }
     }
   }
-  return { elements, images, skipped, placeholders };
+  return { elements, images, documents, skipped, placeholders };
+}
+
+/**
+ * Where a PDF copied from Miro goes, from the box the Miro item had and the PDF's page sizes (in points).
+ * Miro's API doesn't say whether a document shows one page or all of them ("expanded"), so the box's shape tells:
+ * a box shaped like the first page shows that page; any other shape, for a PDF with several pages, is its pages
+ * laid out in a grid, and the grid whose shape is closest to the box is the one used.
+ * Answers the first page's box and, when expanded, the boxes of the pages after it.
+ */
+export function miroDocLayout(box: { x: number; y: number; width: number; height: number }, sizes: { w: number; h: number }[]) {
+  const first = sizes[0] ?? { w: box.width, h: box.height };
+  const fit = (w: number, h: number) => Math.min(box.width / w, box.height / h);
+  const single = () => {
+    const k = fit(first.w, first.h);
+    return { expanded: false, cover: { x: box.x + (box.width - first.w * k) / 2, y: box.y + (box.height - first.h * k) / 2, width: first.w * k, height: first.h * k }, pages: [] as { page: number; x: number; y: number; width: number; height: number }[] };
+  };
+  const aspect = box.width / Math.max(1, box.height);
+  const off = (a: number) => Math.abs(Math.log(a / aspect));
+  if (sizes.length < 2 || !(box.width > 0 && box.height > 0) || off(first.w / first.h) < 0.15) return single();
+  // Grids of 1…n columns, with the gap between pages a twentieth of a page.
+  const pw = Math.max(...sizes.map((s) => s.w)), ph = Math.max(...sizes.map((s) => s.h)), gap = Math.max(pw, ph) / 20;
+  let best = { cols: 1, off: Infinity };
+  for (let cols = 1; cols <= sizes.length; cols++) {
+    const rows = Math.ceil(sizes.length / cols);
+    const o = off((cols * pw + (cols - 1) * gap) / (rows * ph + (rows - 1) * gap));
+    if (o < best.off) best = { cols, off: o };
+  }
+  // A grid that fits no better than the first page alone: the box is just a page with another shape.
+  if (best.off >= off(first.w / first.h)) return single();
+  const cols = best.cols, rows = Math.ceil(sizes.length / cols);
+  const k = fit(cols * pw + (cols - 1) * gap, rows * ph + (rows - 1) * gap);
+  const cells = sizes.map((s, i) => ({
+    page: i + 1, x: box.x + (i % cols) * (pw + gap) * k, y: box.y + Math.floor(i / cols) * (ph + gap) * k, width: s.w * k, height: s.h * k,
+  }));
+  return { expanded: true, cover: cells[0], pages: cells.slice(1) };
 }
 
 /**

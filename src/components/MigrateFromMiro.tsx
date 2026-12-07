@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRightLeft, Check, CircleAlert, Loader2, X } from "lucide-react";
-import { MiroAccount, copyMiroImages, describeSkipped, useMiroConnections } from "@/components/board/MiroImport";
+import { MiroAccount, copyMiroDocuments, copyMiroImages, describeSkipped, useMiroConnections } from "@/components/board/MiroImport";
 import type { BoardElement } from "@/lib/board/types";
 
 type MiroBoard = { id: string; name: string; teamId: string; teamName: string | null; modifiedAt?: string; owner?: string };
@@ -85,15 +85,19 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
         const copied = await copyMiroImages(j.boardId, b.id, j.elements as BoardElement[], images, {
           onProgress: (d, n) => { if (n) setStatus((s) => ({ ...s, [b.id]: { state: "running", note: `Copying pictures ${Math.min(d + 1, n)} of ${n}` } })); },
         });
-        if (!copied.elements.length) throw new Error(images.length ? `Couldn't copy the pictures: ${copied.firstError}` : "Miro didn't return anything Schema can import from this board");
+        const docs = await copyMiroDocuments(j.boardId, b.id, copied.elements, j.documents ?? [], {
+          onProgress: (msg) => setStatus((s) => ({ ...s, [b.id]: { state: "running", note: msg.replace(/…$/, "") } })),
+        });
+        if (!docs.elements.length) throw new Error(images.length ? `Couldn't copy the pictures: ${copied.firstError}` : "Miro didn't return anything Schema can import from this board");
         setStatus((s) => ({ ...s, [b.id]: { state: "running", note: "Saving" } }));
-        await api({ step: "finish", boardId: j.boardId, elements: copied.elements });
+        await api({ step: "finish", boardId: j.boardId, elements: docs.elements });
         const skipped = describeSkipped(j.skipped);
         const notes = [
-          `${copied.elements.length} item${copied.elements.length === 1 ? "" : "s"}`,
+          `${docs.elements.length} item${docs.elements.length === 1 ? "" : "s"}`,
           skipped ? `skipped ${skipped}${j.skipped?.paint ? " (Miro doesn't share freehand drawings with apps)" : ""}` : "",
           describeSkipped(j.placeholders) ? `${describeSkipped(j.placeholders)} kept as labelled boxes` : "",
           copied.failed ? `${copied.failed} picture${copied.failed === 1 ? "" : "s"} couldn't be copied (${copied.firstError})` : "",
+          docs.failed ? `${docs.failed} document${docs.failed === 1 ? "" : "s"} couldn't be copied (${docs.firstError})` : "",
           j.truncated ? "first 3000 items only" : "",
         ].filter(Boolean).join(", ");
         st = { state: "done", boardId: j.boardId, note: notes };
@@ -122,7 +126,7 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
         </div>
         <p className="text-sm text-slate-600">
           Copies your Miro boards into this workspace{folderId ? " (in this folder)" : ""} as new boards. Each keeps its sticky notes, shapes,
-          text, frames, cards, images, links and connectors. Your Miro boards aren&apos;t changed.
+          text, frames, cards, images, PDFs and other files, links and connectors. Your Miro boards aren&apos;t changed.
         </p>
 
         {miro.available === false && <p className="text-sm text-rose-600">Connect Miro isn&apos;t set up on this server yet (MIRO_CLIENT_ID and MIRO_CLIENT_SECRET).</p>}

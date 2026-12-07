@@ -3,7 +3,7 @@ import { createDbAsset } from "@/lib/assetBytes";
 import { randomBytes } from "node:crypto";
 import { db } from "./db";
 import { DB_MAX_BYTES, BUCKET_MAX_BYTES, IMAGE_TYPES, mediaBucket } from "./media";
-import { mapMiroBoard, type MiroConnector, type MiroItem } from "./board/miro";
+import { mapMiroBoard, type MiroConnector, type MiroDocument, type MiroItem } from "./board/miro";
 import type { BoardElement } from "./board/types";
 import { MIRO_API as API, MiroError } from "./miroAuth";
 
@@ -15,6 +15,8 @@ export type MiroBoardRead = {
   elements: BoardElement[];
   /** Pictures still to copy, one request each (see copyMiroImage): their elements have no src yet. */
   images: { elementId: string; miroUrl: string }[];
+  /** Documents still to copy, one request each, like pictures: their elements are empty pictures until then. */
+  documents: MiroDocument[];
   skipped: Record<string, number>;
   /** Items kept as labelled boxes because Miro doesn't share what's in them. */
   placeholders: Record<string, number>;
@@ -75,7 +77,7 @@ export async function readMiroBoard(token: string, miroBoardId: string): Promise
 
   const result = mapMiroBoard(items, connectors, { refs });
   return {
-    elements: result.elements, images: result.images, skipped: result.skipped, placeholders: result.placeholders, truncated: items.length >= MAX_ITEMS,
+    elements: result.elements, images: result.images, documents: result.documents, skipped: result.skipped, placeholders: result.placeholders, truncated: items.length >= MAX_ITEMS,
   };
 }
 
@@ -90,9 +92,12 @@ export function isMiroResourceUrl(raw: string) {
   }
 }
 
-/** Copies one picture from Miro into a Schema board's storage. Answers the element's new src. */
-export async function copyMiroImage(token: string, miroUrl: string, schemaBoardId: string): Promise<{ src: string; animated?: boolean }> {
-  if (!isMiroResourceUrl(miroUrl)) throw new MiroError("Unexpected picture link from Miro", 400);
+/**
+ * Copies one picture from Miro into a Schema board's storage. Answers the element's new src.
+ * With `document`, copies a document item's file (a PDF, say) as it is, whatever its type, and answers its type and size too.
+ */
+export async function copyMiroImage(token: string, miroUrl: string, schemaBoardId: string, opts: { document?: boolean } = {}): Promise<{ src: string; animated?: boolean; type?: string; size?: number }> {
+  if (!isMiroResourceUrl(miroUrl)) throw new MiroError(`Unexpected ${opts.document ? "document" : "picture"} link from Miro`, 400);
   const download = async (format: "original" | "preview") => {
     const u = new URL(miroUrl);
     u.searchParams.set("format", format);
@@ -110,7 +115,12 @@ export async function copyMiroImage(token: string, miroUrl: string, schemaBoardI
     return { file: res, type: (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() };
   };
   let { file, type } = await download("original");
-  if (!IMAGE_TYPES.includes(type)) {
+  const what = opts.document ? "file" : "picture";
+  if (opts.document) {
+    // Kept as it is (the asset route serves anything that isn't a picture, video or PDF as a plain download).
+    // Miro's storage sometimes labels files generically; for those, the bytes say whether it's a PDF (see below).
+    if (!/^[a-z]+\/[a-z0-9.+-]+$/.test(type) || type === "binary/octet-stream") type = "application/octet-stream";
+  } else if (!IMAGE_TYPES.includes(type)) {
     // SVG and other formats Schema doesn't show: Miro also keeps a rendered preview of every picture.
     await file.body?.cancel().catch(() => {});
     const original = type;
@@ -121,7 +131,7 @@ export async function copyMiroImage(token: string, miroUrl: string, schemaBoardI
   const bucket = mediaBucket();
   const limit = bucket ? BUCKET_MAX_BYTES : DB_MAX_BYTES;
   const declared = Number(file.headers.get("content-length") ?? NaN);
-  if (declared > limit) throw new MiroError("The picture is too big to copy", 413);
+  if (declared > limit) throw new MiroError(`The ${what} is too big to copy`, 413);
   const aid = randomBytes(16).toString("hex");
   if (bucket) {
     // Stream straight into object storage when the size is known, so big pictures don't sit in memory.
@@ -133,14 +143,17 @@ export async function copyMiroImage(token: string, miroUrl: string, schemaBoardI
       value = fixed.readable; size = declared;
     } else {
       value = await file.arrayBuffer(); size = value.byteLength;
-      if (size > limit) throw new MiroError("The picture is too big to copy", 413);
+      if (size > limit) throw new MiroError(`The ${what} is too big to copy`, 413);
     }
     await bucket.put(aid, value, { httpMetadata: { contentType: type } });
     await db.asset.create({ data: { id: aid, boardId: schemaBoardId, mimeType: type, storage: "r2", size }, select: { id: true } });
+    if (opts.document) return { src: `/api/assets/${aid}`, type, size };
   } else {
     const data = Buffer.from(await file.arrayBuffer());
-    if (data.length > limit) throw new MiroError("The picture is too big to copy", 413);
+    if (data.length > limit) throw new MiroError(`The ${what} is too big to copy`, 413);
+    if (opts.document && type === "application/octet-stream" && data.subarray(0, 5).toString("latin1") === "%PDF-") type = "application/pdf";
     await createDbAsset(aid, schemaBoardId, type, data.length, data);
+    if (opts.document) return { src: `/api/assets/${aid}`, type, size: data.length };
   }
   return { src: `/api/assets/${aid}`, animated: type === "image/gif" || undefined };
 }
