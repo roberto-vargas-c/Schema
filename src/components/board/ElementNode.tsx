@@ -303,6 +303,16 @@ function textColorFor(fill: string) {
   return r * 0.299 + g * 0.587 + b * 0.114 > 150 ? "#111827" : "#ffffff";
 }
 
+let measurer: Konva.Text | null = null;
+/** How tall a text item's words are drawn (see Label), which can be more than its stored height. */
+export function labelHeight(el: BoardElement): number {
+  const size = el.fontSize ?? 16;
+  if (!el.text) return size * 1.25;
+  measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
+  measurer.setAttrs({ text: el.text, width: Math.max(1, el.width - 20), fontSize: size, fontFamily: fontFamily(el.font) });
+  return measurer.height();
+}
+
 export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
   if (editing || !el.text) return null;
   const pad = el.type === "sticky" ? 16 : el.type === "diamond" ? el.width * 0.18 : 10;
@@ -386,6 +396,10 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
 
 export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
+  const textHitHeight = useMemo(
+    () => (el.type === "text" ? Math.max(el.height, labelHeight(el)) : el.height),
+    [el.type, el.height, el.width, el.text, el.fontSize, el.font], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // Colors of the surfaces the board draws itself (documents, cards, tables, link cards).
   const P = dark ? SURFACE.dark : SURFACE.light;
   const common = {
@@ -454,7 +468,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     case "text":
       return (
         <Group {...common}>
-          <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
+          {/* The whole box is a handle, also where the words run past the stored height (imported or guessed sizes). */}
+          <Rect width={el.width} height={textHitHeight} fill="rgba(0,0,0,0)" />
           <Label el={el} editing={editing} />
         </Group>
       );

@@ -66,6 +66,16 @@ export function htmlToText(html: string | undefined): string {
     .trim();
 }
 
+/**
+ * The box for a Miro text item. Schema draws a text item's words 10 units in from each side, so the box grows by
+ * that much (the words stay where they were and break where Miro broke them), and it is at least as tall as the
+ * lines, so the whole text can be grabbed. Miro sizes text by width only and may leave the height out.
+ */
+function textBox(g: { x: number; y: number; width: number; height: number }, text: string, fontSize: number) {
+  const lines = Math.max(1, text.split("\n").length);
+  return { x: g.x - 10, y: g.y, width: g.width + 20, height: Math.max(g.height, Math.ceil(lines * fontSize * 1.25)) };
+}
+
 const color = (c: string | undefined, fallback: string) =>
   !c ? fallback : c === "transparent" ? "transparent" : /^#[0-9a-f]{3,8}$/i.test(c) ? c : fallback;
 const num = (v: string | number | undefined, fallback: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : fallback; };
@@ -237,7 +247,7 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
         break;
       }
       case "text": {
-        const g = at(240, 40);
+        const g = textBox(at(240, 40), text, num(s.fontSize, 18));
         el = makeElement("text", g.x, g.y, {
           ...g, text: text || " ", fontSize: num(s.fontSize, 18), stroke: color(s.color, "#111827"),
           fill: withOpacity(color(s.fillColor, "transparent"), Math.min(1, num0(s.fillOpacity, 1))),
@@ -298,7 +308,7 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       case "mindmap_node": {
         const t = anyText(it.data) || htmlToText((it.data?.nodeView as { data?: { content?: string } } | undefined)?.data?.content);
         if (!t) break;
-        const g = at(160, 50);
+        const g = textBox(at(160, 50), t, 16);
         el = makeElement("text", g.x, g.y, { ...g, text: t, fontSize: 16, stroke: "#111827", fill: "transparent", align: "center" });
         break;
       }
@@ -307,7 +317,7 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       // Text in a type we don't model (table text, say) still comes over as text.
       const t = anyText(it.data);
       if (t) {
-        const g = at(240, 40);
+        const g = textBox(at(240, 40), t, num(s.fontSize, 16));
         el = makeElement("text", g.x, g.y, { ...g, text: t, fontSize: num(s.fontSize, 16), stroke: color(s.color, "#111827"), fill: "transparent", align: "left" });
       } else if (w > 0 && h > 0 && !(it.parent?.id && byId.get(it.parent.id)?.type !== "frame")) {
         // (Parts of a bigger item, like a table's cells, are covered by that item's box.)
