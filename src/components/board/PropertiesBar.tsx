@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers } from "lucide-react";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { QUALITIES, type Quality } from "./imageQuality";
@@ -13,7 +13,7 @@ import type { BoardApi } from "./useBoard";
 import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, members = [],
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, members = [],
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -24,6 +24,8 @@ export function PropertiesBar({
   onSelect?: (ids: string[]) => void;
   /** Saves the selected images, videos, PDFs and files; missing when there's nothing to save. */
   onDownload?: () => void;
+  /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
+  pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
   members?: { id: string; name: string; color: string }[];
 }) {
   const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
@@ -306,6 +308,15 @@ export function PropertiesBar({
           </div>
         </Drop>
       )}
+      {pdf && (<>
+        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
+          title={pdf.expanded ? "Gather the pages back into one item" : pdf.pages ? `Lay out all ${pdf.pages} pages on the board` : "Keep this PDF as one item that expands"}>
+          {pdf.expanded ? <Layers size={16} /> : <LayoutGrid size={16} />}
+          <span>{pdf.expanded ? "Collapse" : pdf.pages ? `Expand ${pdf.pages} pages` : "Collapse"}</span>
+        </button>
+        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Read full screen (double-click)" aria-label="Read full screen" onClick={pdf.onRead}><BookOpen size={16} /></button>}
+        {sep}
+      </>)}
       {(selected.length >= 2 || hasGroups) && (
         isGroup || (hasGroups && selected.length === 1)
           ? <button className="rounded-md p-1.5 hover:bg-slate-100" title="Ungroup (Ctrl+Shift+G)" onClick={ungroup}><Ungroup size={16} /></button>

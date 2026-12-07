@@ -23,7 +23,7 @@ const when = (iso: string) => {
  * Side panel for a folder on the board: its files as tiles, to preview (pictures and videos), download one by one or all as a .zip,
  * and, for editors, to add (drop or pick), remove, rename and recolor. Downloads follow the board's rule: editors only.
  */
-export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, onAddFiles, onDownload, onDownloadAll }: {
+export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, onAddFiles, onDownload, onDownloadAll, onOpenPdf }: {
   el: FolderElement;
   canEdit: boolean;
   /** What is being uploaded into this folder right now, if anything. */
@@ -34,6 +34,8 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
   onAddFiles: (files: File[]) => void;
   onDownload: (f: FolderFile) => void;
   onDownloadAll: () => void;
+  /** Reads a PDF full screen; missing when the person can't open the file (viewers). */
+  onOpenPdf?: (f: FolderFile) => void;
 }) {
   const files = useMemo(() => el.files ?? [], [el.files]);
   const [query, setQuery] = useState("");
@@ -75,7 +77,7 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
     setTitle(t);
   };
   const color = el.fill || FOLDER_COLORS[0];
-  const open = (f: FolderFile) => (canPreview(f) ? setPreview(f.id) : canEdit ? onDownload(f) : undefined);
+  const open = (f: FolderFile) => (canPreview(f) ? setPreview(f.id) : onOpenPdf && kindOfFile(f) === "pdf" ? onOpenPdf(f) : canEdit ? onDownload(f) : undefined);
 
   return (
     <aside className="absolute bottom-3 left-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:w-[min(560px,calc(100vw-24px))]"
@@ -157,7 +159,7 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
               const kind = kindOfFile(f), Icon = ICON[kind], aid = assetId(f.url);
               return (
                 <li key={f.id} className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-md">
-                  <button className="block w-full text-left" onClick={() => open(f)} title={canPreview(f) ? `Open ${f.name}` : canEdit ? `Download ${f.name}` : f.name}>
+                  <button className="block w-full text-left" onClick={() => open(f)} title={canPreview(f) || (onOpenPdf && kindOfFile(f) === "pdf") ? `Open ${f.name}` : canEdit ? `Download ${f.name}` : f.name}>
                     <div className="relative grid aspect-[4/3] place-items-center overflow-hidden" style={{ background: `${KIND_COLOR[kind]}14` }}>
                       {kind === "image" && aid && canPreview(f) ? (
                         // eslint-disable-next-line @next/next/no-img-element
