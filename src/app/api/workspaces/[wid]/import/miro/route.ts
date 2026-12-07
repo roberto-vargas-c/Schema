@@ -51,7 +51,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ wid: st
       await deleteBoardsWithMedia({ id: board.id });
       return NextResponse.json({ ok: true });
     }
-    await db.board.update({ where: { id: board.id }, data: { content: Buffer.from(stateFromElements(stackImported(body.elements as unknown as BoardElement[]))) } });
+    await db.board.update({ where: { id: board.id }, data: { content: Buffer.from(stateFromElements(stackImported(body.elements as unknown as BoardElement[]))), preview: null } });
     await audit(wid, user, "board.created", { type: "board", id: board.id, name: board.title }, { importedFrom: "miro" });
     return NextResponse.json({ ok: true });
   }

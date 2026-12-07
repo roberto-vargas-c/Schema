@@ -8,6 +8,7 @@ import { AutoSubmitSelect } from "@/components/AutoSubmitSelect";
 import { NewBoardButton } from "@/components/NewBoardButton";
 import { MigrateFromMiro } from "@/components/MigrateFromMiro";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { BoardThumb } from "@/components/BoardThumb";
 
 export default async function BoardsPage({
   params,
@@ -173,7 +174,7 @@ export default async function BoardsPage({
             return (
               <li key={b.id} className="card group overflow-hidden">
                 <Link href={`/board/${b.id}`} className="block">
-                  <div className="h-32 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] bg-slate-50" />
+                  <BoardThumb boardId={b.id} version={b.updatedAt.getTime()} className="aspect-[2/1] border-b border-slate-100" />
                 </Link>
                 <div className="flex items-start gap-2 p-4">
                   <Link href={`/board/${b.id}`} className="min-w-0 flex-1">

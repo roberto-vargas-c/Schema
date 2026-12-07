@@ -1,0 +1,316 @@
+"use client";
+
+import { memo, useMemo, useState } from "react";
+import { forDark, SURFACE } from "@/lib/board/darkMode";
+import { SHAPE_BY_ID } from "@/lib/board/shapes";
+import { cloudPath, SYMBOL_BY_ID } from "@/lib/board/arch";
+import { stickerUrl } from "@/lib/board/stickers";
+import { tipColor, type PenTip } from "@/lib/board/penTips";
+import {
+  fontFamily, type BoardElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement,
+  type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
+} from "@/lib/board/types";
+
+/**
+ * A small drawing of board elements as SVG, for the template gallery and the cards in the boards list. It draws each kind of
+ * item simply (no editing, no hit areas), the way the board shows it, in dark mode too.
+ */
+
+type Palette = typeof SURFACE.light;
+
+/** Splits text into lines that roughly fit `width` at `size` (an estimate: previews only). */
+function wrap(text: string, width: number, size: number): string[] {
+  const max = Math.max(4, Math.floor(width / (size * 0.55)));
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const word of para.split(" ")) {
+      if (line && (line + " " + word).length > max) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function Label({ el, color, align = "center", pad = 12, valign = "middle" }: {
+  el: BoardElement; color: string; align?: "left" | "center" | "right"; pad?: number; valign?: "top" | "middle";
+}) {
+  if (!el.text) return null;
+  const size = el.fontSize ?? 16;
+  // Never more lines than fit in the item.
+  const lh = size * 1.25;
+  const lines = wrap(el.text, el.width - pad * 2, size).slice(0, Math.max(1, Math.floor((el.height - pad) / lh)));
+  const v = el.valign === "top" ? "top" : el.valign === "middle" ? "middle" : valign;
+  const top = v === "top" ? el.y + pad + size : el.y + el.height / 2 - ((lines.length - 1) * lh) / 2 + size * 0.35;
+  const a = el.align ?? align;
+  const x = a === "left" ? el.x + pad : a === "right" ? el.x + el.width - pad : el.x + el.width / 2;
+  return (
+    <text x={x} y={top} fontSize={size} fill={el.textColor ?? color} textAnchor={a === "left" ? "start" : a === "right" ? "end" : "middle"}
+      fontFamily={fontFamily(el.font)}>
+      {lines.map((l, i) => <tspan key={i} x={x} dy={i ? lh : 0}>{l}</tspan>)}
+    </text>
+  );
+}
+
+const isDarkFill = (hex: string) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 150;
+};
+const ink = (fill: string) => (isDarkFill(fill) ? "#ffffff" : "#1f2937");
+const dashOf = (p: BoardElement["pattern"], w = 2) => (p === "dashed" ? `${w * 6} ${w * 4}` : p === "dotted" ? `${w} ${w * 3}` : undefined);
+const polyline = (pts: number[], ox: number, oy: number) => {
+  let d = "";
+  for (let i = 0; i + 1 < pts.length; i += 2) d += `${i ? "L" : "M"}${pts[i] + ox},${pts[i + 1] + oy}`;
+  return d;
+};
+
+/** A board picture: its small preview, or the picture itself when it has none. Only the board's own files and textures. */
+function Picture({ src, x, y, width, height, crop, flipX, flipY }: {
+  src: string; x: number; y: number; width: number; height: number; crop?: ImageElement["crop"]; flipX?: boolean; flipY?: boolean;
+}) {
+  const asset = /^\/api\/assets\/[0-9a-f]{32}$/.test(src);
+  const [full, setFull] = useState(!asset);
+  if (!asset && !/^\/textures\//.test(src)) return <rect x={x} y={y} width={width} height={height} fill="#e2e8f0" />;
+  const href = full ? src : `${src}/thumb`;
+  const c = crop ?? { x: 0, y: 0, width: 1, height: 1 };
+  const flip = flipX || flipY ? `translate(${flipX ? 1 : 0} ${flipY ? 1 : 0}) scale(${flipX ? -1 : 1} ${flipY ? -1 : 1})` : undefined;
+  return (
+    <svg x={x} y={y} width={width} height={height} viewBox={`${c.x} ${c.y} ${c.width} ${c.height}`} preserveAspectRatio="none">
+      <image href={href} width={1} height={1} preserveAspectRatio="none" transform={flip} onError={() => setFull(true)} />
+    </svg>
+  );
+}
+
+function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardElement>; P: Palette }) {
+  const w = el.weight ?? 2;
+  switch (el.type) {
+    case "frame":
+      return <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={el.fill} stroke={P.rule} strokeWidth={2} />;
+    case "sticky":
+      return (
+        <g>
+          <rect x={el.x + 3} y={el.y + 6} width={el.width} height={el.height} fill="#0f172a" opacity={0.08} rx={3} />
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={el.fill} rx={3} />
+          <Label el={el} color="#1f2937" />
+        </g>
+      );
+    case "rect":
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={el.fill} stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />
+          <Label el={el} color={ink(el.fill)} />
+        </g>
+      );
+    case "shape": {
+      const def = SHAPE_BY_ID.get((el as ShapeElement).shape);
+      return (
+        <g>
+          {def
+            ? <path d={def.path(el.width, el.height)} transform={`translate(${el.x} ${el.y})`} fill={el.fill} stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />
+            : <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={el.fill} stroke={el.stroke} strokeWidth={w} />}
+          <Label el={el} color={ink(el.fill)} />
+        </g>
+      );
+    }
+    case "ellipse":
+      return (
+        <g>
+          <ellipse cx={el.x + el.width / 2} cy={el.y + el.height / 2} rx={el.width / 2} ry={el.height / 2} fill={el.fill} stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />
+          <Label el={el} color={ink(el.fill)} />
+        </g>
+      );
+    case "diamond": {
+      const cx = el.x + el.width / 2, cy = el.y + el.height / 2;
+      return (
+        <g>
+          <polygon points={`${cx},${el.y} ${el.x + el.width},${cy} ${cx},${el.y + el.height} ${el.x},${cy}`} fill={el.fill} stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />
+          <Label el={el} color={ink(el.fill)} />
+        </g>
+      );
+    }
+    case "topic":
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={el.height / 2} fill={el.fill} stroke={el.stroke} strokeWidth={2} />
+          <Label el={el} color={ink(el.fill)} />
+        </g>
+      );
+    case "text":
+      return <Label el={el} color={el.stroke && el.stroke !== "transparent" ? el.stroke : "#111827"} align="left" pad={0} valign="top" />;
+    case "pen": {
+      const p = el as PenElement;
+      return (
+        <path d={polyline(p.points, el.x, el.y)} fill="none" stroke={tipColor((p.tip ?? "pen") as PenTip, el.stroke)} strokeWidth={p.strokeWidth}
+          strokeLinecap={p.tip === "marker" ? "butt" : "round"} strokeLinejoin="round" />
+      );
+    }
+    case "dimension": {
+      const m = el as MeasureElement;
+      return <path d={polyline(m.points, el.x, el.y)} fill="none" stroke={el.stroke} strokeWidth={2} />;
+    }
+    case "area": {
+      const m = el as MeasureElement;
+      return <path d={`${polyline(m.points, el.x, el.y)}Z`} fill={el.fill} fillOpacity={0.35} stroke={el.stroke} strokeWidth={2} />;
+    }
+    case "wall": {
+      const wl = el as WallElement;
+      if (!wl.points) return <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={el.fill} stroke={el.stroke} strokeWidth={1} />;
+      const t = wl.thickness ?? 10;
+      const d = `${polyline(wl.points, el.x, el.y)}${wl.closed ? "Z" : ""}`;
+      return (
+        <g fill="none" strokeLinejoin="miter" strokeLinecap={wl.closed ? "butt" : "square"}>
+          <path d={d} stroke={el.stroke} strokeWidth={t + 2} />
+          <path d={d} stroke={el.fill} strokeWidth={t} />
+        </g>
+      );
+    }
+    case "cloud":
+      return <path d={cloudPath(el.width, el.height)} transform={`translate(${el.x} ${el.y})`} fill="none" stroke={el.stroke} strokeWidth={2.5} strokeLinejoin="round" />;
+    case "symbol": {
+      const def = SYMBOL_BY_ID.get((el as SymbolElement).symbol);
+      if (!def) return null;
+      const sx = el.width / def.vb[0], sy = el.height / def.vb[1];
+      return (
+        <path d={def.d} transform={`translate(${el.x} ${el.y}) scale(${sx} ${sy})`} stroke={el.stroke} strokeWidth={1.5 / Math.min(sx, sy)}
+          fill={def.fill ?? (el.fill === "#ffffff" ? "none" : el.fill)} strokeLinejoin="round" strokeLinecap="round" />
+      );
+    }
+    case "card": {
+      const c = el as CardElement;
+      const accent = { todo: "#64748b", doing: "#2563eb", done: "#16a34a", blocked: "#dc2626" }[c.status] ?? "#64748b";
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={P.paper} stroke={P.line} strokeWidth={2} />
+          <rect x={el.x} y={el.y} width={7} height={el.height} fill={accent} />
+          <Label el={{ ...el, height: el.height - 36 }} color={P.ink} align="left" pad={18} valign="top" />
+          <rect x={el.x + 18} y={el.y + el.height - 30} width={64} height={18} rx={9} fill={accent} opacity={0.18} />
+        </g>
+      );
+    }
+    case "table": {
+      const t = el as TableElement;
+      const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
+      const rh = el.height / rows, cw = el.width / cols;
+      const fs = Math.min(el.fontSize ?? 14, rh * 0.6);
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={P.paper} stroke={P.faint} strokeWidth={2} />
+          {t.header && <rect x={el.x} y={el.y} width={el.width} height={rh} fill={P.header} />}
+          {Array.from({ length: rows - 1 }, (_, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + (i + 1) * rh} y2={el.y + (i + 1) * rh} stroke={P.rule} strokeWidth={1.5} />)}
+          {Array.from({ length: cols - 1 }, (_, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + (i + 1) * cw} x2={el.x + (i + 1) * cw} stroke={P.rule} strokeWidth={1.5} />)}
+          {t.cells.map((row, r) => row.map((cell, c) => cell && (
+            <text key={`${r}-${c}`} x={el.x + c * cw + 8} y={el.y + r * rh + rh * 0.66} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
+              fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
+          )))}
+        </g>
+      );
+    }
+    case "doc": {
+      const title = (el as DocElement).title;
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          {title && <text x={el.x + 20} y={el.y + 40} fontSize={18} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{title.length > el.width / 11 ? `${title.slice(0, Math.floor(el.width / 11))}…` : title}</text>}
+          {[1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i % 3 === 2 ? 0.7 : 1)} height={10} rx={4} fill={P.line} />)}
+        </g>
+      );
+    }
+    case "folder": {
+      const f = el as FolderElement;
+      const tab = Math.min(40, el.height * 0.2);
+      return (
+        <g>
+          <path d={`M${el.x},${el.y + tab} V${el.y + 8} Q${el.x},${el.y} ${el.x + 8},${el.y} H${el.x + el.width * 0.38} L${el.x + el.width * 0.46},${el.y + tab} Z`} fill={el.fill} />
+          <rect x={el.x} y={el.y + tab - 1} width={el.width} height={el.height - tab + 1} rx={8} fill={el.fill} />
+          {f.title && <text x={el.x + 16} y={el.y + el.height - 18} fontSize={18} fontWeight={600} fill={ink(el.fill)} fontFamily="ui-sans-serif, system-ui, sans-serif">{f.title}</text>}
+        </g>
+      );
+    }
+    case "embed": {
+      const m = el as EmbedElement;
+      const pic = m.image ? Math.min(el.height, el.width * 0.35) : 0;
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          {m.image && <Picture src={m.image} x={el.x} y={el.y} width={pic} height={el.height} />}
+          {(m.title || m.site) && (
+            <text x={el.x + pic + 16} y={el.y + 34} fontSize={16} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{m.title || m.site}</text>
+          )}
+        </g>
+      );
+    }
+    case "video":
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill="#0f172a" />
+          <polygon points={`${el.x + el.width / 2 - el.height * 0.08},${el.y + el.height * 0.4} ${el.x + el.width / 2 + el.height * 0.1},${el.y + el.height / 2} ${el.x + el.width / 2 - el.height * 0.08},${el.y + el.height * 0.6}`} fill="#ffffff" opacity={0.85} />
+        </g>
+      );
+    case "image": {
+      const i = el as ImageElement;
+      return <Picture src={i.src} x={el.x} y={el.y} width={el.width} height={el.height} crop={i.crop} flipX={i.flipX} flipY={i.flipY} />;
+    }
+    case "sticker": {
+      const s = el as StickerElement;
+      if (s.emoji) return <text x={el.x + el.width / 2} y={el.y + el.height * 0.8} fontSize={el.height * 0.8} textAnchor="middle">{s.emoji}</text>;
+      const url = s.sticker ? stickerUrl(s.sticker) : null;
+      return url ? <image href={url} x={el.x} y={el.y} width={el.width} height={el.height} /> : null;
+    }
+    case "connector": {
+      const c = el as ConnectorElement;
+      const end = (p: ConnectorElement["from"]) => {
+        const t = p.id ? byId.get(p.id) : undefined;
+        return t ? { x: t.x + t.width / 2, y: t.y + t.height / 2 } : p;
+      };
+      const a = end(c.from), b = end(c.to);
+      const cw = c.weight ?? 2;
+      const d = c.style === "curved"
+        ? `M${a.x},${a.y} C${(a.x + b.x) / 2},${a.y} ${(a.x + b.x) / 2},${b.y} ${b.x},${b.y}`
+        : c.style === "elbow"
+          ? `M${a.x},${a.y} H${(a.x + b.x) / 2} V${b.y} H${b.x}`
+          : `M${a.x},${a.y} L${b.x},${b.y}`;
+      return <path d={d} fill="none" stroke={el.stroke} strokeWidth={cw} strokeDasharray={dashOf(c.pattern, cw)} strokeLinecap="round" />;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The area a drawing of these elements shows: everything but connectors, with a margin. */
+export function drawingBox(els: BoardElement[], pad = 40) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const e of els) {
+    if (e.type === "connector") continue;
+    x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.width); y1 = Math.max(y1, e.y + e.height);
+  }
+  if (!Number.isFinite(x0)) return { x: 0, y: 0, w: 400, h: 300 };
+  const w = x1 - x0, h = y1 - y0, m = Math.max(pad, Math.max(w, h) * 0.04);
+  return { x: x0 - m, y: y0 - m, w: w + m * 2, h: h + m * 2 };
+}
+
+/** A drawing of board elements (in stacking order), fitted into its box. */
+export const BoardDrawing = memo(function BoardDrawing({ elements, dark, className, preserveAspectRatio = "xMidYMid meet" }: {
+  elements: BoardElement[]; dark: boolean; className?: string; preserveAspectRatio?: string;
+}) {
+  const { els, box, byId } = useMemo(() => {
+    const box = drawingBox(elements);
+    // Frames at the back, then connectors under the shapes they join.
+    const ordered = [...elements.filter((e) => e.type === "frame"), ...elements.filter((e) => e.type === "connector"), ...elements.filter((e) => e.type !== "frame" && e.type !== "connector")]
+      .map((e) => (dark ? forDark(e) : e));
+    return { els: ordered, box, byId: new Map(elements.map((e) => [e.id, e])) };
+  }, [elements, dark]);
+  const P = dark ? SURFACE.dark : SURFACE.light;
+  return (
+    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={className} preserveAspectRatio={preserveAspectRatio} aria-hidden>
+      {els.map((e) => {
+        const shape = <Shape el={e} byId={byId} P={P} />;
+        const op = e.opacity !== undefined && e.opacity < 1 ? e.opacity : undefined;
+        return e.rotation || op !== undefined
+          ? <g key={e.id} opacity={op} transform={e.rotation ? `rotate(${e.rotation} ${e.x} ${e.y})` : undefined}>{shape}</g>
+          : <g key={e.id}>{shape}</g>;
+      })}
+    </svg>
+  );
+});
