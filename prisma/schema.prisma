@@ -155,6 +155,9 @@ model Board {
   shareToken  String          @unique
   /// Encoded Yjs document state (the canvas contents)
   content     Bytes?
+  /// What its card in the boards list draws (JSON, see src/lib/board/preview.ts); rebuilt on every save, and worked out
+  /// from `content` when missing
+  preview     String?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 

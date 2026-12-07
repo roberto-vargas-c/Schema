@@ -4,6 +4,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "./db";
 import { INTERNAL_HEADER, internalKey } from "./token";
 import { dropElements } from "./board/drop";
+import { previewOfDoc } from "./board/preview";
 import type { BoardElement } from "./board/types";
 
 type Area = { x: number; y: number; width: number; height: number };
@@ -39,7 +40,7 @@ export async function dropOnBoard(boardId: string, elements: BoardElement[]): Pr
   const doc = new Y.Doc();
   if (board?.content) Y.applyUpdate(doc, new Uint8Array(board.content));
   const area = dropElements(doc, elements);
-  await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)) } });
+  await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)), preview: JSON.stringify(previewOfDoc(doc)) } });
   doc.destroy();
   return area;
 }

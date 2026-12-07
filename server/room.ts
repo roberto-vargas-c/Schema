@@ -11,6 +11,7 @@ import * as decoding from "lib0/decoding";
 import type { RealtimeClaims } from "../src/lib/token";
 import type { BoardElement } from "../src/lib/board/types";
 import { dropElements } from "../src/lib/board/drop";
+import { previewOfDoc } from "../src/lib/board/preview";
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
@@ -32,7 +33,8 @@ export type Peer = { send(data: Uint8Array): void; isOpen(): boolean };
 /** Where board content lives (Postgres in both deployments). */
 export type RoomStore = {
   load(boardId: string): Promise<{ content: Uint8Array | null; lastVersionAt: number }>;
-  save(boardId: string, content: Uint8Array): Promise<void>;
+  /** `preview` is the board's preview as JSON (src/lib/board/preview.ts), saved with it. */
+  save(boardId: string, content: Uint8Array, preview: string): Promise<void>;
   snapshot(boardId: string, content: Uint8Array, elementCount: number): Promise<void>;
 };
 
@@ -89,7 +91,7 @@ export class Room {
     this.dirty = false;
     const state = Y.encodeStateAsUpdate(this.doc);
     try {
-      await this.store.save(this.boardId, state);
+      await this.store.save(this.boardId, state, JSON.stringify(previewOfDoc(this.doc)));
       // Automatic version history: one snapshot per VERSION_EVERY_MS of editing.
       if (Date.now() - this.lastVersionAt >= VERSION_EVERY_MS) {
         this.lastVersionAt = Date.now();
@@ -204,8 +206,8 @@ export function prismaStore(withDb: <T>(fn: (db: import("@prisma/client").Prisma
       const last = await db.boardVersion.findFirst({ where: { boardId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
       return { content: board?.content ? new Uint8Array(board.content) : null, lastVersionAt: last?.createdAt.getTime() ?? 0 };
     }),
-    save: (boardId, content) => withDb(async (db) => {
-      await db.board.update({ where: { id: boardId }, data: { content: new Uint8Array(content) } });
+    save: (boardId, content, preview) => withDb(async (db) => {
+      await db.board.update({ where: { id: boardId }, data: { content: new Uint8Array(content), preview } });
     }),
     snapshot: (boardId, content, elementCount) => withDb(async (db) => {
       await db.boardVersion.create({ data: { boardId, content: new Uint8Array(content), auto: true, elementCount } });
