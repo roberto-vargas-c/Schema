@@ -24,7 +24,8 @@ export type ElementType =
   | "embed" // link / video / Figma etc.
   | "video" // uploaded video file
   | "sticker" // sticker art or a big emoji
-  | "doc"; // rich-text document; its content is the Y.XmlFragment docFragment(id)
+  | "doc" // rich-text document; its content is the Y.XmlFragment docFragment(id)
+  | "folder"; // a folder of files people can open and download
 
 export interface BaseElement {
   id: string;
@@ -162,6 +163,29 @@ export interface DocElement extends BaseElement {
 /** Name of the Yjs fragment that holds a document's content. */
 export const docFragment = (id: string) => `doc:${id}`;
 
+/** A file kept in a folder: one of the board's own files (an /api/assets/ address). */
+export interface FolderFile {
+  id: string;
+  url: string;
+  name: string;
+  /** Media type as uploaded; may be empty. */
+  type: string;
+  size: number;
+  /** When it was added (ISO time) and by whom. */
+  added: string;
+  by?: string;
+}
+
+/** A folder on the board: `fill` is its color, `title` its name. Files open and download from its panel (double-click it). */
+export interface FolderElement extends BaseElement {
+  type: "folder";
+  title: string;
+  files: FolderFile[];
+}
+
+/** Folder colors to pick from; the first is the default. */
+export const FOLDER_COLORS = ["#f2b84b", "#5b8def", "#14a38b", "#e8697d", "#9b7bea", "#5fb85f", "#7a8699", "#2f3b4c"];
+
 export interface VideoElement extends BaseElement {
   type: "video";
   src: string;
@@ -226,7 +250,7 @@ export interface EmbedElement extends BaseElement {
 
 export type BoardElement =
   | BaseElement | ConnectorElement | PenElement | ImageElement | MeasureElement | SymbolElement
-  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | StickerElement | DocElement | WallElement;
+  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | StickerElement | DocElement | WallElement | FolderElement;
 
 /** Wall drawn as a polyline (older walls are plain rotated rectangles without points). */
 export interface WallElement extends BaseElement {
@@ -287,6 +311,8 @@ export function makeElement(type: ElementType, x: number, y: number, extra: Part
       return { ...base, width: 160, height: 120, fill: "#ffffff", stroke: "#1f2937", text: "", fontSize: 16, shape: "triangle", ...extra } as ShapeElement;
     case "doc":
       return { ...base, width: 260, height: 320, fill: "#ffffff", stroke: "#cbd5e1", title: "Untitled document", text: "", ...extra } as DocElement;
+    case "folder":
+      return { ...base, width: 260, height: 200, fill: FOLDER_COLORS[0], stroke: "transparent", title: "New folder", files: [], ...extra } as FolderElement;
     case "embed":
       return { ...base, width: 360, height: 120, fill: "#ffffff", stroke: "#cbd5e1", url: "", ...extra } as EmbedElement;
     default:

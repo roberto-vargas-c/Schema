@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
-import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
+import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -49,7 +49,8 @@ import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
 import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
-import { downloadsFor, runDownloads } from "./downloads";
+import { downloadsFor, runDownloads, saveZip } from "./downloads";
+import { FolderPanel } from "./FolderPanel";
 import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
@@ -614,6 +615,59 @@ export function BoardApp(p: BoardAppProps) {
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const openDocEl = openDoc ? (elements.find((e) => e.id === openDoc && e.type === "doc") as DocElement | undefined) : undefined;
   const addDoc = () => { setPlacing(makeElement("doc", -130, -160)); setTool("select"); };
+  // ── Folders: files kept together on the board, to open and download ──
+  const [openFolder, setOpenFolderState] = useState<string | null>(null);
+  const setOpenFolder = (id: string | null) => { setOpenFolderState(id); if (id) setOpenDoc(null); };
+  const openFolderEl = openFolder ? (elements.find((e) => e.id === openFolder && e.type === "folder") as FolderElement | undefined) : undefined;
+  const [folderBusy, setFolderBusy] = useState<{ id: string; msg: string } | null>(null);
+  const addFolder = () => { setPlacing(makeElement("folder", -130, -100)); setTool("select"); };
+  /** Uploads files into a folder as they are (pictures aren't made lighter: a folder keeps originals), each added once it's up. */
+  const addToFolder = async (id: string, list: File[]) => {
+    if (!canEdit) return;
+    const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
+    const skipped = list.length - files.length;
+    const failed: string[] = [];
+    for (const [i, f] of files.entries()) {
+      const name = f.name || "file";
+      setFolderBusy({ id, msg: `Uploading ${name}${files.length > 1 ? ` (${i + 1} of ${files.length})` : ""}…` });
+      try {
+        const url = await uploadBlob(f, name);
+        const cur = api.get(id) as FolderElement | undefined;
+        if (!cur) break; // the folder was deleted meanwhile
+        const file: FolderFile = {
+          id: newId(), url, name, type: f.type || mediaTypeFromName(name), size: f.size, added: new Date().toISOString(),
+          ...(p.user && { by: p.user.name }),
+        };
+        api.update(id, { files: [...(cur.files ?? []), file] } as Partial<BoardElement>);
+      } catch (e) {
+        failed.push(`${name}: ${e instanceof Error ? e.message : "upload failed"}`);
+      }
+    }
+    setFolderBusy(null);
+    if (failed.length) setError(`Couldn't add ${failed.join("; ")}`);
+    else if (skipped) setToast(`${skipped} file${skipped > 1 ? "s were" : " was"} skipped (files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB)`);
+    else if (files.length && openFolder !== id) {
+      const el = api.get(id) as FolderElement | undefined;
+      setToast(`Added ${files.length} file${files.length > 1 ? "s" : ""} to “${el?.title || "Folder"}”.`);
+    }
+  };
+  /** The folder under a board point, if any (the topmost). */
+  const folderAt = (pt: { x: number; y: number }) => {
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const e = elements[i];
+      if (e.type === "folder" && !e.rotation && pt.x >= e.x && pt.x <= e.x + e.width && pt.y >= e.y && pt.y <= e.y + e.height) return e;
+    }
+    return null;
+  };
+  const downloadFolderFiles = async (files: FolderFile[], name: string) => {
+    if (!canEdit) return;
+    try {
+      setToast(files.length > 1 ? `Packing ${name}…` : "Downloading…");
+      await saveZip(files, name, p.boardId, p.shareToken, setToast);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Download failed");
+    }
+  };
   const croppingEl = cropping ? (elements.find((e) => e.id === cropping && (e.type === "image" || e.type === "video")) as ImageElement | VideoElement | undefined) : undefined;
   const insideMapEl = insideMap ? (elements.find((e) => e.id === insideMap && e.type === "image") as ImageElement | undefined) : undefined;
   /** Redraws a site map for its new view (same place and size on the board), with its scale and caption. */
@@ -969,6 +1023,7 @@ export function BoardApp(p: BoardAppProps) {
     if (!withEls.length) {
       const el = placeTemplate(sized, at);
       if (el.type === "doc") setOpenDoc(el.id);
+      if (el.type === "folder") setOpenFolder(el.id);
       onPlaced?.([el]);
       return;
     }
@@ -1283,7 +1338,11 @@ export function BoardApp(p: BoardAppProps) {
         } else if (files.length) {
           const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
           const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
-          addFiles(files, { x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale });
+          const at = { x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale };
+          // Dropped on a folder: the files go in it.
+          const folder = folderAt(at);
+          if (folder && !folder.locked) addToFolder(folder.id, files);
+          else addFiles(files, at);
         } else {
           const url = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
           if (looksLikeUrl(url)) addEmbed(url);
@@ -1316,7 +1375,8 @@ export function BoardApp(p: BoardAppProps) {
         connectorStyle={connectorStyle}
         wheelMode={wheelMode}
         onOpenVideo={(el) => setPlayingVideo(el)}
-        onOpenDoc={(id) => setOpenDoc(id)}
+        onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); }}
+        onOpenFolder={(id) => setOpenFolder(id)}
         placing={placing}
         placingWith={placingState?.with}
         placingKeepsSize={placingState?.keepSize}
@@ -1522,7 +1582,7 @@ export function BoardApp(p: BoardAppProps) {
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
         onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
         tableSize={tableSize} setTableSize={setTableSize}
-        stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc}
+        stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
         onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }} />
       {templatesOpen && (
@@ -1829,6 +1889,15 @@ export function BoardApp(p: BoardAppProps) {
           onUpdate={(patch) => api.update(openDocEl.id, patch as Partial<BoardElement>)}
           onLocate={() => { const b = elBounds(openDocEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
           uploadImage={(f) => uploadBlob(f, f.name)} />
+      )}
+      {openFolderEl && (
+        <FolderPanel key={openFolderEl.id} el={openFolderEl} canEdit={canEdit} busy={folderBusy?.id === openFolderEl.id ? folderBusy.msg : null}
+          onClose={() => setOpenFolder(null)}
+          onUpdate={(patch) => api.update(openFolderEl.id, patch as Partial<BoardElement>)}
+          onLocate={() => { const b = elBounds(openFolderEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
+          onAddFiles={(fs) => addToFolder(openFolderEl.id, fs)}
+          onDownload={(f) => downloadFolderFiles([f], f.name)}
+          onDownloadAll={() => downloadFolderFiles(openFolderEl.files, `${openFolderEl.title || "Folder"}.zip`)} />
       )}
       {insideMapEl?.siteMap && (
         <SiteMapDialog el={insideMapEl} onClose={() => setInsideMap(null)}

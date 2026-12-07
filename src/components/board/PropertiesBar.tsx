@@ -300,7 +300,7 @@ const TYPE_NAMES: Partial<Record<BoardElement["type"], string>> = {
   sticky: "Sticky notes", rect: "Rectangles", ellipse: "Ellipses", diamond: "Diamonds", shape: "Shapes", text: "Text", connector: "Connectors",
   pen: "Drawings", image: "Images", frame: "Frames", dimension: "Measurements", area: "Areas", wall: "Walls", cloud: "Revision clouds",
   symbol: "Plan symbols", card: "Task cards", table: "Tables", topic: "Mind map topics", embed: "Links and embeds", video: "Videos",
-  sticker: "Stickers", doc: "Documents",
+  sticker: "Stickers", doc: "Documents", folder: "Folders",
 };
 
 const CONNECTOR_PATHS: Record<ConnectorStyle, string> = { straight: "M4 18 L18 4", curved: "M4 18 C12 18 10 4 18 4", elbow: "M4 18 L11 18 L11 4 L18 4" };
