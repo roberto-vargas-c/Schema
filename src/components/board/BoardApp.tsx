@@ -43,6 +43,7 @@ import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQ
 import { CropDialog, applyCrop } from "./CropDialog";
 import { VideoPlayer } from "./VideoPlayer";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
+import { dataToDoc, docToData } from "./clip";
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
@@ -1390,6 +1391,9 @@ export function BoardApp(p: BoardAppProps) {
         onPlace={onPlace}
         onCancelPlace={() => setPlacing(null)}
         onCopyDoc={(from, to) => ydoc.transact(() => copyXml(ydoc.getXmlFragment(docFragment(from)), ydoc.getXmlFragment(docFragment(to))))}
+        boardId={p.boardId}
+        readDoc={(id) => docToData(ydoc.getXmlFragment(docFragment(id)))}
+        writeDoc={(id, body) => ydoc.transact(() => dataToDoc(body, ydoc.getXmlFragment(docFragment(id))))}
         boardScale={session.boardScale}
         unit={unit}
         placingSymbol={placingSymbol}

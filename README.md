@@ -20,7 +20,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Colors, fonts (sans, serif, mono, rounded, handwritten, condensed), font sizes, text alignment, inline text editing (double-click)
 - Show authors: a board menu option that writes who added each sticky note on it
 - The background dot grid stays the same size on screen at any zoom
-- Undo/redo, copy/paste, duplicate, delete, arrow-key nudge, keyboard shortcuts for every tool
+- Undo/redo, copy, cut and paste (also between boards, tabs and windows: items keep their connectors, documents their content, and copying a frame takes what is inside it), duplicate, delete, arrow-key nudge, keyboard shortcuts for every tool
 - Moving a frame moves everything inside it
 - Export the board as PNG
 
