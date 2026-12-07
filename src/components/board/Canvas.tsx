@@ -54,6 +54,7 @@ import {
   contains,
   hitElement,
   intersects,
+  marqueeTakesConnector,
   penStrokeHit,
   normRect,
   unionRect,
@@ -1101,11 +1102,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (g.kind === "marquee") {
       const r = normRect(g.x0, g.y0, g.x1, g.y1);
       if (r.width < 3 && r.height < 3) return;
-      const hits = elements.filter((el) => {
+      const items = elements.filter((el) => {
         if (el.type === "connector" || el.locked) return false;
         const b = bounds(el);
         return el.type === "frame" ? contains(r, b) : intersects(r, b);
       }).map((el) => el.id);
+      // Connectors come along when their whole line is in the box, or when both items they join do.
+      const picked = new Set(items);
+      const links = elements.filter((el) => el.type === "connector" && !el.locked
+        && marqueeTakesConnector(el as ConnectorElement, r, byId, picked)).map((el) => el.id);
+      const hits = [...items, ...links];
       const grouped = withGroups(hits, elements);
       setSelection(g.additive ? Array.from(new Set([...selection, ...grouped])) : grouped);
     } else if (g.kind === "shape") {
