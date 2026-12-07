@@ -124,6 +124,8 @@ type Props = {
   onDrawStart?: () => void;
   onOpenVideo?: (el: VideoElement) => void;
   onOpenDoc?: (id: string) => void;
+  /** Opens a folder's panel (double-click), for viewers too. */
+  onOpenFolder?: (id: string) => void;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
   /** Elements that go down with `placing` as one group (a swatch's caption), placed where they sit relative to it. */
@@ -1349,6 +1351,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "embed") { onOpenEmbed?.(el as EmbedElement); return; }
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
+    if (el.type === "folder") { props.onOpenFolder?.(el.id); return; }
     if (!canEdit || hiddenIds?.has(id) || onVote) return;
     if (el.type === "image" && (el as ImageElement).siteMap && onOpenSiteMap) { onOpenSiteMap(el as ImageElement); return; }
     if (el.type === "table") {

@@ -10,12 +10,13 @@ import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
 import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabel, Tag } from "react-konva";
 import type {
-  BoardElement, CardElement, EmbedElement, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
+  BoardElement, CardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { fontFamily } from "@/lib/board/types";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
+import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
 
 function useImage(src: string) {
   const [img, setImg] = useState<HTMLImageElement | null>(() => (src ? peekImage(src) : null));
@@ -115,6 +116,80 @@ function ImageShape({ el, small }: { el: ImageElement; small: boolean }) {
   return (
     <KImage ref={ref} image={source} crop={crop} width={el.width} height={el.height} filters={filters}
       scaleX={el.flipX ? -1 : 1} scaleY={el.flipY ? -1 : 1} x={el.flipX ? el.width : 0} y={el.flipY ? el.height : 0} />
+  );
+}
+
+/** One sheet peeking out of a folder: a picture's preview when it is one, else a page with its file type. */
+function FolderSheet({ file, x, y, width, height, rotation, paper, line }: {
+  file?: FolderFile; x: number; y: number; width: number; height: number; rotation: number; paper: string; line: string;
+}) {
+  const kind = file ? kindOfFile(file) : "file";
+  const pic = useThumb(file && kind === "image" ? file.url : "");
+  const pad = 6;
+  let crop: { x: number; y: number; width: number; height: number } | undefined;
+  if (pic) {
+    // Cover the sheet, cut from the middle of the picture.
+    const iw = pic.width, ih = pic.height, w = width - pad * 2, h = height - pad * 2;
+    const k = Math.max(w / iw, h / ih);
+    const cw = w / k, ch = h / k;
+    crop = { x: (iw - cw) / 2, y: (ih - ch) / 2, width: cw, height: ch };
+  }
+  const ext = file ? (extOf(file.name) || kind).toUpperCase().slice(0, 4) : "";
+  return (
+    <Group x={x} y={y} rotation={rotation} listening={false}>
+      <Rect width={width} height={height} fill={paper} cornerRadius={4} stroke={line} strokeWidth={1}
+        shadowColor="#0f172a" shadowOpacity={0.12} shadowBlur={6} shadowOffsetY={1} />
+      {pic ? (
+        <KImage image={pic} crop={crop} x={pad} y={pad} width={width - pad * 2} height={height - pad * 2} cornerRadius={2} />
+      ) : (
+        <>
+          {file && <Rect x={pad + 2} y={pad + 2} width={30} height={14} cornerRadius={3} fill={KIND_COLOR[kind]} />}
+          {file && <Text x={pad + 2} y={pad + 5} width={30} text={ext} align="center" fontSize={8.5} fontStyle="700" fill="#fff" />}
+          {[0, 1, 2, 3].map((i) => (
+            <Rect key={i} x={pad + 2} y={pad + 24 + i * 9} width={(width - pad * 2 - 4) * (i === 3 ? 0.55 : 1)} height={3} cornerRadius={1.5} fill={line} />
+          ))}
+        </>
+      )}
+    </Group>
+  );
+}
+
+/** A folder: back with a tab, the first files peeking out as sheets, and a front with its name and what's inside. */
+function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
+  const w = el.width, h = el.height, r = Math.min(12, w * 0.05, h * 0.06);
+  const color = el.fill || "#f2b84b";
+  const tabH = Math.max(12, Math.min(22, h * 0.1)), tabW = Math.min(w * 0.42, 150);
+  const front = Math.max(tabH + 26, h * 0.34);
+  const files = el.files ?? [];
+  // Pictures make the best sheets; then the most recent other files.
+  const sheets = [...files.filter((f) => kindOfFile(f) === "image"), ...files.filter((f) => kindOfFile(f) !== "image").reverse()].slice(0, 3);
+  const ink = isLight(color) ? "#1f2937" : "#ffffff";
+  const sub = isLight(color) ? "rgba(31,41,55,0.72)" : "rgba(255,255,255,0.82)";
+  const paper = dark ? "#e8edf3" : "#ffffff", line = dark ? "#c5ced9" : "#e2e8f0";
+  const back = `M${r} 0 H${tabW - tabH * 0.6} Q${tabW - tabH * 0.25} 0 ${tabW} ${tabH * 0.6} L${tabW + tabH * 0.4} ${tabH} H${w - r} Q${w} ${tabH} ${w} ${tabH + r} `
+    + `V${h - r} Q${w} ${h} ${w - r} ${h} H${r} Q0 ${h} 0 ${h - r} V${r} Q0 0 ${r} 0 Z`;
+  const fr = `M0 ${front + r} Q0 ${front} ${r} ${front} H${w - r} Q${w} ${front} ${w} ${front + r} V${h - r} Q${w} ${h} ${w - r} ${h} H${r} Q0 ${h} 0 ${h - r} Z`;
+  // Sheets: fanned a little, the most recent in front.
+  const sw = Math.min(w * 0.36, (front - tabH) * 1.6 + 40), sh = Math.max(40, (h - tabH) * 0.62);
+  const slots = [{ dx: -0.25, rot: -6 }, { dx: 0.25, rot: 5 }, { dx: 0, rot: -1 }];
+  const titleSize = Math.max(12, Math.min(20, w * 0.07));
+  return (
+    <>
+      <Path data={back} fill={shade(color, -0.16)} shadowColor="#0f172a" shadowOpacity={dark ? 0.4 : 0.18} shadowBlur={16} shadowOffsetY={6} />
+      {sheets.map((f, i) => {
+        const s = sheets.length === 1 ? slots[2] : sheets.length === 2 ? slots[i] : slots[i];
+        return <FolderSheet key={f.id} file={f} x={w / 2 + s.dx * w - sw / 2} y={tabH + 10 + (i === 2 ? 4 : 0)} width={sw} height={sh}
+          rotation={s.rot} paper={paper} line={line} />;
+      })}
+      {!files.length && <FolderSheet x={w / 2 - sw / 2} y={tabH + 12} width={sw} height={sh} rotation={-2} paper={paper} line={line} />}
+      <Path data={fr} fillLinearGradientStartPoint={{ x: 0, y: front }} fillLinearGradientEndPoint={{ x: 0, y: h }}
+        fillLinearGradientColorStops={[0, shade(color, 0.14), 1, color]} shadowColor="#0f172a" shadowOpacity={0.14} shadowBlur={8} shadowOffsetY={-2} />
+      <Line points={[r, front + 1, w - r, front + 1]} stroke="#ffffff" strokeWidth={1.5} opacity={0.45} listening={false} />
+      <Text x={18} y={h - titleSize * 1.25 - 34} width={w - 36} text={el.title || "Folder"} fontSize={titleSize} fontStyle="700" fill={ink}
+        wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
+      <Text x={18} y={h - 30} width={w - 36} text={files.length ? folderSummary(el) : "Empty folder"} fontSize={12.5} fill={sub}
+        wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
+    </>
   );
 }
 
@@ -419,6 +494,12 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     }
+    case "folder":
+      return (
+        <Group {...common}>
+          <FolderShape el={el as FolderElement} dark={!!dark} />
+        </Group>
+      );
     case "sticker":
       return (
         <Group {...common}>

@@ -1,9 +1,9 @@
 "use client";
 
-import type { BoardElement, EmbedElement, ImageElement, VideoElement } from "@/lib/board/types";
+import type { BoardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement } from "@/lib/board/types";
 
-/** Something in the selection that can be saved as a file: a stored file, or a PDF rebuilt from its pages. */
-export type Download = { url: string; name: string } | { pages: ImageElement[]; name: string };
+/** Something in the selection that can be saved as a file: a stored file, a PDF rebuilt from its pages, or a folder as a .zip. */
+export type Download = { url: string; name: string } | { pages: ImageElement[]; name: string } | { zip: FolderFile[]; name: string };
 
 const ASSET = /^\/api\/assets\/([0-9a-f]+)/;
 const isPage = (e: BoardElement): e is ImageElement => e.type === "image" && !!(e as ImageElement).plan?.page;
@@ -32,6 +32,9 @@ export function downloadsFor(selected: BoardElement[], all: BoardElement[]): Dow
     } else if (el.type === "video") {
       const v = el as VideoElement;
       if (v.src) out.push({ url: v.src, name: v.name || "video" });
+    } else if (el.type === "folder") {
+      const f = el as FolderElement;
+      if (f.files?.length) out.push({ zip: f.files, name: `${(f.title || "Folder").trim() || "Folder"}.zip` });
     } else if (el.type === "embed" && ASSET.test((el as EmbedElement).url)) {
       const e = el as EmbedElement;
       out.push({ url: e.url, name: e.title || new URL(e.url, location.origin).searchParams.get("name") || "file" });
@@ -63,6 +66,8 @@ export async function runDownloads(items: Download[], boardId: string, shareToke
         save(href, d.name);
       } else if (d.url.startsWith("data:")) save(d.url, d.name);
       else window.open(d.url, "_blank", "noopener,noreferrer");
+    } else if ("zip" in d) {
+      await saveZip(d.zip, d.name, boardId, shareToken, onProgress);
     } else {
       onProgress?.(`Preparing ${d.name}…`);
       const blob = await pagesToPdf(d.pages);
@@ -71,6 +76,33 @@ export async function runDownloads(items: Download[], boardId: string, shareToke
       setTimeout(() => URL.revokeObjectURL(href), 60_000);
     }
   }
+}
+
+/** Fetches a folder's files (the server checks each one may be downloaded) and saves them as one .zip. */
+export async function saveZip(files: FolderFile[], name: string, boardId: string, shareToken: string | null, onProgress?: (msg: string) => void) {
+  if (files.length === 1) {
+    const f = files[0];
+    const href = downloadUrl(f.url, f.name, boardId, shareToken);
+    const res = await fetch(href, { method: "HEAD" });
+    if (res.status === 403) throw new Error("Only editors can download files from this board.");
+    if (!res.ok) throw new Error(`Couldn't download ${f.name}.`);
+    save(href, f.name);
+    return;
+  }
+  const { makeZip } = await import("@/lib/board/zip");
+  const entries: { name: string; data: Uint8Array; modified?: Date }[] = [];
+  for (const [i, f] of files.entries()) {
+    onProgress?.(`Packing ${name}: ${i + 1} of ${files.length}…`);
+    const res = await fetch(downloadUrl(f.url, f.name, boardId, shareToken));
+    if (res.status === 403) throw new Error("Only editors can download files from this board.");
+    if (!res.ok) throw new Error(`Couldn't download ${f.name}.`);
+    const added = new Date(f.added);
+    entries.push({ name: f.name, data: new Uint8Array(await res.arrayBuffer()), modified: Number.isNaN(added.getTime()) ? undefined : added });
+  }
+  const href = URL.createObjectURL(makeZip(entries));
+  save(href, name);
+  onProgress?.(`${name} is downloading.`);
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
 function save(href: string, name: string) {
