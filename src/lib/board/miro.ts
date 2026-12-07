@@ -69,6 +69,62 @@ export function htmlToText(html: string | undefined): string {
 const color = (c: string | undefined, fallback: string) =>
   !c ? fallback : c === "transparent" ? "transparent" : /^#[0-9a-f]{3,8}$/i.test(c) ? c : fallback;
 const num = (v: string | number | undefined, fallback: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : fallback; };
+/** A number that may be 0 (Miro sends opacities and widths as strings such as "0.0"). */
+const num0 = (v: string | number | undefined, fallback: number) => {
+  if (v === undefined || v === null || v === "") return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
+
+/** A color with an opacity (0–1): "transparent" when invisible, #rrggbbaa when see-through. */
+export function withOpacity(c: string, opacity: number): string {
+  if (c === "transparent" || opacity <= 0.01) return "transparent";
+  if (opacity >= 0.99) return c;
+  let hex = c.slice(1);
+  if (hex.length === 3 || hex.length === 4) hex = [...hex].map((ch) => ch + ch).join("");
+  if (hex.length === 8) {
+    // Already see-through: combine the two.
+    const a = (parseInt(hex.slice(6), 16) / 255) * opacity;
+    hex = hex.slice(0, 6) + Math.round(a * 255).toString(16).padStart(2, "0");
+    return `#${hex}`;
+  }
+  if (hex.length !== 6) return c;
+  return `#${hex}${Math.round(opacity * 255).toString(16).padStart(2, "0")}`;
+}
+
+/** Miro's fonts -> the closest of ours (sans when nothing is closer). */
+const MIRO_FONTS: Record<string, string> = {
+  georgia: "serif", eb_garamond: "serif", pt_serif: "serif", roboto_slab: "serif", times_new_roman: "serif", plex_serif: "serif",
+  tiempos_text: "serif", abril_fatface: "serif", gravitas_one: "serif",
+  roboto_mono: "mono", plex_mono: "mono",
+  caveat: "hand", permanent_marker: "hand", lemon_tuesday: "hand", spoof: "hand",
+  pt_sans_narrow: "condensed", roboto_condensed: "condensed", bangers: "condensed", graduate: "condensed",
+  fredoka_one: "rounded", rammetto_one: "rounded", titan_one: "rounded",
+};
+const font = (f: string | undefined) => (f ? MIRO_FONTS[f] : undefined);
+const hAlign = (a: string | undefined) => (a === "left" || a === "right" || a === "center" ? a : undefined);
+const vAlign = (a: string | undefined) => (a === "top" || a === "middle" || a === "bottom" ? a : undefined);
+
+/** A Miro shape's look: fill, border (color, opacity, width, pattern) and text (color, size, font, alignment). */
+export function miroShapeStyle(s: Record<string, string | undefined>) {
+  const fillColor = color(s.fillColor, "#ffffff");
+  // Miro: fillOpacity defaults to 1 when a fill color is set, otherwise 0 (no fill).
+  const fillOpacity = num0(s.fillOpacity, s.fillColor ? 1 : 0);
+  const borderWidth = num0(s.borderWidth, 2);
+  const borderOpacity = num0(s.borderOpacity, 1);
+  const stroke = borderWidth === 0 ? "transparent" : withOpacity(color(s.borderColor, "#1a1a1a"), Math.min(1, borderOpacity));
+  return {
+    fill: withOpacity(fillColor, Math.min(1, fillOpacity)),
+    stroke,
+    weight: stroke === "transparent" ? 0 : borderWidth,
+    pattern: s.borderStyle === "dashed" ? "dashed" as const : s.borderStyle === "dotted" ? "dotted" as const : undefined,
+    textColor: s.color ? color(s.color, "#1a1a1a") : undefined,
+    fontSize: num(s.fontSize, 14),
+    font: font(s.fontFamily),
+    align: hAlign(s.textAlign) === "center" ? undefined : hAlign(s.textAlign),
+    valign: vAlign(s.textAlignVertical) === "middle" ? undefined : vAlign(s.textAlignVertical),
+  };
+}
 
 export type MiroImport = {
   elements: BoardElement[];
@@ -172,13 +228,11 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       case "shape": {
         const g = at(180, 120);
         const [type, shape] = SHAPES[it.data?.shape ?? ""] ?? ["rect"];
-        const opacity = num(s.fillOpacity, 1);
-        el = makeElement(type, g.x, g.y, {
-          ...g, text, fontSize: num(s.fontSize, 16),
-          fill: color(s.fillColor, opacity < 0.05 ? "transparent" : "#ffffff"),
-          stroke: num(s.borderOpacity, 1) < 0.05 || s.borderWidth === "0" ? "transparent" : color(s.borderColor, "#1a1a1a"),
-          align: s.textAlign === "left" || s.textAlign === "right" ? s.textAlign : undefined,
-        });
+        const look = miroShapeStyle(s);
+        // Leave out what matches our defaults, so the element stays as small as one drawn here.
+        const extra = Object.fromEntries(Object.entries(look).filter(([, v]) => v !== undefined));
+        if (extra.weight === 2) delete extra.weight;
+        el = makeElement(type, g.x, g.y, { ...g, text, ...extra });
         if (type === "shape") (el as ShapeElement).shape = shape!;
         break;
       }
@@ -186,8 +240,9 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
         const g = at(240, 40);
         el = makeElement("text", g.x, g.y, {
           ...g, text: text || " ", fontSize: num(s.fontSize, 18), stroke: color(s.color, "#111827"),
-          fill: color(s.fillColor, "transparent"),
+          fill: withOpacity(color(s.fillColor, "transparent"), Math.min(1, num0(s.fillOpacity, 1))),
           align: s.textAlign === "center" || s.textAlign === "right" ? s.textAlign : "left",
+          ...(font(s.fontFamily) ? { font: font(s.fontFamily) } : {}),
         });
         break;
       }

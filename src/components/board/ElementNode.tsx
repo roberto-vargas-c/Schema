@@ -286,6 +286,17 @@ function VideoShape({ el }: { el: VideoElement }) {
   );
 }
 
+/** A shape's outline: its thickness and pattern (2, solid when not set). */
+function outline(el: BoardElement) {
+  const w = el.weight ?? 2;
+  return {
+    strokeWidth: w,
+    strokeEnabled: w > 0 && el.stroke !== "transparent",
+    dash: el.pattern === "dashed" ? [Math.max(4, w * 4), Math.max(3, w * 3)] : el.pattern === "dotted" ? [0.1, Math.max(3, w * 2.5)] : undefined,
+    lineCap: el.pattern === "dotted" ? ("round" as const) : undefined,
+  };
+}
+
 function textColorFor(fill: string) {
   if (!fill.startsWith("#") || fill.length !== 7) return "#111827";
   const r = parseInt(fill.slice(1, 3), 16), g = parseInt(fill.slice(3, 5), 16), b = parseInt(fill.slice(5, 7), 16);
@@ -304,9 +315,9 @@ export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
       height={el.type === "text" ? undefined : Math.max(1, el.height - pad * 2)}
       fontSize={el.fontSize ?? 16}
       fontFamily={fontFamily(el.font)}
-      fill={el.type === "text" ? el.stroke : textColorFor(el.fill)}
+      fill={el.type === "text" ? el.stroke : el.textColor ?? textColorFor(el.fill)}
       align={el.align ?? (el.type === "text" ? "left" : "center")}
-      verticalAlign={el.type === "text" ? "top" : "middle"}
+      verticalAlign={el.type === "text" ? "top" : el.valign ?? "middle"}
       lineHeight={1.25}
       wrap="word"
       ellipsis={el.type !== "text"}
@@ -422,21 +433,21 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     case "rect":
       return (
         <Group {...common}>
-          <Rect width={el.width} height={el.height} fill={el.fill} stroke={el.stroke} strokeWidth={2} cornerRadius={8} />
+          <Rect width={el.width} height={el.height} fill={el.fill} stroke={el.stroke} {...outline(el)} cornerRadius={8} />
           <Label el={el} editing={editing} />
         </Group>
       );
     case "ellipse":
       return (
         <Group {...common}>
-          <Ellipse x={el.width / 2} y={el.height / 2} radiusX={el.width / 2} radiusY={el.height / 2} fill={el.fill} stroke={el.stroke} strokeWidth={2} />
+          <Ellipse x={el.width / 2} y={el.height / 2} radiusX={el.width / 2} radiusY={el.height / 2} fill={el.fill} stroke={el.stroke} {...outline(el)} />
           <Label el={el} editing={editing} />
         </Group>
       );
     case "diamond":
       return (
         <Group {...common}>
-          <Line points={[el.width / 2, 0, el.width, el.height / 2, el.width / 2, el.height, 0, el.height / 2]} closed fill={el.fill} stroke={el.stroke} strokeWidth={2} lineJoin="round" />
+          <Line points={[el.width / 2, 0, el.width, el.height / 2, el.width / 2, el.height, 0, el.height / 2]} closed fill={el.fill} stroke={el.stroke} {...outline(el)} lineJoin="round" />
           <Label el={el} editing={editing} />
         </Group>
       );
@@ -646,7 +657,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       if (!def) return null;
       return (
         <Group {...common}>
-          <Path data={def.path(el.width, el.height)} fill={el.fill} stroke={el.stroke} strokeWidth={2} lineJoin="round" />
+          <Path data={def.path(el.width, el.height)} fill={el.fill} stroke={el.stroke} {...outline(el)} lineJoin="round" />
           <Label el={{ ...el, type: "rect" } as BoardElement} editing={editing} />
         </Group>
       );

@@ -47,6 +47,14 @@ export interface BaseElement {
   font?: string;
   /** Text alignment; each type has its own default. */
   align?: "left" | "center" | "right";
+  /** Shapes: where the text sits inside; the middle when missing. */
+  valign?: "top" | "middle" | "bottom";
+  /** Shapes: text color; dark or white to suit the fill when missing. */
+  textColor?: string;
+  /** Shapes and connectors: line thickness; 2 when missing. */
+  weight?: number;
+  /** Shapes and connectors: line pattern; solid when missing. */
+  pattern?: "solid" | "dashed" | "dotted";
   /** Who created it (shown on sticky notes when "Show authors" is on). */
   author?: { id: string; name: string; color?: string };
   /** Items with the same group id are selected and moved together. */
