@@ -5,7 +5,7 @@ import { boardAndAccess } from "@/lib/boardAccess";
 import { BoardApp } from "@/components/board/BoardApp";
 import { aiEnabled } from "@/lib/ai";
 import { gifSearchEnabled } from "@/lib/gifSearch";
-import { boardAccessForUser } from "@/lib/permissions";
+import { boardAccessForUser, memberScope, visibleFoldersWhere } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
 import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
 import { addedPlugins } from "@/components/board/plugins/registry";
@@ -37,8 +37,9 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
   // Starring needs workspace access to the board, not only a share link.
   const canStar = !!user && !!access.role && (await boardAccessForUser(user.id, board)).canView;
   const starred = canStar && !!(await db.boardStar.findUnique({ where: { userId_boardId: { userId: user!.id, boardId: board.id } } }));
+  const scope = user && isMember ? await memberScope(user.id, board.workspaceId) : null;
   const [folders, creator, workspace] = await Promise.all([
-    isMember ? db.folder.findMany({ where: { workspaceId: board.workspaceId }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
+    scope ? db.folder.findMany({ where: { workspaceId: board.workspaceId, ...visibleFoldersWhere(scope) }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
     isMember ? db.user.findUnique({ where: { id: board.createdById }, select: { name: true } }) : null,
     db.workspace.findUnique({ where: { id: board.workspaceId }, select: { removedPlugins: true } }),
   ]);

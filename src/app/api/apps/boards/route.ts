@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { appCaller } from "@/lib/apps";
-import { atLeast } from "@/lib/permissions";
+import { atLeast, canSeeBoard, memberScope } from "@/lib/permissions";
 import { initialBoardState } from "@/lib/board/doc";
 import { audit } from "@/lib/audit";
 import { APP_URL } from "@/lib/mail";
@@ -15,21 +15,18 @@ export async function GET(req: Request) {
   const c = await appCaller(req);
   if (!c) return unauthorized();
   const uid = c.user.id;
-  const [memberships, teams] = await Promise.all([
-    db.workspaceMember.findMany({ where: { userId: uid }, include: { workspace: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } }),
-    db.teamMember.findMany({ where: { userId: uid }, select: { teamId: true } }),
-  ]);
-  const myTeams = new Set(teams.map((t) => t.teamId));
+  const memberships = await db.workspaceMember.findMany({ where: { userId: uid }, include: { workspace: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } });
   const editable = memberships.filter((m) => atLeast(m.role, "MEMBER"));
+  const scopes = new Map((await Promise.all(editable.map((m) => memberScope(uid, m.workspaceId))))
+    .map((s, i) => [editable[i].workspaceId, s]));
   const boards = await db.board.findMany({
     where: { workspaceId: { in: editable.map((m) => m.workspaceId) } },
-    select: { id: true, title: true, workspaceId: true, teamId: true, visibility: true, createdById: true, updatedAt: true },
+    select: { id: true, title: true, workspaceId: true, teamId: true, folderId: true, visibility: true, createdById: true, updatedAt: true },
     orderBy: { updatedAt: "desc" }, take: 500,
   });
   const workspaces = editable.map((m) => {
-    const admin = atLeast(m.role, "ADMIN");
-    const mine = boards.filter((b) => b.workspaceId === m.workspaceId && (admin || b.createdById === uid || b.visibility === "WORKSPACE"
-      || (b.visibility === "TEAM" && !!b.teamId && myTeams.has(b.teamId))));
+    const scope = scopes.get(m.workspaceId);
+    const mine = boards.filter((b) => b.workspaceId === m.workspaceId && !!scope && canSeeBoard(scope, b));
     return {
       id: m.workspace.id, name: m.workspace.name,
       boards: mine.slice(0, 100).map((b) => ({ id: b.id, title: b.title, url: `${APP_URL()}/board/${b.id}`, updatedAt: b.updatedAt })),

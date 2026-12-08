@@ -90,12 +90,46 @@ model WorkspaceMember {
   workspaceId String
   userId      String
   role        WorkspaceRole @default(MEMBER)
+  /// Set from the Members page: the member opens only the folders and boards picked for them (folderAccess,
+  /// boardAccess), their team boards and their own boards, not every board shared with the whole workspace.
+  /// Admins and owners always see everything.
+  restricted  Boolean       @default(false)
   createdAt   DateTime      @default(now())
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace    Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  folderAccess MemberFolderAccess[]
+  boardAccess  MemberBoardAccess[]
 
   @@unique([workspaceId, userId])
+}
+
+/// A folder picked for one member on the Members page: they can open every board in it (but not private ones),
+/// without being in a team.
+model MemberFolderAccess {
+  memberId  String
+  folderId  String
+  createdAt DateTime @default(now())
+
+  member WorkspaceMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  folder Folder          @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, folderId])
+  @@index([folderId])
+}
+
+/// A board picked for one member on the Members page: they can open it (unless it is private), without being in
+/// its team.
+model MemberBoardAccess {
+  memberId  String
+  boardId   String
+  createdAt DateTime @default(now())
+
+  member WorkspaceMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  board  Board           @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, boardId])
+  @@index([boardId])
 }
 
 model Team {
@@ -170,6 +204,7 @@ model Board {
   assets    Asset[]
   stars     BoardStar[]
   versions  BoardVersion[]
+  memberAccess MemberBoardAccess[]
 
   @@index([workspaceId])
 }
@@ -247,6 +282,7 @@ model Folder {
   workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   boards    Board[]
   stars     FolderStar[]
+  memberAccess MemberFolderAccess[]
 
   @@index([workspaceId])
 }

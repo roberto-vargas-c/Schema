@@ -48,6 +48,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "member.joined_domain": "Joined via company domain",
   "member.joined_sso": "Joined via SSO",
   "member.role_changed": "Changed a member's role",
+  "member.access_changed": "Changed which folders and boards a member can open",
   "member.removed": "Removed a member",
   "team.created": "Created a team",
   "team.deleted": "Deleted a team",
