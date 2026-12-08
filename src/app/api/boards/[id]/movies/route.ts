@@ -19,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const r = await boardAndAccess(id, sp.get("share"));
   if (!r?.access.canEdit) return Response.json({ error: "Not allowed" }, { status: 403 });
   const user = await currentUser();
-  const keys = user && (await movieKeysOf(user.id));
+  const keys = user && (await movieKeysOf(user));
   if (!keys) return noKey();
   try {
     const tmdb = Number(sp.get("tmdb"));

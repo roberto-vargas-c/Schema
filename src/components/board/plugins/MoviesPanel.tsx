@@ -16,7 +16,7 @@ type Sort = "board" | "title" | "year" | "rating";
 /** The links in some pasted text that name a movie (IMDb, Letterboxd, MUBI, TMDB), one per line or space. */
 export const movieLinksIn = (text: string) => text.split(/\s+/).filter((w) => w && movieRef(w) && /[./]/.test(w));
 
-type KeyStatus = { signedIn: boolean; tmdb: string | null; omdb: string | null; serverOmdb?: boolean };
+type KeyStatus = { signedIn: boolean; tmdb: string | null; omdb: string | null; serverOmdb?: boolean; server?: boolean };
 const TMDB_KEYS = "https://www.themoviedb.org/settings/api";
 const OMDB_KEYS = "https://www.omdbapi.com/apikey.aspx";
 
@@ -25,12 +25,12 @@ const OMDB_KEYS = "https://www.omdbapi.com/apikey.aspx";
  * and Disconnect, or the form to paste keys. `onChange` gets the new status after a save or a disconnect.
  */
 function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (s: KeyStatus) => void; toast: (m: string) => void }) {
-  const [open, setOpen] = useState(!status.tmdb);
+  const [open, setOpen] = useState(!status.tmdb && !status.server);
   const [tmdb, setTmdb] = useState("");
   const [omdb, setOmdb] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (!status.tmdb) setOpen(true); }, [status.tmdb]);
+  useEffect(() => { if (!status.tmdb && !status.server) setOpen(true); }, [status.tmdb, status.server]);
   if (!status.signedIn) return <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to add movies.</p>;
   const save = async () => {
     setBusy(true); setError(null);
@@ -46,7 +46,7 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
       toast("Movie search connected with your key.");
     } finally { setBusy(false); }
   };
-  const noOmdb = !!status.tmdb && !status.omdb && !status.serverOmdb;
+  const noOmdb = (!!status.tmdb || !!status.server) && !status.omdb && !status.serverOmdb;
   const disconnect = async () => {
     await fetch("/api/me/movie-keys", { method: "DELETE" }).catch(() => {});
     onChange({ ...status, tmdb: null, omdb: null });
@@ -57,10 +57,15 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           <KeyRound size={14} className="shrink-0 text-slate-500" />
-          {status.tmdb
+          {!status.tmdb && status.server
+            ? <span className="leading-snug text-slate-600">Using the studio&apos;s TMDB{status.serverOmdb ? " and OMDb" : ""} keys</span>
+            : status.tmdb
             ? <span className="leading-snug">Your TMDB <span className="whitespace-nowrap text-slate-400">…{status.tmdb}</span>{status.omdb && <> · OMDb <span className="whitespace-nowrap text-slate-400">…{status.omdb}</span></>}</span>
             : <span className="text-slate-600">Connect your TMDB key to search movies</span>}
         </span>
+        {!status.tmdb && status.server && !open && (
+          <button className="btn-ghost shrink-0 px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Use my own</button>
+        )}
         {status.tmdb && !open && (
           <span className="flex shrink-0 gap-1">
             <button className="btn-ghost px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Change</button>
@@ -105,7 +110,7 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
             <button className="btn-primary flex-1 py-1 text-xs" disabled={(!tmdb.trim() && !omdb.trim()) || (!status.tmdb && !tmdb.trim()) || busy} onClick={save}>
               {busy ? "Checking…" : "Save"}
             </button>
-            {status.tmdb && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>}
+            {(status.tmdb || status.server) && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>}
           </div>
         </div>
       )}
@@ -139,7 +144,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
   const [sort, setSort] = useState<Sort>("board");
   const seq = useRef(0);
   const [keys, setKeys] = useState<KeyStatus | null>(null);
-  const ready = !!keys?.tmdb;
+  const ready = !!keys?.tmdb || !!keys?.server;
   useEffect(() => { setStyle0(getMovieStyle()); setSite0(getMovieSite()); }, []);
   useEffect(() => {
     fetch("/api/me/movie-keys").then((r) => r.json()).then(setKeys).catch(() => setKeys({ signedIn: true, tmdb: null, omdb: null }));
