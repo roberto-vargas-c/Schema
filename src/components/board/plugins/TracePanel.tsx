@@ -1,6 +1,7 @@
 "use client";
 
-import { Eye, EyeOff, Layers, StickyNote, X, Columns2 } from "lucide-react";
+import { Eye, EyeOff, Layers, StickyNote, Columns2 } from "lucide-react";
+import { PluginPanel } from "./shared";
 import type { BoardElement, ImageElement } from "@/lib/board/types";
 import { makeElement } from "@/lib/board/types";
 import { metersPerPxOfPlan } from "@/lib/board/arch";
@@ -76,12 +77,7 @@ export function TracePanel({ selected, api, center, onSelect, toast, onClose }: 
   };
 
   return (
-    <aside className="absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
-      <div className="flex items-center justify-between border-b border-slate-100 p-3">
-        <h2 className="flex items-center gap-2 font-semibold"><Layers size={16} className="text-rose-700" /> Tracing paper</h2>
-        <button className="btn-ghost p-1" title="Close" onClick={onClose}><X size={16} /></button>
-      </div>
-      <div className="space-y-4 overflow-y-auto p-3 text-sm">
+    <PluginPanel icon={Layers} title="Tracing paper" onClose={onClose}>
         <section className="space-y-2">
           <h3 className="font-medium">Overlay plans</h3>
           <p className="text-xs text-slate-500">
@@ -138,7 +134,6 @@ export function TracePanel({ selected, api, center, onSelect, toast, onClose }: 
           <p className="text-xs text-slate-500">A sheet of yellow trace over the selection (or the middle of the view) to sketch on.</p>
           <button className="btn-outline w-full justify-center" onClick={addSheet}><StickyNote size={15} /> Add a tracing sheet</button>
         </section>
-      </div>
-    </aside>
+    </PluginPanel>
   );
 }

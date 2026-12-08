@@ -132,3 +132,10 @@ html:has(.board-root), html:has(.board-root) body {
 }
 html:has(.board-root)::-webkit-scrollbar, html:has(.board-root) body::-webkit-scrollbar { display: none; }
 .board-root { touch-action: pan-x pan-y; }
+
+/* Plug-in panels on a phone: a bottom sheet with tighter controls, so more of the board stays in view. */
+@media (max-width: 639.98px) {
+  .plugin-sheet :is(.btn, .btn-primary, .btn-outline, .btn-ghost, .btn-danger):not([class*="py-"]):not([class*=" p-"]) { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+  .plugin-sheet :is(.btn, .btn-primary, .btn-outline, .btn-ghost, .btn-danger):not([class*="text-"]) { font-size: 13px; }
+  .plugin-sheet .input:not([class*="py-"]) { padding-top: 0.375rem; padding-bottom: 0.375rem; }
+}
