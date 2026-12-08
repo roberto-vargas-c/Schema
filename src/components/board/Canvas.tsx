@@ -40,6 +40,7 @@ import { erasePieces, pieceElements } from "@/lib/board/erase";
 import { loadImage, THUMB_SIDE } from "./imageCache";
 import { PERF_PROFILES, type PerfProfile } from "@/lib/board/performance";
 import { stickerUrl } from "@/lib/board/stickers";
+import { SHAPE_BY_ID, type ShapeStyle } from "@/lib/board/shapes";
 import {
   DEFAULT_PX_PER_METER, formatArea, formatLength, metersPerPxAt, polygonArea, polylineLength, snapAngle, SYMBOL_BY_ID,
   type BoardScale, type Unit,
@@ -158,6 +159,8 @@ type Props = {
   onCalibrate?: (line: { x1: number; y1: number; x2: number; y2: number }) => void;
   /** Shape id for the "shape" tool (triangle, cylinder, …). */
   placingShape?: string;
+  /** Fill and line colors the shape tools put new shapes down in. */
+  shapeStyle?: ShapeStyle;
   /** Rows and columns (including the header row) of the table the table tool adds. */
   tableSize?: TableSize;
   onOpenEmbed?: (el: EmbedElement) => void;
@@ -249,7 +252,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         } as Partial<BoardElement>)
       : makeElement(g.type, 0, 0);
     if (g.type === "cloud") Object.assign(el, { fill: "transparent", stroke: "#dc2626", fontSize: 16, text: "" });
-    if (g.type === "shape") (el as { shape?: string }).shape = placingShape;
+    if (g.type === "shape") {
+      (el as { shape?: string }).shape = placingShape;
+      const size = SHAPE_BY_ID.get(placingShape)?.size;
+      if (size) Object.assign(el, { width: size[0], height: size[1] });
+    }
+    if (props.shapeStyle && (g.type === "shape" || g.type === "rect" || g.type === "ellipse" || g.type === "diamond")) {
+      Object.assign(el, { fill: props.shapeStyle.fill, stroke: props.shapeStyle.stroke });
+    }
     fitZoom(el);
     if (r.width < 8 && r.height < 8) r = { x: g.x0 - el.width / 2, y: g.y0 - el.height / 2, width: el.width, height: el.height };
     Object.assign(el, r);
@@ -280,7 +290,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.placing, props.placingKeepsSize, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
+  }, [props.placing, props.placingKeepsSize, props.shapeStyle, tool, placingSymbol, placingShape, tableSize, zoomK, size.width, size.height, canEdit, boardScale, elements.length]);
   // What goes down with a placed item, at the same scale and offset from it as when it was picked.
   const ghostWith = useMemo((): BoardElement[] => {
     const src = props.placing;

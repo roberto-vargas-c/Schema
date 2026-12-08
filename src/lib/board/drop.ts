@@ -1,6 +1,8 @@
 import * as Y from "yjs";
 import type { BoardElement } from "./types";
 
+type Pt = { x: number; y: number };
+
 /** Space left between what is already on the board and what an app adds. */
 const GAP = 200;
 
@@ -24,7 +26,11 @@ export function dropElements(doc: Y.Doc, elements: BoardElement[]) {
   doc.transact(() => {
     elements.forEach((e, i) => {
       w = Math.max(w, e.x + e.width); h = Math.max(h, e.y + e.height);
-      map.set(e.id, { ...e, x: e.x + dx, y: e.y + dy, z: e.type === "frame" ? e.z : base + i + 1 });
+      const moved = { ...e, x: e.x + dx, y: e.y + dy, z: e.type === "frame" ? e.z : base + i + 1 } as BoardElement & { from?: Pt; to?: Pt };
+      // Connectors keep their ends' positions too (used when an end isn't attached to an item).
+      if (moved.from && typeof moved.from.x === "number") moved.from = { ...moved.from, x: moved.from.x + dx, y: moved.from.y + dy };
+      if (moved.to && typeof moved.to.x === "number") moved.to = { ...moved.to, x: moved.to.x + dx, y: moved.to.y + dy };
+      map.set(e.id, moved);
     });
   }, "app");
   return { x: dx, y: dy, width: w, height: h };

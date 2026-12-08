@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network } from "lucide-react";
+import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network, MessageCircleQuestion, Cable } from "lucide-react";
 import type { BoardElement } from "@/lib/board/types";
 
 export type AiItem = { id: string; text: string };
@@ -11,6 +11,7 @@ export type AiResults = {
   summarize: { title: string; points: string[]; next_steps: string[] };
   ideas: { ideas: string[] };
   diagram: { nodes: Node[]; edges: { from: string; to: string; label: string }[] };
+  ask: { question: string; answer: string; sources: string[] };
 };
 
 /** Board items whose text the AI can work with. */
@@ -22,9 +23,12 @@ export function textItems(els: BoardElement[]): AiItem[] {
 }
 
 export function AiPanel({
-  enabled, boardId, q, selected, all, onCluster, onSummary, onIdeas, onDiagram, onClose,
+  enabled, boardId, q, selected, all, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onClose,
 }: {
   enabled: boolean; boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
+  /** The workspace's MCP servers Ask can use, and the page that manages them (null for guests). */
+  mcpServers: string[]; mcpHref: string | null;
+  onAnswer: (r: AiResults["ask"]) => void;
   onCluster: (r: AiResults["cluster"]) => void; onSummary: (r: AiResults["summarize"]) => void;
   onIdeas: (r: AiResults["ideas"]) => void; onDiagram: (r: AiResults["diagram"], kind: "flowchart" | "mindmap") => void;
   onClose: () => void;
@@ -34,6 +38,7 @@ export function AiPanel({
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
   const [kind, setKind] = useState<"flowchart" | "mindmap">("flowchart");
+  const [question, setQuestion] = useState("");
   const sel = textItems(selected);
 
   const call = async <K extends keyof AiResults>(action: K, payload: Record<string, unknown>, done: (r: AiResults[K]) => void) => {
@@ -83,6 +88,23 @@ export function AiPanel({
           </section>
 
           <section className="space-y-2 border-t border-slate-100 pt-3">
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Ask</div>
+            <textarea className="input min-h-16 resize-y py-1.5" value={question} onChange={(e) => setQuestion(e.target.value)}
+              placeholder={mcpServers.length ? "e.g. Which of these finishes are in stock, and their lead times?" : "e.g. What should we check before the planning submission?"} />
+            <button className="btn-outline w-full" disabled={!!busy || question.trim().length < 3}
+              onClick={() => call("ask", { question: question.trim(), items: sel.slice(0, 300) }, (r) => { onAnswer(r); setQuestion(""); })}>
+              <MessageCircleQuestion size={15} /> {working("ask", sel.length ? "Ask about the selection" : "Ask")}
+            </button>
+            <p className="flex items-start gap-1.5 text-xs text-slate-500">
+              <Cable size={13} className="mt-0.5 shrink-0" />
+              <span>
+                {mcpServers.length ? <>Can look things up in {mcpServers.join(", ")}. </> : "No MCP servers connected. "}
+                {mcpHref && <a href={mcpHref} className="text-brand-700 underline">MCP connections</a>}
+              </span>
+            </p>
+          </section>
+
+          <section className="space-y-2 border-t border-slate-100 pt-3">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Ideas</div>
             <input className="input py-1.5" value={topic} onChange={(e) => setTopic(e.target.value)}
               placeholder={sel.length === 1 ? `More like “${sel[0].text.slice(0, 40)}”` : "e.g. Ways to bring daylight into the basement"} />
@@ -109,7 +131,7 @@ export function AiPanel({
           </section>
 
           {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-rose-700">{error}</p>}
-          <p className="text-xs text-slate-400">The text of the items you use is sent to Anthropic&apos;s Claude to answer. Results are added to the board, and Undo removes them.</p>
+          <p className="text-xs text-slate-400">The text of the items you use is sent to Anthropic&apos;s Claude to answer{mcpServers.length ? ", which may pass parts of it to the connected MCP servers" : ""}. Results are added to the board, and Undo removes them.</p>
         </div>
       )}
     </aside>

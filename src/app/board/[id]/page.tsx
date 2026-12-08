@@ -5,7 +5,7 @@ import { boardAndAccess } from "@/lib/boardAccess";
 import { BoardApp } from "@/components/board/BoardApp";
 import { aiEnabled } from "@/lib/ai";
 import { gifSearchEnabled } from "@/lib/gifSearch";
-import { boardAccessForUser } from "@/lib/permissions";
+import { boardAccessForUser, memberScope, visibleFoldersWhere } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
 import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
 import { addedPlugins } from "@/components/board/plugins/registry";
@@ -37,10 +37,15 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
   // Starring needs workspace access to the board, not only a share link.
   const canStar = !!user && !!access.role && (await boardAccessForUser(user.id, board)).canView;
   const starred = canStar && !!(await db.boardStar.findUnique({ where: { userId_boardId: { userId: user!.id, boardId: board.id } } }));
-  const [folders, creator, workspace] = await Promise.all([
-    isMember ? db.folder.findMany({ where: { workspaceId: board.workspaceId }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
+  const scope = user && isMember ? await memberScope(user.id, board.workspaceId) : null;
+  const [folders, creator, workspace, mcp] = await Promise.all([
+    scope ? db.folder.findMany({ where: { workspaceId: board.workspaceId, ...visibleFoldersWhere(scope) }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
     isMember ? db.user.findUnique({ where: { id: board.createdById }, select: { name: true } }) : null,
     db.workspace.findUnique({ where: { id: board.workspaceId }, select: { removedPlugins: true } }),
+    // The same servers the AI route hands to Claude for Ask (src/app/api/boards/[id]/ai/route.ts)
+    access.canEdit && isMember
+      ? db.mcpServer.findMany({ where: { workspaceId: board.workspaceId, enabled: true, lastError: null, checkedAt: { not: null } }, select: { name: true }, orderBy: { createdAt: "asc" } })
+      : [],
   ]);
   return (
     <BoardApp
@@ -56,6 +61,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
       members={members}
       realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
       ai={aiEnabled()}
+      mcpServers={mcp.map((m) => m.name)}
       gifSearch={gifSearchEnabled()}
       sidebar={sidebar}
       starred={canStar ? starred : null}

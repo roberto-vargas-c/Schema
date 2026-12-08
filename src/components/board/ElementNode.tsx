@@ -783,7 +783,10 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       if (!def) return null;
       return (
         <Group {...common}>
-          <Path data={def.path(el.width, el.height)} fill={el.fill} stroke={el.stroke} {...outline(el)} lineJoin="round" />
+          {def.open && <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />}
+          <Path data={def.path(el.width, el.height)} fill={def.open ? undefined : el.fill} stroke={el.stroke} {...outline(el)} lineJoin="round" lineCap="round" />
+          {def.lines && <Path data={def.lines(el.width, el.height)} stroke={el.stroke} {...outline(el)} lineJoin="round" lineCap="round" listening={false} />}
+          {def.solid && <Path data={def.solid(el.width, el.height)} fill={el.stroke === "transparent" ? el.fill : el.stroke} listening={false} />}
           <Label el={{ ...el, type: "rect" } as BoardElement} editing={editing} />
         </Group>
       );

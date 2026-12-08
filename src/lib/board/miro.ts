@@ -37,15 +37,25 @@ const STICKY_FILL: Record<string, string> = {
 
 /** Miro shape name -> our element type (and diagram shape id for "shape" elements). */
 const SHAPES: Record<string, ["rect" | "ellipse" | "diamond"] | ["shape", string]> = {
-  rectangle: ["rect"], round_rectangle: ["rect"], square: ["rect"], flow_chart_process: ["rect"], flow_chart_predefined_process: ["rect"],
-  circle: ["ellipse"], ellipse: ["ellipse"], cloud: ["ellipse"], flow_chart_connector: ["ellipse"], flow_chart_terminator: ["rect"],
+  rectangle: ["rect"], square: ["rect"], flow_chart_process: ["rect"],
+  round_rectangle: ["shape", "rounded"], flow_chart_predefined_process: ["shape", "predefined"],
+  circle: ["ellipse"], ellipse: ["ellipse"], cloud: ["shape", "cloud-shape"], flow_chart_connector: ["shape", "connector-circle"],
+  flow_chart_terminator: ["shape", "terminator"],
   rhombus: ["diamond"], flow_chart_decision: ["diamond"],
   triangle: ["shape", "triangle"], hexagon: ["shape", "hexagon"], flow_chart_preparation: ["shape", "hexagon"], pentagon: ["shape", "pentagon"],
+  octagon: ["shape", "octagon"],
   parallelogram: ["shape", "parallelogram"], flow_chart_input_output: ["shape", "parallelogram"], trapezoid: ["shape", "trapezoid"],
-  flow_chart_manual_operation: ["shape", "trapezoid"], can: ["shape", "cylinder"], flow_chart_magnetic_disk: ["shape", "cylinder"],
-  star: ["shape", "star"], right_arrow: ["shape", "arrow"], left_right_arrow: ["shape", "arrow"], cross: ["shape", "plus"],
-  wedge_round_rectangle_callout: ["shape", "callout"], flow_chart_document: ["shape", "document"], flow_chart_multidocuments: ["shape", "document"],
-  pentagon_arrow: ["shape", "chevron"], chevron: ["shape", "chevron"],
+  flow_chart_manual_operation: ["shape", "manual-operation"], can: ["shape", "cylinder"], flow_chart_magnetic_disk: ["shape", "cylinder"],
+  flow_chart_magnetic_drum: ["shape", "drum"], flow_chart_online_storage: ["shape", "stored-data"],
+  star: ["shape", "star"], right_arrow: ["shape", "arrow"], left_arrow: ["shape", "arrow-left"], left_right_arrow: ["shape", "arrow-both"],
+  cross: ["shape", "plus"], left_brace: ["shape", "brace-left"], right_brace: ["shape", "brace-right"],
+  wedge_round_rectangle_callout: ["shape", "callout"], flow_chart_document: ["shape", "document"], flow_chart_multidocuments: ["shape", "documents"],
+  pentagon_arrow: ["shape", "tag"], chevron: ["shape", "chevron"],
+  flow_chart_manual_input: ["shape", "manual-input"], flow_chart_delay: ["shape", "delay"], flow_chart_display: ["shape", "display"],
+  flow_chart_merge: ["shape", "merge"], flow_chart_offpage_connector: ["shape", "off-page"], flow_chart_or: ["shape", "or"],
+  flow_chart_summing_junction: ["shape", "summing"], flow_chart_note_square: ["shape", "annotation"],
+  flow_chart_note_curly_left: ["shape", "brace-left"], flow_chart_note_curly_right: ["shape", "brace-right"],
+  flow_chart_predefined_process_2: ["shape", "predefined"],
 };
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };

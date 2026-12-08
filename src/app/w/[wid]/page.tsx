@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Star, Users, Lock, Folder, FolderPlus } from "lucide-react";
 import { db } from "@/lib/db";
-import { atLeast } from "@/lib/permissions";
+import { atLeast, memberScope, visibleBoardsWhere, visibleFoldersWhere } from "@/lib/permissions";
 import { loadWorkspace } from "@/lib/workspace";
 import { toggleStar, toggleFolderStar, deleteBoard, createFolder, renameFolder, deleteFolder, moveBoardToFolder } from "@/app/actions/workspace";
 import { AutoSubmitSelect } from "@/components/AutoSubmitSelect";
@@ -22,11 +22,11 @@ export default async function BoardsPage({
   const { team, starred, q, folder } = await searchParams;
   const { user, role, workspace } = await loadWorkspace(wid);
   const isAdmin = atLeast(role, "ADMIN");
+  const scope = (await memberScope(user.id, wid))!;
   /** Members edit every board they can open here (lib/permissions), so they can set its cover. */
   const canEditBoards = atLeast(role, "MEMBER");
-  const myTeams = await db.teamMember.findMany({ where: { userId: user.id, team: { workspaceId: wid } }, select: { teamId: true } });
   const teams = await db.team.findMany({ where: { workspaceId: wid }, orderBy: { name: "asc" } });
-  const folders = await db.folder.findMany({ where: { workspaceId: wid }, orderBy: { name: "asc" } });
+  const folders = await db.folder.findMany({ where: { workspaceId: wid, ...visibleFoldersWhere(scope) }, orderBy: { name: "asc" } });
   const currentFolder = folder ? folders.find((f) => f.id === folder) : undefined;
   const starredFolderIds = new Set((await db.folderStar.findMany({ where: { userId: user.id, folder: { workspaceId: wid } }, select: { folderId: true } })).map((s) => s.folderId));
   const templates = await db.boardTemplate.findMany({
@@ -40,15 +40,7 @@ export default async function BoardsPage({
   const boards = await db.board.findMany({
     where: {
       workspaceId: wid,
-      ...(isAdmin
-        ? {}
-        : {
-            OR: [
-              { visibility: "WORKSPACE" },
-              { createdById: user.id },
-              { visibility: "TEAM", teamId: { in: myTeams.map((t) => t.teamId) } },
-            ],
-          }),
+      ...visibleBoardsWhere(scope),
       ...(team ? { teamId: team } : {}),
       ...(currentFolder ? { folderId: currentFolder.id } : {}),
       ...(starred ? { stars: { some: { userId: user.id } } } : {}),

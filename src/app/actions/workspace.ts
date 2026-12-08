@@ -188,6 +188,53 @@ export async function changeMemberRole(memberId: string, form: FormData) {
   revalidatePath(`/w/${m.workspaceId}/members`);
 }
 
+const MemberAccess = z.object({
+  restricted: z.boolean(),
+  folderIds: z.array(z.string().min(1).max(60)).max(1000),
+  boardIds: z.array(z.string().min(1).max(60)).max(5000),
+});
+
+/**
+ * Sets the folders and boards picked for a member on the Members page, and whether they open only those (plus their
+ * team boards and their own) or every board shared with the workspace too. Admins only; admins and owners always
+ * see everything, so it's for members and viewers.
+ */
+export async function setMemberAccess(memberId: string, input: z.input<typeof MemberAccess>): Promise<ActionResult> {
+  const m = await db.workspaceMember.findUniqueOrThrow({
+    where: { id: memberId },
+    include: { folderAccess: { select: { folderId: true } }, boardAccess: { select: { boardId: true } } },
+  });
+  const { user } = await requireRole(m.workspaceId, "ADMIN");
+  if (atLeast(m.role, "ADMIN")) return { error: "Admins and owners already open every folder and board" };
+  const parsed = MemberAccess.safeParse(input);
+  if (!parsed.success) return { error: "That list of folders and boards didn't look right" };
+  const [folders, boards] = await Promise.all([
+    db.folder.findMany({ where: { workspaceId: m.workspaceId, id: { in: [...new Set(parsed.data.folderIds)] } }, select: { id: true } }),
+    db.board.findMany({ where: { workspaceId: m.workspaceId, id: { in: [...new Set(parsed.data.boardIds)] } }, select: { id: true } }),
+  ]);
+  const folderIds = folders.map((f) => f.id);
+  const boardIds = boards.map((b) => b.id);
+  await db.$transaction([
+    db.workspaceMember.update({ where: { id: memberId }, data: { restricted: parsed.data.restricted } }),
+    db.memberFolderAccess.deleteMany({ where: { memberId, folderId: { notIn: folderIds } } }),
+    db.memberBoardAccess.deleteMany({ where: { memberId, boardId: { notIn: boardIds } } }),
+    db.memberFolderAccess.createMany({ data: folderIds.map((folderId) => ({ memberId, folderId })), skipDuplicates: true }),
+    db.memberBoardAccess.createMany({ data: boardIds.map((boardId) => ({ memberId, boardId })), skipDuplicates: true }),
+  ]);
+  const before = { folders: new Set(m.folderAccess.map((f) => f.folderId)), boards: new Set(m.boardAccess.map((b) => b.boardId)) };
+  const target = await db.user.findUnique({ where: { id: m.userId }, select: { name: true } });
+  await audit(m.workspaceId, user, "member.access_changed", { type: "user", id: m.userId, name: target?.name }, {
+    onlyPicked: parsed.data.restricted,
+    ...(m.restricted !== parsed.data.restricted ? { wasOnlyPicked: m.restricted } : {}),
+    foldersAdded: folderIds.filter((id) => !before.folders.has(id)),
+    foldersRemoved: [...before.folders].filter((id) => !folderIds.includes(id)),
+    boardsAdded: boardIds.filter((id) => !before.boards.has(id)),
+    boardsRemoved: [...before.boards].filter((id) => !boardIds.includes(id)),
+  });
+  revalidatePath(`/w/${m.workspaceId}`, "layout");
+  return { ok: true };
+}
+
 export async function removeMember(memberId: string) {
   const user = await requireUser();
   const m = await db.workspaceMember.findUniqueOrThrow({ where: { id: memberId } });
