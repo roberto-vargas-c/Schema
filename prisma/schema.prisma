@@ -62,6 +62,7 @@ model User {
   folderStars FolderStar[]
   miro        MiroConnection[]
   appTokens   AppToken[]
+  mcpGrants   McpGrant[]
   keystone    KeystoneConnection?
   magnific    MagnificConnection?
   renderUses  RenderUse[]
@@ -83,6 +84,7 @@ model Workspace {
   domains   WorkspaceDomain[]
   sso       WorkspaceSso?
   audit     AuditEvent[]
+  mcp       McpServer[]
 }
 
 model WorkspaceMember {
@@ -471,4 +473,68 @@ model RenderUse {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// An MCP server the workspace connected (Workspace → MCP connections). AI assist on the workspace's boards can call its tools.
+model McpServer {
+  id          String    @id @default(cuid())
+  workspaceId String
+  /// Shown in the list and on AI answers, e.g. "Project docs"
+  name        String
+  /// Its Streamable HTTP address, https only
+  url         String
+  /// Optional bearer token, sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
+  tokenEnc    String?
+  /// The token's last 4 characters, to tell tokens apart
+  tokenHint   String?
+  /// Off: kept, but AI assist doesn't use it
+  enabled     Boolean   @default(true)
+  /// The tool names the server listed at the last check
+  tools       String[]  @default([])
+  checkedAt   DateTime?
+  /// Why the last check failed; null when it worked
+  lastError   String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// An AI assistant (MCP client) of Schema's MCP server: registered itself (OAuth dynamic client registration), or
+/// identified by its client metadata document's address.
+model McpClient {
+  /// The client_id it uses: one Schema gave it, or the https address of its client metadata document
+  id           String   @id @default(cuid())
+  /// The name it gave itself, e.g. "Claude"; shown on the consent page with its address
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+  /// When a metadata document client was last read; it's read again after a day
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  grants McpGrant[]
+}
+
+/// A person allowed an AI assistant to use their boards through Schema's MCP server (src/lib/mcpServer/oauth.ts).
+model McpGrant {
+  id               String    @id @default(cuid())
+  userId           String
+  clientId         String
+  /// Hashes of the current access and refresh tokens; refreshing replaces both
+  accessHash       String    @unique
+  refreshHash      String    @unique
+  accessExpiresAt  DateTime
+  refreshExpiresAt DateTime
+  /// The one-time code the first tokens were traded for, so a code can't be used twice
+  codeId           String    @unique
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime?
+
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client McpClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
