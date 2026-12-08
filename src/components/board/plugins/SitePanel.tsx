@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, MapPinned, Search, X } from "lucide-react";
+import { Loader2, MapPinned, Search } from "lucide-react";
+import { PluginPanel } from "./shared";
 import type { BoardElement, ImageElement, SymbolElement, TableElement } from "@/lib/board/types";
 import { makeElement } from "@/lib/board/types";
 import { MAP_STYLES, MAP_STYLE_IDS, mapCaption, renderSiteMap, searchPlaces, type MapStyle, type Place, type SiteView } from "@/lib/board/siteMap";
@@ -113,12 +114,7 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
   };
 
   return (
-    <aside className="absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
-      <div className="flex items-center justify-between border-b border-slate-100 p-3">
-        <h2 className="flex items-center gap-2 font-semibold"><MapPinned size={16} className="text-rose-700" /> Site analysis</h2>
-        <button className="btn-ghost p-1" title="Close" onClick={onClose}><X size={16} /></button>
-      </div>
-      <div className="space-y-3 overflow-y-auto p-3 text-sm">
+    <PluginPanel icon={MapPinned} title="Site analysis" onClose={onClose}>
         <p className="text-xs text-slate-500">
           A site map at its real scale with a north arrow, the sun path for the site and the sun&apos;s angles through the year, in a
           frame of their own.
@@ -167,8 +163,7 @@ export function SitePanel({ upload, center, onAdd, onClose }: {
         {error && <p className="text-xs text-rose-600">{error}</p>}
         <p className="text-[11px] text-slate-400">The place search and the map come from OpenStreetMap (satellite pictures from Esri); only what you type is sent there.
           Double-click a placed map to pan, zoom or change its style.</p>
-      </div>
-    </aside>
+    </PluginPanel>
   );
 }
 

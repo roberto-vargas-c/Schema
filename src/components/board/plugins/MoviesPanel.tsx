@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Clapperboard, KeyRound, LayoutGrid, Rows3, Search } from "lucide-react";
 import type { BoardElement, EmbedElement } from "@/lib/board/types";
 import { movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
-import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
+import { PanelNote, PluginPanel, Section, boxOf, usePhone, type PluginContext } from "./shared";
 import {
   copyPoster, getMovieSite, getMovieStyle, gridPlaces, loadMovie, movieElement, searchMovies, setMovieSite, setMovieStyle,
   type MovieFull, type MovieHit,
@@ -112,6 +112,7 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Prom
  * the poster, ratings and details. Then lay the board's movies out as a grid or a list, sorted how you like.
  */
 export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share?: string | null; onClose: () => void }) {
+  const phone = usePhone();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<MovieHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -210,7 +211,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
         <div className="relative">
           <Search size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
           <input className="input py-1.5 pl-7" type="search" placeholder="Perfect Days (2023)" aria-label="Search movies or paste links"
-            value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+            value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!phone} />
         </div>
         {links.length > 0 && <p className="text-xs text-slate-600">{links.length} movie link{links.length > 1 ? "s" : ""} ready to add.</p>}
         {searching && !hits.length && <p className="text-xs text-slate-500">Searching…</p>}
@@ -300,10 +301,10 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
         )}
       </Section>
 
-      <p className="border-t border-slate-100 pt-3 text-[11px] leading-snug text-slate-400">
+      <PanelNote>
         Movie data and posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings from IMDb,
         Rotten Tomatoes and Metacritic through OMDb, and from the Letterboxd and MUBI pages.
-      </p>
+      </PanelNote>
     </PluginPanel>
   );
 }
