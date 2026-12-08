@@ -99,14 +99,88 @@ function encode(c: HTMLCanvasElement): Promise<Blob | null> {
     b && b.type === "image/webp" ? b : new Promise<Blob | null>((r) => c.toBlob(r, "image/png")));
 }
 
-/** Makes the preview for a picture being uploaded; null when it is small enough not to need one. */
+/** A still of a picture at most THUMB_SIDE across (its own size when smaller). */
+function still(img: CanvasImageSource & { width: number; height: number }): HTMLCanvasElement {
+  const c = shrink(img);
+  if (c) return c;
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, img.width); out.height = Math.max(1, img.height);
+  out.getContext("2d")!.drawImage(img, 0, 0);
+  return out;
+}
+
+/**
+ * Makes the preview for a picture being uploaded; null when it is small enough not to need one. A GIF always gets one: a still
+ * of its first frame, a few KB, shown while the GIF itself (often megabytes) downloads and decodes.
+ */
 export async function thumbFromBlob(blob: Blob): Promise<Blob | null> {
-  if (!/^image\/(png|jpeg|webp)$/.test(blob.type)) return null;
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(blob.type)) return null;
   const bmp = await createImageBitmap(blob);
   try {
-    const c = shrink(bmp);
+    const c = blob.type === "image/gif" ? still(bmp) : shrink(bmp);
     return c ? await encode(c) : null;
   } finally { bmp.close(); }
+}
+
+const stillPending = new Map<string, Promise<Picture | null>>();
+/** Pictures known to have no stored still, so it isn't asked for again each time the item scrolls into view. */
+const noStill = new Set<string>();
+
+/**
+ * A GIF's stored still (see thumbFromBlob), and nothing else: unlike loadThumb it never falls back to the full file,
+ * which for a GIF is the slow download this is meant to cover. Null when there's none.
+ */
+export function loadStill(src: string): Promise<Picture | null> {
+  const hit = peekThumb(src);
+  if (hit) return Promise.resolve(hit);
+  let p = stillPending.get(src);
+  if (p) return p;
+  const aid = assetIdOf(src);
+  if (!aid || noStill.has(aid)) return Promise.resolve(null);
+  p = loadPlain(`/api/assets/${aid}/thumb`).then((t) => { if (t) rememberThumb(src, t); else noStill.add(aid); return t; })
+    .finally(() => stillPending.delete(src));
+  stillPending.set(src, p);
+  return p;
+}
+
+/** Shows `pic` as the preview of `src` until (and unless) a better one is stored, e.g. for a GIF just added to the board. */
+export function primeThumb(src: string, pic: Promise<Picture | null>) {
+  if (peekThumb(src) || stillPending.has(src)) return;
+  const p = pic.catch(() => null).then((t) => { if (t) rememberThumb(src, t); return t; }).finally(() => stillPending.delete(src));
+  stillPending.set(src, p);
+}
+
+/** A picture from a blob at hand (e.g. a still just made), without going through the network. */
+export function loadBlobPicture(blob: Blob): Promise<Picture | null> {
+  const u = URL.createObjectURL(blob);
+  return loadPlain(u).finally(() => URL.revokeObjectURL(u));
+}
+
+/**
+ * A picture from another site, asked for with CORS so the board can still be read back (exported, previewed) once it's drawn.
+ * Null where that site doesn't allow it.
+ */
+export function loadCorsPicture(src: string): Promise<Picture | null> {
+  return new Promise((resolve) => {
+    const i = new window.Image();
+    i.crossOrigin = "anonymous";
+    i.onload = () => resolve(i);
+    i.onerror = () => resolve(null);
+    i.src = src;
+  });
+}
+
+const stillsStored = new Set<string>();
+/** Stores a still made here (a GIF's first frame) for a board picture that has none, so the next visit shows it at once. */
+export function storeStill(src: string, frame: HTMLCanvasElement) {
+  const aid = assetIdOf(src);
+  if (!aid || !uploader || stillsStored.has(aid)) return;
+  stillsStored.add(aid);
+  const up = uploader;
+  const c = still(frame);
+  noStill.delete(aid);
+  rememberThumb(src, c);
+  encode(c).then((b) => (b ? up(aid, b) : null)).catch(() => { /* someone else can store it */ });
 }
 
 function loadPlain(src: string): Promise<HTMLImageElement | null> {
