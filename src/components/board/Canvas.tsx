@@ -20,6 +20,7 @@ import {
   type EmbedElement,
   type VideoElement,
   type WallElement,
+  type ConnectorSide,
   type ConnectorStyle,
   type TableElement,
   type TableSize,
@@ -53,8 +54,9 @@ import {
   connectorPoints,
   cssNum,
   connectorPath,
+  connectorTarget,
+  connectionPoints,
   contains,
-  hitElement,
   intersects,
   marqueeTakesConnector,
   penStrokeHit,
@@ -199,7 +201,8 @@ type Gesture =
   | { kind: "place" }
   | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
-  | { kind: "connector"; fromId?: string; x0: number; y0: number; x1: number; y1: number }
+  /** A connector being drawn: each end is attached only when it is on a connection point or an outline (`connectorTarget`). */
+  | { kind: "connector"; fromId?: string; fromSide?: ConnectorSide; toId?: string; toSide?: ConnectorSide; x0: number; y0: number; x1: number; y1: number }
   /** `pressures` (one per point) only while a stylus that reports pressure draws with a tip that uses it. */
   | { kind: "pen"; points: number[]; tip: PenTip; pressures?: number[] }
   /** Eraser drag: strokes it has touched so far (hidden at once, removed together on release). */
@@ -329,9 +332,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera]);
-  /** Element under the pointer while the connector tool is active (its connection points are shown). */
-  const [hoverId, setHoverId] = useState<string | null>(null);
-  useEffect(() => { if (tool !== "connector") setHoverId(null); }, [tool]);
+  /**
+   * While the connector tool is active: the element under the pointer (`near`, its connection points are shown as a hint)
+   * and what an end put down here would attach to (`id`, and `side` when it is on a connection point).
+   */
+  const [hover, setHover] = useState<{ near?: string; id?: string; side?: ConnectorSide } | null>(null);
+  useEffect(() => { if (tool !== "connector") setHover(null); }, [tool]);
+  /** Where a connector end at `p` attaches; holding Alt (Option) keeps it free. */
+  const connectorEndAt = (p: { x: number; y: number }, alt: boolean, excludeId?: string) => {
+    const t = connectorTarget(elements, p, camera.scale, excludeId);
+    return alt ? { near: t.near?.id } : { near: t.near?.id, id: t.id, side: t.side };
+  };
   useEffect(() => {
     const f = (e: KeyboardEvent) => { shiftDown.current = e.shiftKey; setShiftHeld(e.shiftKey); };
     window.addEventListener("keydown", f);
@@ -905,8 +916,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const shapeType = SHAPE_TOOLS[tool];
     if (shapeType) { setGesture({ kind: "shape", type: shapeType, x0: p.x, y0: p.y, x1: p.x, y1: p.y }); return; }
     if (tool === "connector") {
-      const hit = hitElement(elements, p);
-      setGesture({ kind: "connector", fromId: hit?.id, x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+      const at = connectorEndAt(p, e.evt.altKey);
+      setGesture({ kind: "connector", fromId: at.id, fromSide: at.side, x0: p.x, y0: p.y, x1: p.x, y1: p.y });
       return;
     }
     if (tool === "pen" || tool === "highlighter") {
@@ -1010,9 +1021,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (now - lastCursor.current > 40) { lastCursor.current = now; api.setCursor(p); }
     if (ghostFor) setGhostPt(p);
     if (tool === "eraser") setEraserPt(p);
+    let connectorEnd: ReturnType<typeof connectorEndAt> | undefined;
     if (tool === "connector") {
-      const h = hitElement(elements, p, gesture?.kind === "connector" ? gesture.fromId : undefined)?.id ?? null;
-      if (h !== hoverId) setHoverId(h);
+      connectorEnd = connectorEndAt(p, !!e?.evt.altKey, gesture?.kind === "connector" ? gesture.fromId : undefined);
+      const h = connectorEnd;
+      if (h.near !== hover?.near || h.id !== hover?.id || h.side !== hover?.side) setHover(h);
     }
     if (!gesture) return;
     switch (gesture.kind) {
@@ -1021,8 +1034,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         break;
       case "marquee":
       case "shape":
-      case "connector":
         setGesture({ ...gesture, x1: p.x, y1: p.y });
+        break;
+      case "connector":
+        setGesture({ ...gesture, x1: p.x, y1: p.y, toId: connectorEnd?.id, toSide: connectorEnd?.side });
         break;
       case "pen": {
         // The stroke grows in place and only the line being drawn is redrawn, once per frame: re-rendering the whole board
@@ -1163,13 +1178,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setSelection([el.id]);
       setTool("select");
     } else if (g.kind === "connector") {
-      const to = hitElement(elements, { x: g.x1, y: g.y1 }, g.fromId);
-      if (Math.hypot(g.x1 - g.x0, g.y1 - g.y0) < 10 && !to) return;
+      if (Math.hypot(g.x1 - g.x0, g.y1 - g.y0) < 10 / camera.scale && !g.toId) return;
+      const end = (id: string | undefined, side: ConnectorSide | undefined, x: number, y: number) =>
+        ({ ...(id ? { id } : {}), ...(id && side ? { side } : {}), x, y });
       const c = makeElement("connector", 0, 0) as ConnectorElement;
       Object.assign(c, {
         width: 0, height: 0, stroke: penColor === "#ffffff" ? "#334155" : penColor,
-        from: { id: g.fromId, x: g.x0, y: g.y0 },
-        to: { id: to?.id, x: g.x1, y: g.y1 },
+        from: end(g.fromId, g.fromSide, g.x0, g.y0),
+        to: end(g.toId, g.toSide, g.x1, g.y1),
         arrowEnd: true, arrowStart: false, style: props.connectorStyle ?? "straight",
       });
       api.add([c]);
@@ -1603,7 +1619,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         ["--cam-y" as string]: `${cssNum(camera.y)}px`,
         ["--cam-s" as string]: cssNum(camera.scale, 6),
       }}
-      onPointerLeave={() => { api.setCursor(null); setGhostPt(null); setHoverId(null); setEraserPt(null); }}
+      onPointerLeave={() => { api.setCursor(null); setGhostPt(null); setHover(null); setEraserPt(null); }}
       onMouseDown={(e) => {
         // Clicking the canvas must not move focus to <body>: that would blur a text editor
         // the click just opened. Release focus from any other field so shortcuts keep working.
@@ -1707,8 +1723,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             );
           })()}
           {gesture?.kind === "connector" && (() => {
-            const to = hitElement(elements, { x: gesture.x1, y: gesture.y1 }, gesture.fromId);
-            const preview = { from: { id: gesture.fromId, x: gesture.x0, y: gesture.y0 }, to: { id: to?.id, x: gesture.x1, y: gesture.y1 }, style: props.connectorStyle } as ConnectorElement;
+            const preview = {
+              from: { id: gesture.fromId, side: gesture.fromSide, x: gesture.x0, y: gesture.y0 },
+              to: { id: gesture.toId, side: gesture.toSide, x: gesture.x1, y: gesture.y1 }, style: props.connectorStyle,
+            } as ConnectorElement;
             const { points, bezier } = connectorPath(preview, byId);
             return <Arrow points={points} bezier={bezier} stroke="#0f8573" fill="#0f8573" strokeWidth={2} dash={[8, 6]} />;
           })()}
@@ -1762,21 +1780,23 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             </Group>
           )}
           {tool === "connector" && (() => {
-            // Connection points: on the element under the pointer, and on the one a new connector starts from.
-            const ids = new Set<string>();
-            if (hoverId) ids.add(hoverId);
-            if (gesture?.kind === "connector" && gesture.fromId) ids.add(gesture.fromId);
-            return [...ids].map((id) => {
+            // Connection points: on the element under the pointer (a hint), and on the ones the connector's ends attach to.
+            // An outline and points drawn solid mean "an end put down here attaches"; the point it takes is filled.
+            const shown = new Map<string, ConnectorSide | "edge" | undefined>();
+            const g = gesture?.kind === "connector" ? gesture : undefined;
+            if (g?.fromId) shown.set(g.fromId, g.fromSide ?? "edge");
+            if (hover?.near && !shown.has(hover.near)) shown.set(hover.near, undefined);
+            if (hover?.id) shown.set(hover.id, hover.side ?? "edge");
+            return [...shown].map(([id, take]) => {
               const el = byId.get(id);
               if (!el) return null;
               const b = bounds(el);
-              const target = gesture?.kind === "connector" && id === hoverId;
-              const pts = [[b.x + b.width / 2, b.y], [b.x + b.width, b.y + b.height / 2], [b.x + b.width / 2, b.y + b.height], [b.x, b.y + b.height / 2]];
               return (
                 <Group key={id} listening={false}>
-                  <Rect {...b} stroke="#14a38b" strokeWidth={(target ? 2 : 1.25) / s} dash={target ? undefined : [5 / s, 4 / s]} cornerRadius={6 / s} />
-                  {pts.map(([x, y], i) => (
-                    <Circle key={i} x={x} y={y} radius={(target ? 6 : 5) / s} fill={target ? "#14a38b" : "#ffffff"} stroke="#0f8573" strokeWidth={1.5 / s} />
+                  <Rect {...b} stroke="#14a38b" strokeWidth={(take ? 2 : 1.25) / s} dash={take ? undefined : [5 / s, 4 / s]} cornerRadius={6 / s} />
+                  {connectionPoints(b).map((q) => (
+                    <Circle key={q.side} x={q.x} y={q.y} radius={(take === q.side ? 7 : 5) / s}
+                      fill={take === q.side ? "#14a38b" : "#ffffff"} stroke="#0f8573" strokeWidth={1.5 / s} />
                   ))}
                 </Group>
               );
