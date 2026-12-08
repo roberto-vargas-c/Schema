@@ -10,7 +10,7 @@ import { auditWhere, describeDetails, type AuditFilters } from "@/lib/auditQuery
 const PAGE = 50;
 const GROUPS: [string, string][] = [
   ["member.", "Members & invites"], ["team.", "Teams"], ["board.", "Boards"], ["folder.", "Folders"],
-  ["template.", "Templates"], ["domain.", "Domains"], ["sso.", "Single sign-on"], ["workspace.", "Workspace"],
+  ["template.", "Templates"], ["domain.", "Domains"], ["sso.", "Single sign-on"], ["mcp.", "MCP connections"], ["workspace.", "Workspace"],
 ];
 
 export default async function AuditPage({ params, searchParams }: {

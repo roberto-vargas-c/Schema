@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { AiError, aiEnabled, clusterItems, generateDiagram, generateIdeas, summarizeItems } from "@/lib/ai";
+import { AiError, aiEnabled, askWithConnections, clusterItems, generateDiagram, generateIdeas, summarizeItems } from "@/lib/ai";
+import { db } from "@/lib/db";
+import { open } from "@/lib/auth/secretBox";
+import { connectorName } from "@/lib/mcp";
 
 const item = z.object({ id: z.string().max(64), text: z.string().max(4000) });
 const body = z.discriminatedUnion("action", [
@@ -9,6 +12,7 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("summarize"), items: z.array(item).min(1).max(300) }),
   z.object({ action: z.literal("ideas"), topic: z.string().trim().min(1).max(2000), items: z.array(item).max(300) }),
   z.object({ action: z.literal("diagram"), description: z.string().trim().min(3).max(8000), kind: z.enum(["flowchart", "mindmap"]) }),
+  z.object({ action: z.literal("ask"), question: z.string().trim().min(3).max(2000), items: z.array(item).max(300) }),
 ]);
 
 const MAX_CHARS = 100_000;
@@ -23,6 +27,16 @@ function allow(userId: string) {
   list.push(now);
   recent.set(userId, list);
   return true;
+}
+
+/** The workspace's MCP servers that are on and passed their last check, ready for the MCP connector. */
+async function askServers(workspaceId: string) {
+  const rows = await db.mcpServer.findMany({ where: { workspaceId, enabled: true, lastError: null, checkedAt: { not: null } }, orderBy: { createdAt: "asc" } });
+  return rows.flatMap((r, i) => {
+    let token: string | null = null;
+    try { token = r.tokenEnc ? open(r.tokenEnc) : null; } catch { return []; }
+    return [{ name: connectorName(r.name, i), label: r.name, url: r.url, token }];
+  });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -51,6 +65,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "summarize": return NextResponse.json(await summarizeItems(items));
       case "ideas": return NextResponse.json(await generateIdeas(b.topic, items));
       case "diagram": return NextResponse.json(await generateDiagram(b.description, b.kind));
+      case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
     }
   } catch (e) {
     if (e instanceof AiError) return NextResponse.json({ error: e.message }, { status: e.status });
