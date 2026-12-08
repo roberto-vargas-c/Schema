@@ -313,17 +313,62 @@ export function labelHeight(el: BoardElement): number {
   return measurer.height();
 }
 
+/** The room around a sticky note's words: 16 on a standard note, less on a small one so the words keep their space. */
+export function stickyPad(el: { width: number; height: number }): number {
+  return Math.min(16, Math.min(el.width, el.height) * 0.09);
+}
+
+/** A sticky note's font size after the note is resized by sx × sy: the words grow and shrink with the note. */
+export function resizedStickyFont(el: BoardElement, sx: number, sy: number): number {
+  return Math.max(4, Math.round((el.fontSize ?? 18) * Math.min(sx, sy)));
+}
+
+const fitCache = new Map<string, number>();
+/**
+ * The size a sticky note's words are drawn at: its font size, or smaller when the words would not fit the note, so
+ * long text (typed, pasted or imported from Miro) shrinks to fit instead of being cut off.
+ */
+export function stickyFontSize(el: BoardElement, text = el.text ?? ""): number {
+  const size = el.fontSize ?? 18;
+  if (!text) return size;
+  const pad = stickyPad(el);
+  const w = Math.max(1, el.width - pad * 2), h = Math.max(1, el.height - pad * 2);
+  const key = `${size}|${w.toFixed(1)}|${h.toFixed(1)}|${el.font ?? ""}|${text}`;
+  const hit = fitCache.get(key);
+  if (hit !== undefined) return hit;
+  measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
+  const fits = (fs: number) => {
+    measurer!.setAttrs({ text, width: w, fontSize: fs, fontFamily: fontFamily(el.font) });
+    return measurer!.height() <= h + 0.5;
+  };
+  let best = size;
+  if (!fits(size)) {
+    // Search down to a quarter of the size; below that the note is too full to read anyway and the end is cut off.
+    let lo = size / 4, hi = size;
+    for (let i = 0; i < 9; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid; else hi = mid;
+    }
+    best = Math.floor(lo * 10) / 10;
+  }
+  if (fitCache.size > 2000) fitCache.clear();
+  fitCache.set(key, best);
+  return best;
+}
+
 export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
   if (editing || !el.text) return null;
-  const pad = el.type === "sticky" ? 16 : el.type === "diamond" ? el.width * 0.18 : 10;
+  const sticky = el.type === "sticky";
+  const pad = sticky ? stickyPad(el) : el.type === "diamond" ? el.width * 0.18 : 10;
   return (
     <Text
+      name={sticky ? "label" : undefined}
       text={el.text}
       x={pad}
       y={el.type === "text" ? 0 : pad}
       width={Math.max(1, el.width - pad * 2)}
       height={el.type === "text" ? undefined : Math.max(1, el.height - pad * 2)}
-      fontSize={el.fontSize ?? 16}
+      fontSize={sticky ? stickyFontSize(el) : el.fontSize ?? 16}
       fontFamily={fontFamily(el.font)}
       fill={el.type === "text" ? el.stroke : el.textColor ?? textColorFor(el.fill)}
       align={el.align ?? (el.type === "text" ? "left" : "center")}
@@ -361,22 +406,37 @@ type Props = {
   onDblClick: (id: string) => void;
 };
 
-type TextBase = { x: number; y: number; width?: number; height?: number };
+type TextBase = { x: number; y: number; width?: number; height?: number; fontSize: number };
 
 /**
  * While the transformer resizes an element it scales the whole group, which would stretch its text. Undo that on the text
  * so it keeps its size and only its box grows or shrinks; the real layout is drawn again once the resize ends.
- * Free text is left alone: resizing it is how you make it bigger.
+ * Free text is left alone: resizing it is how you make it bigger. Sticky note words grow and shrink with the note.
  */
-function keepTextUnscaled(group: Konva.Group, saved: Map<Konva.Text, TextBase>) {
+function keepTextUnscaled(group: Konva.Group, saved: Map<Konva.Text, TextBase>, sticky?: BoardElement) {
   const sx = group.scaleX() || 1, sy = group.scaleY() || 1;
   for (const t of group.find<Konva.Text>("Text")) {
     let b = saved.get(t);
     if (!b) {
-      b = { x: t.x(), y: t.y(), width: t.getAttr("width"), height: t.getAttr("height") };
+      b = { x: t.x(), y: t.y(), width: t.getAttr("width"), height: t.getAttr("height"), fontSize: t.fontSize() };
       saved.set(t, b);
     }
     t.scale({ x: 1 / sx, y: 1 / sy });
+    if (sticky) {
+      // Sticky notes: draw the words as they will look once the resize ends, growing and shrinking with the note.
+      const live = { ...sticky, width: sticky.width * sx, height: sticky.height * sy, fontSize: resizedStickyFont(sticky, sx, sy) };
+      if (t.name() === "label") {
+        const pad = stickyPad(live);
+        t.position({ x: pad / sx, y: pad / sy });
+        t.width(Math.max(1, live.width - pad * 2));
+        t.height(Math.max(1, live.height - pad * 2));
+        t.fontSize(stickyFontSize(live));
+      } else if (t.name() === "author") {
+        t.position({ x: 10 / sx, y: (live.height - 20) / sy });
+        t.width(Math.max(1, live.width - 20));
+      }
+      continue;
+    }
     // Titles drawn outside the element (a frame's name above it) keep their distance from it.
     if (t.name() === "outside") t.position({ x: b.x / sx, y: b.y / sy });
     if (typeof b.width === "number") t.width(b.width * sx);
@@ -388,6 +448,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.forEach((b, t) => {
     t.scale({ x: 1, y: 1 });
     t.position({ x: b.x, y: b.y });
+    t.fontSize(b.fontSize);
     if (typeof b.width === "number") t.width(b.width);
     if (typeof b.height === "number") t.height(b.height);
   });
@@ -415,7 +476,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     onDragMove: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragMove(el.id, e.evt),
     onDragEnd: () => onDragEnd(el.id),
     onTransform: (e: { target: Konva.Node }) => {
-      if (el.type !== "text" && e.target instanceof Konva.Group) keepTextUnscaled(e.target, textBase);
+      if (el.type !== "text" && e.target instanceof Konva.Group) keepTextUnscaled(e.target, textBase, el.type === "sticky" ? el : undefined);
     },
     onTransformEnd: () => { restoreText(textBase); onTransformEnd(el.id); },
     onDblClick: () => onDblClick(el.id),
@@ -439,7 +500,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
             shadowColor="#0f172a" shadowOpacity={0.18} shadowBlur={12} shadowOffsetY={4} />
           <Label el={el} editing={editing} />
           {showAuthor && el.author && (
-            <Text x={10} y={el.height - 20} width={el.width - 20} text={el.author.name} fontSize={11} fill={textColorFor(el.fill)}
+            <Text name="author" x={10} y={el.height - 20} width={el.width - 20} text={el.author.name} fontSize={11} fill={textColorFor(el.fill)}
               opacity={0.65} ellipsis wrap="none" listening={false} fontFamily={fontFamily()} />
           )}
         </Group>
