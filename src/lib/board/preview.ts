@@ -1,5 +1,6 @@
 import * as Y from "yjs";
-import type { BoardElement, CardElement, DocElement, EmbedElement, FolderElement, ImageElement, PenElement, TableElement, WallElement } from "./types";
+import { hiddenByCalendars, isDay } from "./calendar";
+import type { BoardElement, CalendarElement, CardElement, DocElement, EmbedElement, FolderElement, ImageElement, PenElement, TableElement, WallElement } from "./types";
 
 /**
  * A board's preview: a light copy of what is on it, for the drawing on its card in the boards list. It is worked out from the
@@ -98,6 +99,11 @@ function slim(e: BoardElement): BoardElement | null {
       return add({ title: cut((e as DocElement).title, 60) ?? "" });
     case "folder":
       return add({ title: cut((e as FolderElement).title, 40) ?? "", files: [] });
+    case "calendar": {
+      const c = e as CalendarElement;
+      if (!isDay(c.start)) return null;
+      return add({ view: c.view === "week" ? "week" : "month", start: c.start, weekStart: c.weekStart === 0 ? 0 : 1, ...(c.title ? { title: cut(c.title, 40) } : {}) });
+    }
     case "shape":
       return add({ shape: o.shape });
     case "symbol":
@@ -113,7 +119,9 @@ function slim(e: BoardElement): BoardElement | null {
 
 /** The preview of a board with these elements. Private notes (face-down for everyone else) are left out. */
 export function buildPreview(all: BoardElement[]): BoardPreview {
-  const els = all.filter((e) => finite(e) && !e.privateOwner);
+  // Items on a calendar's other months or weeks are put away, as on the board.
+  const away = hiddenByCalendars(all);
+  const els = all.filter((e) => finite(e) && !e.privateOwner && !away.has(e.id));
   const solid = els.filter((e) => e.type !== "connector");
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const e of solid) { x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.width); y1 = Math.max(y1, e.y + e.height); }

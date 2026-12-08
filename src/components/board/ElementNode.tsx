@@ -10,12 +10,13 @@ import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
 import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabel, Tag } from "react-konva";
 import type {
-  BoardElement, CardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
+  BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { fontFamily } from "@/lib/board/types";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
+import { bands, cells, dayNumberBand, periodLabel, today as todayOf, WEEKDAYS, type DueChip } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
 
 function useImage(src: string) {
@@ -218,6 +219,77 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
       <Text x={18} y={h - 30} width={w - 36} text={files.length ? folderSummary(el) : "Empty folder"} fontSize={12.5} fill={sub}
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
+    </>
+  );
+}
+
+/** A calendar: its title band, the weekday names, and a box per day with its number, today ringed, and task cards due. */
+function CalendarShape({ el, dark, due }: { el: CalendarElement; dark: boolean; due?: Map<string, DueChip[]> }) {
+  const P = dark ? SURFACE.dark : SURFACE.light;
+  const accent = dark ? "#2dd4bf" : "#0f8573";
+  const { head, names } = bands(el);
+  const days = cells(el);
+  const now = todayOf();
+  const first = days[0];
+  const numSize = first ? Math.max(11, Math.min(20, dayNumberBand(first) * 0.62)) : 14;
+  const chipH = first ? Math.max(14, Math.min(22, first.height * 0.13)) : 18;
+  const titleSize = head * 0.42;
+  const order = el.weekStart === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
+  const cw = el.width / 7;
+  const weekend = dark ? "#202834" : "#f8fafc";
+  return (
+    <>
+      <Rect width={el.width} height={el.height} fill={P.paper} stroke={P.rule} strokeWidth={1.5} cornerRadius={10}
+        shadowColor="#0f172a" shadowOpacity={dark ? 0.35 : 0.08} shadowBlur={14} shadowOffsetY={4} />
+      <Text x={head * 0.4} y={0} height={head} verticalAlign="middle" text={periodLabel(el)} fontSize={titleSize} fontStyle="700" fill={P.ink}
+        listening={false} fontFamily={fontFamily()} />
+      {el.title && (
+        <Text x={el.width / 2} y={0} width={el.width / 2 - head * 0.4} height={head} align="right" verticalAlign="middle" text={el.title}
+          fontSize={titleSize * 0.7} fill={P.muted} wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
+      )}
+      {order.map((wd, i) => (
+        <Text key={wd} x={i * cw} y={head} width={cw} height={names} align="center" verticalAlign="middle"
+          text={(cw > 110 ? WEEKDAYS[wd].slice(0, 3) : WEEKDAYS[wd].slice(0, 1)).toUpperCase()}
+          fontSize={names * 0.42} fontStyle="600" letterSpacing={0.5} fill={P.faint} listening={false} />
+      ))}
+      {days.map((c) => {
+        const wd = new Date(`${c.day}T12:00:00Z`).getUTCDay();
+        const isToday = c.day === now;
+        const list = c.inMonth ? due?.get(c.day) ?? [] : [];
+        const band = dayNumberBand(c);
+        const maxChips = Math.max(0, Math.floor((c.height - band - 6) / (chipH + 3)));
+        const shown = list.length > maxChips ? list.slice(0, Math.max(0, maxChips - 1)) : list;
+        const more = list.length - shown.length;
+        const num = String(Number(c.day.slice(8)));
+        return (
+          <Group key={c.day} x={c.x} y={c.y} listening={false}>
+            {(wd === 0 || wd === 6 || !c.inMonth) && <Rect width={c.width} height={c.height} fill={c.inMonth ? weekend : dark ? "#181e27" : "#f1f5f9"} />}
+            <Rect width={c.width} height={c.height} stroke={P.line} strokeWidth={1} />
+            {isToday && (
+              <Rect x={band * 0.12} y={band * 0.12} width={numSize * (num.length > 1 ? 1.9 : 1.6)} height={numSize * 1.5} cornerRadius={numSize * 0.75} fill={accent} />
+            )}
+            <Text x={band * 0.12} y={band * 0.12} width={numSize * (num.length > 1 ? 1.9 : 1.6)} height={numSize * 1.5} align="center" verticalAlign="middle"
+              text={num} fontSize={numSize} fontStyle={isToday ? "700" : "600"}
+              fill={isToday ? "#ffffff" : c.inMonth ? P.ink : P.faint} />
+            {shown.map((d, i) => {
+              const st = CARD_STATUS[d.status] ?? CARD_STATUS.todo;
+              const color = dark ? darkInk(st.color) : st.color;
+              return (
+                <Group key={d.id} x={4} y={band + 2 + i * (chipH + 3)}>
+                  <Rect width={c.width - 8} height={chipH} cornerRadius={4} fill={dark ? `${color}2e` : st.bg} />
+                  <Rect width={3} height={chipH} cornerRadius={[4, 0, 0, 4]} fill={color} />
+                  <Text x={7} width={c.width - 18} height={chipH} verticalAlign="middle" text={d.text} fontSize={chipH * 0.6}
+                    fill={P.ink} wrap="none" ellipsis textDecoration={d.done ? "line-through" : ""} />
+                </Group>
+              );
+            })}
+            {more > 0 && (
+              <Text x={7} y={band + 2 + shown.length * (chipH + 3)} height={chipH} verticalAlign="middle" text={`+${more} more due`}
+                fontSize={chipH * 0.58} fill={P.muted} />
+            )}
+          </Group>
+        );
+      })}
     </>
   );
 }
@@ -433,6 +505,8 @@ type Props = {
   onDragEnd: (id: string) => void;
   onTransformEnd: (id: string) => void;
   onDblClick: (id: string) => void;
+  /** Calendars: task cards due, by day. */
+  due?: Map<string, DueChip[]>;
 };
 
 type TextBase = { x: number; y: number; width?: number; height?: number; fontSize: number };
@@ -484,7 +558,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.clear();
 }
 
-export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick }: Props) {
+export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const textHitHeight = useMemo(
     () => (el.type === "text" ? Math.max(el.height, labelHeight(el)) : el.height),
@@ -505,7 +579,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     onDragMove: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragMove(el.id, e.evt),
     onDragEnd: () => onDragEnd(el.id),
     onTransform: (e: { target: Konva.Node }) => {
-      if (el.type !== "text" && e.target instanceof Konva.Group) keepTextUnscaled(e.target, textBase, el.type === "sticky" ? el : undefined);
+      if (el.type !== "text" && el.type !== "calendar" && e.target instanceof Konva.Group) keepTextUnscaled(e.target, textBase, el.type === "sticky" ? el : undefined);
     },
     onTransformEnd: () => { restoreText(textBase); onTransformEnd(el.id); },
     onDblClick: () => onDblClick(el.id),
@@ -631,6 +705,12 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         </Group>
       );
     }
+    case "calendar":
+      return (
+        <Group {...common}>
+          <CalendarShape el={el as CalendarElement} dark={!!dark} due={due} />
+        </Group>
+      );
     case "folder":
       return (
         <Group {...common}>

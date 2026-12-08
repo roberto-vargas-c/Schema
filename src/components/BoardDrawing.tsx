@@ -5,9 +5,10 @@ import { forDark, SURFACE } from "@/lib/board/darkMode";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { cloudPath, SYMBOL_BY_ID } from "@/lib/board/arch";
 import { stickerUrl } from "@/lib/board/stickers";
+import { bands, cells, periodLabel, today } from "@/lib/board/calendar";
 import { tipColor, type PenTip } from "@/lib/board/penTips";
 import {
-  fontFamily, type BoardElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement,
+  fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
 
@@ -218,6 +219,27 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
           <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill={P.paper} stroke={P.rule} strokeWidth={2} />
           {title && <text x={el.x + 20} y={el.y + 40} fontSize={18} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{title.length > el.width / 11 ? `${title.slice(0, Math.floor(el.width / 11))}…` : title}</text>}
           {[1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i % 3 === 2 ? 0.7 : 1)} height={10} rx={4} fill={P.line} />)}
+        </g>
+      );
+    }
+    case "calendar": {
+      const c = el as CalendarElement;
+      const { head, names } = bands(c);
+      const days = cells(c);
+      const now = today();
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={10} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          <text x={el.x + head * 0.4} y={el.y + head * 0.66} fontSize={head * 0.42} fontWeight={700} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{periodLabel(c)}</text>
+          <line x1={el.x} x2={el.x + el.width} y1={el.y + head + names} y2={el.y + head + names} stroke={P.line} strokeWidth={2} />
+          {days.map((d) => (
+            <g key={d.day}>
+              <rect x={el.x + d.x} y={el.y + d.y} width={d.width} height={d.height} fill={d.inMonth ? "none" : P.header} stroke={P.line} strokeWidth={1.5} />
+              {d.day === now && <circle cx={el.x + d.x + 20} cy={el.y + d.y + 18} r={13} fill="#0f8573" />}
+              <text x={el.x + d.x + 20} y={el.y + d.y + 24} textAnchor="middle" fontSize={16} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? P.ink : P.faint}
+                fontFamily="ui-sans-serif, system-ui, sans-serif">{Number(d.day.slice(8))}</text>
+            </g>
+          ))}
         </g>
       );
     }

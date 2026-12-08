@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
-import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
+import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
@@ -58,6 +58,8 @@ import { downloadsFor, runDownloads, saveZip } from "./downloads";
 import { PdfViewer } from "./PdfViewer";
 import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
 import { FolderPanel } from "./FolderPanel";
+import { CalendarPanel, calendarActions } from "./CalendarPanel";
+import { layoutDays } from "@/lib/board/calendar";
 import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
@@ -111,6 +113,8 @@ export function BoardApp(p: BoardAppProps) {
   // Version history preview: show a saved version read-only instead of the live board.
   const [preview, setPreview] = useState<{ id: string; label: string; elements: BoardElement[] } | null>(null);
   const elements = preview?.elements ?? liveElements;
+  const elementsRef = useRef(elements);
+  elementsRef.current = elements;
   const [historyOpen, setHistoryOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [dialog, setDialog] = useState<"csv" | "template" | "miro" | null>(null);
@@ -647,10 +651,21 @@ export function BoardApp(p: BoardAppProps) {
   const addDoc = () => { setPlacing(makeElement("doc", -130, -160)); setTool("select"); };
   // ── Folders: files kept together on the board, to open and download ──
   const [openFolder, setOpenFolderState] = useState<string | null>(null);
-  const setOpenFolder = (id: string | null) => { setOpenFolderState(id); if (id) setOpenDoc(null); };
+  const setOpenFolder = (id: string | null) => { setOpenFolderState(id); if (id) { setOpenDoc(null); setOpenCalendar(null); } };
   const openFolderEl = openFolder ? (elements.find((e) => e.id === openFolder && e.type === "folder") as FolderElement | undefined) : undefined;
   const [folderBusy, setFolderBusy] = useState<{ id: string; msg: string } | null>(null);
   const addFolder = () => { setPlacing(makeElement("folder", -130, -100)); setTool("select"); };
+  // ── Calendars: a month or week; notes and task cards dropped on a day belong to it ──
+  const [openCalendar, setOpenCalendar] = useState<string | null>(null);
+  const openCalendarEl = openCalendar ? (elements.find((e) => e.id === openCalendar && e.type === "calendar") as CalendarElement | undefined) : undefined;
+  const addCalendar = () => { setPlacing(makeElement("calendar", 0, 0)); setTool("select"); };
+  /** Changes a calendar and moves the items on its days to where their days now are (those not shown stay put away). */
+  const changeCalendar = (cal: CalendarElement, patch: Partial<CalendarElement>) => {
+    if (!canEdit) return;
+    const next = { ...cal, ...patch } as CalendarElement;
+    api.updateMany([{ id: cal.id, patch: patch as Partial<BoardElement> }, ...layoutDays(next, elements)]);
+  };
+  const selectedCalendar = selected.length === 1 && selected[0].type === "calendar" ? (selected[0] as CalendarElement) : null;
   /** Uploads files into a folder as they are (pictures aren't made lighter: a folder keeps originals), each added once it's up. */
   const addToFolder = async (id: string, list: File[]) => {
     if (!canEdit) return;
@@ -1246,7 +1261,9 @@ export function BoardApp(p: BoardAppProps) {
   }, [p.boardId, p.shareToken]);
   /** Places a copy of a template element centered at a board point. */
   const placeTemplate = useCallback((t: BoardElement, at: { x: number; y: number }) => {
-    const el = { ...t, id: makeElement(t.type, 0, 0).id, x: at.x - t.width / 2, y: at.y - t.height / 2, z: Date.now() } as BoardElement;
+    // A calendar goes under what's already there, like a frame, so notes on it stay on top.
+    const z = t.type === "calendar" ? Math.min(Date.now(), ...elementsRef.current.map((e) => e.z)) - 1 : Date.now();
+    const el = { ...t, id: makeElement(t.type, 0, 0).id, x: at.x - t.width / 2, y: at.y - t.height / 2, z } as BoardElement;
     api.add([el]);
     setSelection([el.id]);
     return el;
@@ -1636,8 +1653,9 @@ export function BoardApp(p: BoardAppProps) {
         connectorStyle={connectorStyle}
         wheelMode={wheelMode}
         onOpenVideo={(el) => setPlayingVideo(el)}
-        onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); }}
+        onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); setOpenCalendar(null); }}
         onOpenFolder={(id) => setOpenFolder(id)}
+        onOpenCalendar={(id) => { setOpenCalendar(id); setOpenFolderState(null); setOpenDoc(null); }}
         placing={placing}
         placingWith={placingState?.with}
         placingKeepsSize={placingState?.keepSize}
@@ -1849,7 +1867,7 @@ export function BoardApp(p: BoardAppProps) {
         onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
         shapeStyle={shapeStyle} setShapeStyle={setShapeStyle}
         tableSize={tableSize} setTableSize={setTableSize}
-        stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder}
+        stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
         onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }} />
       {templatesOpen && (
@@ -1936,6 +1954,7 @@ export function BoardApp(p: BoardAppProps) {
         onSelect={setSelection}
         onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
         pdf={selectedPdf}
+        calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
       {/* Zoom */}
@@ -2174,6 +2193,13 @@ export function BoardApp(p: BoardAppProps) {
           onUpdate={(patch) => api.update(openDocEl.id, patch as Partial<BoardElement>)}
           onLocate={() => { const b = elBounds(openDocEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
           uploadImage={(f) => uploadBlob(f, f.name)} />
+      )}
+      {openCalendarEl && (
+        <CalendarPanel key={openCalendarEl.id} el={openCalendarEl} all={elements} canEdit={canEdit}
+          onClose={() => setOpenCalendar(null)}
+          onChange={(patch) => changeCalendar(openCalendarEl, patch)}
+          onLocate={() => { const b = elBounds(openCalendarEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); }}
+          onShow={(id) => { const e = elements.find((x) => x.id === id); if (!e) return; setSelection([id]); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(elBounds(e), 400)); }} />
       )}
       {openFolderEl && (
         <FolderPanel key={openFolderEl.id} el={openFolderEl} canEdit={canEdit} busy={folderBusy?.id === openFolderEl.id ? folderBusy.msg : null}

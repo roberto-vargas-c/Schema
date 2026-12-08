@@ -27,12 +27,14 @@ import {
   type TopicElement,
   type ImageElement,
   type StickerElement,
+  type CalendarElement,
   hasPoints,
   fontFamily,
   arrowSize,
 } from "@/lib/board/types";
 import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
+import { dayPatch, dueByDay, hiddenByCalendars, layoutDays } from "@/lib/board/calendar";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
 import { smoothPressureStroke, type Smoothing } from "@/lib/board/smoothing";
 import { eventPressure, keptPressures } from "@/lib/board/pressure";
@@ -130,6 +132,8 @@ type Props = {
   onOpenDoc?: (id: string) => void;
   /** Opens a folder's panel (double-click), for viewers too. */
   onOpenFolder?: (id: string) => void;
+  /** Opens a calendar's agenda (double-click), for viewers too. */
+  onOpenCalendar?: (id: string) => void;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
   /** Elements that go down with `placing` as one group (a swatch's caption), placed where they sit relative to it. */
@@ -208,9 +212,14 @@ type Gesture =
   | { kind: "area"; points: number[]; cx: number; cy: number; wall?: boolean };
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
-  const { elements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
+  const { elements: allElements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
     onManualCamera, onVote, badges, hiddenIds, presenting, boardScale = null, unit = "m", placingSymbol, onCalibrate,
     placingShape = "triangle", tableSize = DEFAULT_TABLE_SIZE, onOpenEmbed, onOpenVideo, onOpenSiteMap } = props;
+  // Items on a calendar's other months or weeks are put away: not drawn, picked or hit.
+  const offDays = useMemo(() => hiddenByCalendars(allElements), [allElements]);
+  const elements = useMemo(() => (offDays.size ? allElements.filter((e) => !offDays.has(e.id)) : allElements), [allElements, offDays]);
+  const calendars = useMemo(() => elements.filter((e): e is CalendarElement => e.type === "calendar").sort((a, b) => a.z - b.z), [elements]);
+  const dueOnDays = useMemo(() => (calendars.length ? dueByDay(elements) : undefined), [calendars.length, elements]);
   const wheelMode = props.wheelMode ?? "auto";
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -1294,6 +1303,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       kids.forEach((k) => ds.start.set(k.id, { x: k.x, y: k.y }));
       if (kids.length) setPinned((p) => new Set([...(p ?? []), ...kids.map((k) => k.id)]));
     }
+    if (el.type === "calendar") {
+      // A calendar takes along the items on its days (those of other months too) and anything else lying on it.
+      const fb = bounds(el);
+      const kids = allElements.filter((o) => o.id !== id && !selection.includes(o.id) && !o.locked
+        && (o.meta?.day?.cal === id || (o.type !== "connector" && o.type !== "frame" && o.type !== "calendar" && contains(fb, bounds(o)))));
+      ds.children.set(id, kids.map((k) => k.id));
+      kids.forEach((k) => ds.start.set(k.id, { x: k.x, y: k.y }));
+      const shownKids = kids.filter((k) => !offDays.has(k.id)).map((k) => k.id);
+      if (shownKids.length) setPinned((p) => new Set([...(p ?? []), ...shownKids]));
+    }
   };
 
   const onDragMove = (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => {
@@ -1353,7 +1372,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const ds = dragState.current;
     const node = stage?.findOne(`#${id}`);
     if (!node) return;
-    const patches = [{ id, patch: { x: node.x(), y: node.y() } }];
+    const patches: { id: string; patch: Partial<BoardElement> }[] = [{ id, patch: { x: node.x(), y: node.y() } }];
+    // Dropped on a calendar's day it goes on that day (a task card takes it as its due date); dragged off, it leaves it.
+    const moved = byId.get(id);
+    const carried = [...(ds?.children.values() ?? [])].some((ks) => ks.includes(id));
+    if (moved && !carried) {
+      const dp = dayPatch({ ...moved, x: node.x(), y: node.y() } as BoardElement, calendars);
+      if (dp) patches[0].patch = { ...patches[0].patch, ...dp };
+    }
     const s0 = ds?.start.get(id);
     for (const k of ds?.children.get(id) ?? []) {
       const kn = stage?.findOne(`#${k}`);
@@ -1389,6 +1415,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "text") patch.fontSize = Math.max(8, Math.round((el.fontSize ?? 16) * sy));
     // Sticky note words grow and shrink with the note (and still shrink further to fit, see stickyFontSize).
     if (el.type === "sticky") patch.fontSize = resizedStickyFont(el, sx, sy);
+    if (el.type === "calendar") {
+      // The items on its days move to where their days now are.
+      api.updateMany([{ id, patch }, ...layoutDays({ ...el, ...patch } as CalendarElement, allElements)]);
+      return;
+    }
     api.update(id, patch);
   };
 
@@ -1403,6 +1434,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (el.type === "folder") { props.onOpenFolder?.(el.id); return; }
+    if (el.type === "calendar") { props.onOpenCalendar?.(el.id); return; }
     if (el.type === "image" && !hiddenIds?.has(id) && !onVote && props.onOpenPdf?.(el as ImageElement)) return;
     if (!canEdit || hiddenIds?.has(id) || onVote) return;
     if (el.type === "image" && (el as ImageElement).siteMap && onOpenSiteMap) { onOpenSiteMap(el as ImageElement); return; }
@@ -1659,7 +1691,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
                 zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
                 draggable={canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting}
-                hidden={hiddenIds?.has(el.id) ?? false}
+                hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined}
                 onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
             );
           })}
