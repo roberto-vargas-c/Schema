@@ -31,7 +31,10 @@
     "EMAIL_FROM": "Schema <no-reply@schema.robertovargas.dev>",
     "NEXT_PUBLIC_REALTIME_URL": "/realtime",
     // Keystone (the 3D design companion): Connect Keystone on boards, and the address allowed to connect for Send to Schema
-    "KEYSTONE_URL": "https://keystone.robert-en-var.workers.dev"
+    "KEYSTONE_URL": "https://keystone.robert-en-var.workers.dev",
+    // Accounts (comma-separated emails) whose movie searches use the server's TMDB_API_KEY and OMDB_API_KEY secrets; everyone
+    // else connects their own TMDB key in the Movies plug-in
+    "MOVIES_SERVER_KEY_EMAILS": "robert.en.var@gmail.com"
   },
   "observability": { "enabled": true }
 }

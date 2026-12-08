@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Clapperboard, KeyRound, LayoutGrid, Rows3, Search } from "lucide-react";
+import { Check, Clapperboard, KeyRound, LayoutGrid, RefreshCw, Rows3, Search } from "lucide-react";
 import type { BoardElement, EmbedElement } from "@/lib/board/types";
 import { movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
@@ -10,15 +10,13 @@ import {
   type MovieFull, type MovieHit,
 } from "./movieCards";
 
-const STYLES: { id: MovieCardStyle; name: string }[] = [
-  { id: "poster", name: "Poster" }, { id: "details", name: "Details" }, { id: "list", name: "Row" },
-];
+const STYLES: { id: MovieCardStyle; name: string }[] = [{ id: "details", name: "Card" }, { id: "list", name: "Row" }];
 type Sort = "board" | "title" | "year" | "rating";
 
 /** The links in some pasted text that name a movie (IMDb, Letterboxd, MUBI, TMDB), one per line or space. */
 export const movieLinksIn = (text: string) => text.split(/\s+/).filter((w) => w && movieRef(w) && /[./]/.test(w));
 
-type KeyStatus = { signedIn: boolean; tmdb: string | null; omdb: string | null; serverOmdb?: boolean };
+type KeyStatus = { signedIn: boolean; tmdb: string | null; omdb: string | null; serverOmdb?: boolean; server?: boolean };
 const TMDB_KEYS = "https://www.themoviedb.org/settings/api";
 const OMDB_KEYS = "https://www.omdbapi.com/apikey.aspx";
 
@@ -27,12 +25,12 @@ const OMDB_KEYS = "https://www.omdbapi.com/apikey.aspx";
  * and Disconnect, or the form to paste keys. `onChange` gets the new status after a save or a disconnect.
  */
 function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (s: KeyStatus) => void; toast: (m: string) => void }) {
-  const [open, setOpen] = useState(!status.tmdb);
+  const [open, setOpen] = useState(!status.tmdb && !status.server);
   const [tmdb, setTmdb] = useState("");
   const [omdb, setOmdb] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { if (!status.tmdb) setOpen(true); }, [status.tmdb]);
+  useEffect(() => { if (!status.tmdb && !status.server) setOpen(true); }, [status.tmdb, status.server]);
   if (!status.signedIn) return <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to add movies.</p>;
   const save = async () => {
     setBusy(true); setError(null);
@@ -48,6 +46,7 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
       toast("Movie search connected with your key.");
     } finally { setBusy(false); }
   };
+  const noOmdb = (!!status.tmdb || !!status.server) && !status.omdb && !status.serverOmdb;
   const disconnect = async () => {
     await fetch("/api/me/movie-keys", { method: "DELETE" }).catch(() => {});
     onChange({ ...status, tmdb: null, omdb: null });
@@ -58,10 +57,15 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           <KeyRound size={14} className="shrink-0 text-slate-500" />
-          {status.tmdb
+          {!status.tmdb && status.server
+            ? <span className="leading-snug text-slate-600">Using the studio&apos;s TMDB{status.serverOmdb ? " and OMDb" : ""} keys</span>
+            : status.tmdb
             ? <span className="leading-snug">Your TMDB <span className="whitespace-nowrap text-slate-400">…{status.tmdb}</span>{status.omdb && <> · OMDb <span className="whitespace-nowrap text-slate-400">…{status.omdb}</span></>}</span>
             : <span className="text-slate-600">Connect your TMDB key to search movies</span>}
         </span>
+        {!status.tmdb && status.server && !open && (
+          <button className="btn-ghost shrink-0 px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Use my own</button>
+        )}
         {status.tmdb && !open && (
           <span className="flex shrink-0 gap-1">
             <button className="btn-ghost px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Change</button>
@@ -69,6 +73,21 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
           </span>
         )}
       </div>
+      {noOmdb && !open && (
+        <div className="space-y-1.5 rounded-md bg-amber-50 p-2 text-[11px] text-amber-900">
+          <p>
+            <b>IMDb, Rotten Tomatoes and Metacritic scores and the awards need a free OMDb key.</b> Get one at{" "}
+            <a className="underline" href={OMDB_KEYS} target="_blank" rel="noreferrer">omdbapi.com</a> (choose FREE, then click the activation link
+            it emails you) and paste it here. Then use <i>Update scores and details</i> below for the cards already on the board.
+          </p>
+          <div className="flex gap-1">
+            <input className="input flex-1 py-1 font-mono text-xs" type="password" autoComplete="off" aria-label="OMDb API key"
+              placeholder="OMDb API key" value={omdb} onChange={(e) => setOmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && omdb.trim()) save(); }} />
+            <button className="btn-primary px-2 py-1 text-xs" disabled={!omdb.trim() || busy} onClick={save}>{busy ? "Checking…" : "Add"}</button>
+          </div>
+          {error && <p className="text-red-700">{error}</p>}
+        </div>
+      )}
       {open && (
         <div className="space-y-1.5">
           <p className="text-[11px] text-slate-500">
@@ -91,7 +110,7 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
             <button className="btn-primary flex-1 py-1 text-xs" disabled={(!tmdb.trim() && !omdb.trim()) || (!status.tmdb && !tmdb.trim()) || busy} onClick={save}>
               {busy ? "Checking…" : "Save"}
             </button>
-            {status.tmdb && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>}
+            {(status.tmdb || status.server) && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>}
           </div>
         </div>
       )}
@@ -125,7 +144,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
   const [sort, setSort] = useState<Sort>("board");
   const seq = useRef(0);
   const [keys, setKeys] = useState<KeyStatus | null>(null);
-  const ready = !!keys?.tmdb;
+  const ready = !!keys?.tmdb || !!keys?.server;
   useEffect(() => { setStyle0(getMovieStyle()); setSite0(getMovieSite()); }, []);
   useEffect(() => {
     fetch("/api/me/movie-keys").then((r) => r.json()).then(setKeys).catch(() => setKeys({ signedIn: true, tmdb: null, omdb: null }));
@@ -186,6 +205,32 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     } finally { setBusy(null); }
   };
 
+  // Fetches every movie's scores and details again (after adding an OMDb key, or when they're old) and grows cards that
+  // were too short to show their details.
+  const [refreshing, setRefreshing] = useState<string | null>(null);
+  const refresh = async () => {
+    const list = target.filter((e) => e.meta?.movie?.tmdbId);
+    if (!list.length) return;
+    let done = 0;
+    setRefreshing(`Updating… 0/${list.length}`);
+    try {
+      const got = await pool(list, 4, async (e) => {
+        const full = await loadMovie(ctx.boardId, share, { tmdb: e.meta!.movie!.tmdbId! }).catch(() => null);
+        setRefreshing(`Updating… ${++done}/${list.length}`);
+        return full && { e, full };
+      });
+      const patches = got.filter((x): x is NonNullable<typeof x> => !!x).map(({ e, full }) => {
+        const wide = e.width > e.height * 1.15;
+        const want = movieCardSize(full.movie, wide ? "list" : "details");
+        // Upright cards keep their width and get the height their details need (never shorter than they are).
+        const size = wide ? {} : { height: Math.max(e.height, Math.round(want.height * (e.width / want.width))) };
+        return { id: e.id, patch: { ...size, meta: { ...e.meta, movie: full.movie } } as Partial<BoardElement> };
+      });
+      if (patches.length) ctx.api.updateMany(patches);
+      ctx.toast(patches.length ? `Updated ${patches.length} movie${patches.length > 1 ? "s" : ""}.` : "Couldn't update the movies");
+    } finally { setRefreshing(null); }
+  };
+
   const arrange = (layout: "grid" | "list") => {
     const box = boxOf(target);
     if (!box) return;
@@ -195,7 +240,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     else if (sort === "year") order.sort((a, b) => (m(a).released ?? m(a).year ?? "").localeCompare(m(b).released ?? m(b).year ?? ""));
     else if (sort === "rating") order.sort((a, b) => ratingScore(m(b)) - ratingScore(m(a)));
     else order.sort((a, b) => a.y - b.y || a.x - b.x);
-    const sizes = order.map((e) => movieCardSize(m(e), layout === "list" ? "list" : style === "list" ? "details" : style));
+    const sizes = order.map((e) => movieCardSize(m(e), layout === "list" ? "list" : "details"));
     const places = gridPlaces(sizes, layout === "list" ? 1 : cols, box.x, box.y);
     const patches = order.map((e, i) => ({ id: e.id, patch: { ...places[i], ...sizes[i] } as Partial<BoardElement> }));
     ctx.api.updateMany(patches);
@@ -287,6 +332,9 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
           <button className="btn-outline flex-1" disabled={!target.length} onClick={() => arrange("grid")}><LayoutGrid size={15} /> Grid</button>
           <button className="btn-outline flex-1" disabled={!target.length} onClick={() => arrange("list")}><Rows3 size={15} /> List</button>
         </div>
+        <button className="btn-outline w-full" disabled={!target.length || !ready || !!refreshing} onClick={refresh}>
+          <RefreshCw size={15} /> {refreshing ?? "Update scores and details"}
+        </button>
         {all.length > 0 && (
           <ul className="max-h-36 space-y-0.5 overflow-y-auto">
             {all.map((e) => (
