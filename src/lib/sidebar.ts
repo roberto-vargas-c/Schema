@@ -1,7 +1,7 @@
 import "server-only";
 import type { WorkspaceRole } from "@prisma/client";
 import { db } from "./db";
-import { atLeast } from "./permissions";
+import { atLeast, memberScope, visibleBoardsWhere, visibleFoldersWhere } from "./permissions";
 import { avatarUrl } from "./avatar";
 
 export type SidebarData = {
@@ -20,29 +20,24 @@ export async function loadSidebar(
   role: WorkspaceRole,
 ): Promise<SidebarData> {
   const isAdmin = atLeast(role, "ADMIN");
-  const [workspace, memberships, folders, folderStars, myTeams] = await Promise.all([
+  const scope = await memberScope(user.id, wid);
+  const boardsWhere = scope ? visibleBoardsWhere(scope) : { id: "" };
+  const [workspace, memberships, folders, folderStars] = await Promise.all([
     db.workspace.findUnique({ where: { id: wid }, select: { id: true, name: true } }),
     db.workspaceMember.findMany({
       where: { userId: user.id },
       include: { workspace: { select: { id: true, name: true } } },
       orderBy: { createdAt: "asc" },
     }),
-    db.folder.findMany({ where: { workspaceId: wid }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    db.folder.findMany({ where: { workspaceId: wid, ...(scope ? visibleFoldersWhere(scope) : { id: "" }) }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     db.folderStar.findMany({ where: { userId: user.id, folder: { workspaceId: wid } }, select: { folderId: true } }),
-    db.teamMember.findMany({ where: { userId: user.id, team: { workspaceId: wid } }, select: { teamId: true } }),
   ]);
   // Only boards the viewer can still open (a starred board may since have gone private).
   const starredBoards = await db.board.findMany({
     where: {
       workspaceId: wid,
       stars: { some: { userId: user.id } },
-      ...(isAdmin ? {} : {
-        OR: [
-          { visibility: "WORKSPACE" },
-          { createdById: user.id },
-          { visibility: "TEAM", teamId: { in: myTeams.map((t) => t.teamId) } },
-        ],
-      }),
+      ...boardsWhere,
     },
     orderBy: { title: "asc" },
     select: { id: true, title: true },

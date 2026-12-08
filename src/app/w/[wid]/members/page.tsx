@@ -8,6 +8,7 @@ import { InviteForm } from "@/components/InviteForm";
 import { InviteLinkPanel } from "@/components/InviteLinkPanel";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { AutoSubmitSelect } from "@/components/AutoSubmitSelect";
+import { AccessCatalogProvider, MemberAccessButton, type AccessCatalog } from "@/components/MemberAccess";
 
 const ROLES = ["OWNER", "ADMIN", "MEMBER", "VIEWER"] as const;
 const ROLE_HELP: Record<(typeof ROLES)[number], string> = {
@@ -23,9 +24,26 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
   const isAdmin = atLeast(role, "ADMIN");
   const members = await db.workspaceMember.findMany({
     where: { workspaceId: wid },
-    include: { user: { select: { id: true, name: true, email: true, color: true, avatarVersion: true } } },
+    include: {
+      user: { select: { id: true, name: true, email: true, color: true, avatarVersion: true } },
+      folderAccess: { select: { folderId: true } },
+      boardAccess: { select: { boardId: true } },
+    },
     orderBy: { createdAt: "asc" },
   });
+  // What admins can pick for a member: every folder, and every board that isn't private.
+  const catalog: AccessCatalog = isAdmin
+    ? await Promise.all([
+        db.folder.findMany({ where: { workspaceId: wid }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+        db.board.findMany({
+          where: { workspaceId: wid, visibility: { not: "PRIVATE" } }, orderBy: { title: "asc" },
+          select: { id: true, title: true, folderId: true, visibility: true, team: { select: { name: true } } },
+        }),
+      ]).then(([folders, boards]) => ({
+        folders,
+        boards: boards.map((b) => ({ id: b.id, title: b.title, folderId: b.folderId, team: b.visibility === "TEAM" ? b.team?.name ?? null : null })),
+      }))
+    : { folders: [], boards: [] };
   const invites = isAdmin
     ? await db.invite.findMany({ where: { workspaceId: wid, reusable: false, acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } })
     : [];
@@ -59,10 +77,14 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
         </section>
       )}
 
+      <AccessCatalogProvider catalog={catalog}>
       <section className="card divide-y divide-slate-100">
         {members.map((m) => {
           const self = m.userId === user.id;
           const editable = isAdmin && !self && (m.role !== "OWNER" || role === "OWNER");
+          // Admins and owners open everything; for members and viewers, admins pick folders and boards.
+          const scoped = !atLeast(m.role, "ADMIN");
+          const access = { restricted: m.restricted, folderIds: m.folderAccess.map((f) => f.folderId), boardIds: m.boardAccess.map((b) => b.boardId) };
           return (
             <div key={m.id} className="flex flex-wrap items-center gap-3 p-4">
               <Avatar name={m.user.name} color={m.user.color} src={avatarUrl(m.user)} />
@@ -70,6 +92,9 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
                 <div className="truncate font-medium">{m.user.name} {self && <span className="text-xs text-slate-400">(you)</span>}</div>
                 <div className="truncate text-sm text-slate-500">{m.user.email}</div>
               </div>
+              {scoped && (isAdmin || self) && (
+                <MemberAccessButton memberId={m.id} name={m.user.name} initial={access} editable={isAdmin} />
+              )}
               {editable ? (
                 <AutoSubmitSelect action={changeMemberRole.bind(null, m.id)} name="role" defaultValue={m.role}
                   options={ROLES.filter((r) => r !== "OWNER" || role === "OWNER").map((r) => ({ value: r, label: r.toLowerCase() }))} />
@@ -86,6 +111,7 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
           );
         })}
       </section>
+      </AccessCatalogProvider>
 
       {invites.length > 0 && (
         <section>
@@ -108,6 +134,12 @@ export default async function MembersPage({ params }: { params: Promise<{ wid: s
       <section className="text-sm text-slate-500">
         <h2 className="mb-1 font-semibold text-slate-700">Roles</h2>
         <ul className="space-y-0.5">{ROLES.map((r) => <li key={r}><b className="font-medium">{r.toLowerCase()}</b>: {ROLE_HELP[r]}</li>)}</ul>
+        {isAdmin && (
+          <p className="mt-2">
+            Members and viewers open every board shared with the workspace. Use the button next to someone to add folders
+            and boards for them, or to limit them to only those, without putting them in a team.
+          </p>
+        )}
       </section>
     </div>
   );
