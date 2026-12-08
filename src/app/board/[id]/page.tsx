@@ -37,10 +37,14 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
   // Starring needs workspace access to the board, not only a share link.
   const canStar = !!user && !!access.role && (await boardAccessForUser(user.id, board)).canView;
   const starred = canStar && !!(await db.boardStar.findUnique({ where: { userId_boardId: { userId: user!.id, boardId: board.id } } }));
-  const [folders, creator, workspace] = await Promise.all([
+  const [folders, creator, workspace, mcp] = await Promise.all([
     isMember ? db.folder.findMany({ where: { workspaceId: board.workspaceId }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
     isMember ? db.user.findUnique({ where: { id: board.createdById }, select: { name: true } }) : null,
     db.workspace.findUnique({ where: { id: board.workspaceId }, select: { removedPlugins: true } }),
+    // The same servers the AI route hands to Claude for Ask (src/app/api/boards/[id]/ai/route.ts)
+    access.canEdit && isMember
+      ? db.mcpServer.findMany({ where: { workspaceId: board.workspaceId, enabled: true, lastError: null, checkedAt: { not: null } }, select: { name: true }, orderBy: { createdAt: "asc" } })
+      : [],
   ]);
   return (
     <BoardApp
@@ -56,6 +60,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
       members={members}
       realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
       ai={aiEnabled()}
+      mcpServers={mcp.map((m) => m.name)}
       gifSearch={gifSearchEnabled()}
       sidebar={sidebar}
       starred={canStar ? starred : null}

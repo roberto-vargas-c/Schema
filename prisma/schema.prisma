@@ -83,6 +83,7 @@ model Workspace {
   domains   WorkspaceDomain[]
   sso       WorkspaceSso?
   audit     AuditEvent[]
+  mcp       McpServer[]
 }
 
 model WorkspaceMember {
@@ -471,4 +472,32 @@ model RenderUse {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// An MCP server the workspace connected (Workspace → MCP connections). AI assist on the workspace's boards can call its tools.
+model McpServer {
+  id          String    @id @default(cuid())
+  workspaceId String
+  /// Shown in the list and on AI answers, e.g. "Project docs"
+  name        String
+  /// Its Streamable HTTP address, https only
+  url         String
+  /// Optional bearer token, sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
+  tokenEnc    String?
+  /// The token's last 4 characters, to tell tokens apart
+  tokenHint   String?
+  /// Off: kept, but AI assist doesn't use it
+  enabled     Boolean   @default(true)
+  /// The tool names the server listed at the last check
+  tools       String[]  @default([])
+  checkedAt   DateTime?
+  /// Why the last check failed; null when it worked
+  lastError   String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

@@ -65,7 +65,7 @@ import { AiPanel, textItems, type AiResults } from "./AiPanel";
 import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
 import { TemplateGallery } from "@/components/TemplateGallery";
 import { templateElements, type TemplateInfo } from "@/lib/board/templates";
-import { layoutClusters, summaryElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
+import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
 
@@ -84,6 +84,8 @@ export type BoardAppProps = {
   realtimeUrl: string;
   /** The server has an Anthropic API key, so AI assist works. */
   ai?: boolean;
+  /** Names of the workspace's MCP servers that Ask in AI assist can use (Workspace → MCP connections). */
+  mcpServers?: string[];
   /** GIF search in the sticker picker (the server has a KLIPY key). */
   gifSearch?: boolean;
   /** Workspace members, for assigning task cards. */
@@ -1457,6 +1459,13 @@ export function BoardApp(p: BoardAppProps) {
     revealEls([...selected, el]);
     setToast("Added a summary next to the selection.");
   };
+  const aiAnswer = (r: AiResults["ask"]) => {
+    const [el] = placeClear([answerElement(r, besideSelection())]);
+    api.add([el]);
+    setSelection([el.id]);
+    revealEls([...selected, el]);
+    setToast(r.sources.length ? `Added the answer, using ${r.sources.join(", ")}.` : "Added the answer next to the selection.");
+  };
   const aiIdeas = (r: AiResults["ideas"]) => {
     const els = placeClear(ideaStickies(r.ideas, besideSelection()));
     api.add(els);
@@ -1797,7 +1806,7 @@ export function BoardApp(p: BoardAppProps) {
             {chat.unread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">{chat.unread > 9 ? "9+" : chat.unread}</span>}
           </button>
           {canEdit && (
-            <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title="AI assist: group, summarize, ideas, diagrams"
+            <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title="AI assist: group, summarize, ask, ideas, diagrams"
               onClick={() => { setAiOpen((o) => !o); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); }}>
               <Sparkles size={18} />
             </button>
@@ -2005,7 +2014,8 @@ export function BoardApp(p: BoardAppProps) {
       )}
       {aiOpen && canEdit && !presenting && (
         <AiPanel enabled={!!p.ai} boardId={p.boardId} q={q} selected={selected} all={elements}
-          onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onClose={() => setAiOpen(false)} />
+          mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
+          onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onClose={() => setAiOpen(false)} />
       )}
       {plugin === "trace" && canEdit && !presenting && (
         <TracePanel selected={selected} api={api} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }}

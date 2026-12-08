@@ -87,9 +87,15 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Group the selected sticky notes by theme: each theme gets its own frame
 - Summarize the selection into key points and next steps
 - Add idea notes on a topic, without repeating what's already on the board
+- Ask a question about the selection, with the tools of the workspace's MCP connections (see *MCP connections* below)
 - Turn a description into a flowchart (start/end, steps, decisions with Yes/No, documents) or a mind map
 - Results land on empty space next to your work, and Undo removes them
 - Only the text of the items you use is sent to Anthropic. Requests use `claude-opus-5-5` (change with `AI_MODEL`) with server-side fallbacks on, so if a request is declined by a model's safety filters, the API retries it on a fallback model. Each person can make `AI_REQUESTS_PER_HOUR` requests an hour (default 60)
+
+**MCP connections** (Workspace → MCP connections; AI assist needs an Anthropic API key)
+- Admins connect MCP servers (Model Context Protocol) to the workspace: a name, a Streamable HTTP address on the public internet (https) and, if the server asks for sign-in, an access token, kept sealed with `AUTH_SECRET` (`McpServer`). Schema checks each server when it's added (the MCP handshake, then `tools/list`, through the same guard as link previews: public addresses only, no redirects) and lists its tools. *Test* checks again, *Token* replaces the token, *On* takes a server in or out of AI assist without forgetting it, and the bin disconnects it. Up to 10 servers a workspace; members see the list, admins change it, and the audit log records each change
+- **Ask** in AI assist answers a question about the selection (or about anything) and puts the answer on the board as a text block, saying which servers it used. Claude can call the tools of the workspace's servers that are on and passed their last check, through Anthropic's MCP connector (`mcp-client-2025-11-20`): Anthropic connects to the servers, not Schema, so they must be reachable from the internet, and the question and the selected text can reach them
+- The check is in `src/lib/mcp.ts`, the actions in `src/app/actions/mcp.ts`, the page in `src/components/McpConnections.tsx`, and Ask in `askWithConnections` (`src/lib/ai.ts`)
 
 **AI renders** (needs a Magnific key, or a fal.ai key)
 - **Magnific** ([magnific.com](https://www.magnific.com), the former Freepik API), with `MAGNIFIC_API_KEY` kept on the server:

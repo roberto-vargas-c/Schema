@@ -48,6 +48,14 @@ export function summaryElement(s: { title: string; points: string[]; next_steps:
   return makeElement("text", at.x, at.y, { width, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a" });
 }
 
+/** A text block with an answer from Ask: the question, the answer, and which MCP servers it came from. */
+export function answerElement(a: { question: string; answer: string; sources: string[] }, at: Pt) {
+  const lines = [a.question, "", ...a.answer.split("\n"), ...(a.sources.length ? ["", `From: ${a.sources.join(", ")}`] : [])];
+  const width = 460;
+  const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0);
+  return makeElement("text", at.x, at.y, { width, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a" });
+}
+
 /** New sticky notes for ideas, in a grid starting at `at`. */
 export function ideaStickies(ideas: string[], at: Pt) {
   const cols = Math.min(4, Math.max(2, Math.ceil(Math.sqrt(ideas.length))));
