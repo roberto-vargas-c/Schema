@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Accessibility, BoxSelect, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Expand, Eye, FileDown, FileImage, FileSpreadsheet, Grid3x3, History,
   Import, Keyboard, LayoutDashboard, LayoutTemplate, MessageSquare, MousePointer2, PenLine, Redo2, RotateCcw, Ruler, Shrink, SlidersHorizontal,
-  Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon,
+  Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon, ImagePlus,
 } from "lucide-react";
 import type { BoardPrefs, GridStyle } from "./boardPrefs";
 import { PERF_CHOICES, levelLabel, type PerfLevel } from "@/lib/board/performance";
@@ -69,6 +69,8 @@ export type BoardActions = {
   onStartView?: (set: boolean) => void;
   onHistory?: () => void;
   onDetails?: () => void;
+  /** Pick the picture on the board's card in the boards list. */
+  onCover?: () => void;
 };
 
 export const BACKGROUNDS: { color: string | null; name: string }[] = [
@@ -191,6 +193,7 @@ export function BoardMenu({
         {action("Use the current view", <ScanEye size={16} />, () => board.onStartView!(true), { hint: "Everyone opens the board here" })}
         {action("Open on the whole board", <Maximize size={16} />, () => board.onStartView!(false), { disabled: !board.hasStartView })}
       </>)}
+      {board.onCover && action("Cover picture…", <ImagePlus size={16} />, board.onCover, { hint: "Shown on its card in the boards list" })}
       {board.onHistory && action("Version history", <History size={16} />, board.onHistory)}
       {board.onDetails && action("Details", <Info size={16} />, board.onDetails)}
       {(canEdit || canTemplate) && divider}

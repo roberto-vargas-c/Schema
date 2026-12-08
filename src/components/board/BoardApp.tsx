@@ -24,6 +24,8 @@ import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
 import { RenderPanel } from "./plugins/RenderPanel";
 import type { PluginContext } from "./plugins/shared";
+import { BoardCoverDialog } from "@/components/BoardCover";
+import { coverPictures } from "@/lib/board/cover";
 import { ScaleDialog } from "./ScaleDialog";
 import { createBoard, deleteBoard, duplicateBoard, moveBoardToFolder, renameBoard, toggleStar } from "@/app/actions/workspace";
 import { useBoardPrefs } from "./boardPrefs";
@@ -171,7 +173,7 @@ export function BoardApp(p: BoardAppProps) {
     setToast(`Scroll wheel: ${WHEEL_LABEL[next]}`);
   };
   const [folderId, setFolderId] = useState(p.details?.folderId ?? null);
-  const [infoDialog, setInfoDialog] = useState<"shortcuts" | "details" | null>(null);
+  const [infoDialog, setInfoDialog] = useState<"shortcuts" | "details" | "cover" | null>(null);
   const [connectorStyle, setConnectorStyle] = useState<ConnectorStyle>("curved");
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
@@ -427,6 +429,7 @@ export function BoardApp(p: BoardAppProps) {
     } : undefined,
     onHistory: canEditBoard ? () => { setHistoryOpen(true); setAiOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); } : undefined,
     onDetails: p.details ? () => setInfoDialog("details") : undefined,
+    onCover: member && canEdit ? () => setInfoDialog("cover") : undefined,
   };
 
   // Fit the board to the screen once the first sync arrives.
@@ -2060,6 +2063,15 @@ export function BoardApp(p: BoardAppProps) {
           onClose={() => { setHistoryOpen(false); setPreview(null); }} />
       )}
       {infoDialog === "shortcuts" && <ShortcutsDialog onClose={() => setInfoDialog(null)} />}
+      {infoDialog === "cover" && (() => {
+        // The selected pictures first, then the rest of the board's, biggest first.
+        const first = coverPictures(selected), seen = new Set(first.map((c) => c.src));
+        const pictures = [...first, ...coverPictures(elements).filter((c) => !seen.has(c.src))];
+        return (
+          <BoardCoverDialog boardId={p.boardId} title={title} share={p.shareToken} pictures={pictures}
+            onClose={() => setInfoDialog(null)} onSaved={(c) => setToast(c ? "Cover set. It shows on this board's card in the boards list." : "The board's card shows its drawing again.")} />
+        );
+      })()}
       {infoDialog === "details" && p.details && (
         <DetailsDialog title={title} details={p.details} folder={p.folders?.find((f) => f.id === folderId)?.name ?? null}
           items={elements.length} frames={frames.length} sharing={p.sharing} teams={p.teams} onClose={() => setInfoDialog(null)} />

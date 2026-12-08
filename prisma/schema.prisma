@@ -194,6 +194,9 @@ model Board {
   /// What its card in the boards list draws (JSON, see src/lib/board/preview.ts); rebuilt on every save, and worked out
   /// from `content` when missing
   preview     String?
+  /// The picture its card in the boards list shows instead of the preview (`/api/assets/<id>`, a copy sized for the card,
+  /// uploaded to this board); null shows the preview
+  cover       String?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
