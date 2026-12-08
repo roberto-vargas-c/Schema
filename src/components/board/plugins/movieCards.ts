@@ -35,7 +35,8 @@ export async function copyPoster(boardId: string, share: string | null | undefin
 const STYLE_KEY = "schema.movies.style", SITE_KEY = "schema.movies.site";
 export const getMovieStyle = (): MovieCardStyle => {
   const v = typeof localStorage !== "undefined" ? localStorage.getItem(STYLE_KEY) : null;
-  return v === "poster" || v === "list" ? v : "details";
+  // "poster" (a card without details) is no longer offered: those people get the full card.
+  return v === "list" ? v : "details";
 };
 export const setMovieStyle = (s: MovieCardStyle) => { try { localStorage.setItem(STYLE_KEY, s); } catch { /* private mode */ } };
 export const getMovieSite = (): MovieSite => {
