@@ -1,0 +1,248 @@
+import "server-only";
+import * as Y from "yjs";
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { atLeast, boardAccessForUser } from "@/lib/permissions";
+import { initialBoardState, elementsMap } from "@/lib/board/doc";
+import { dropOnBoard } from "@/lib/boardDrop";
+import { audit } from "@/lib/audit";
+import { APP_URL } from "@/lib/mail";
+import {
+  docFragment, makeElement, STICKY_COLORS,
+  type BoardElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type ImageElement, type TableElement,
+} from "@/lib/board/types";
+
+// The tools of Schema's MCP server (/api/mcp). Each runs as the person who connected the assistant, and only reaches
+// boards they can see (reading) or edit (adding). What they add goes through the board's live room, like Keystone's
+// "Send to Schema", so people with the board open see it arrive.
+
+export type Caller = { user: { id: string; name: string; email: string }; client: string };
+export class ToolError extends Error {}
+
+const MAX_READ_CHARS = 60_000;
+const COLORS = { yellow: 0, pink: 1, blue: 2, green: 3, purple: 4, orange: 5, gray: 6 } as const;
+
+const boardUrl = (id: string) => `${APP_URL()}/board/${id}`;
+
+/** The person's workspaces with the boards they can see, newest first. */
+async function visibleBoards(userId: string, query?: string) {
+  const [memberships, teams] = await Promise.all([
+    db.workspaceMember.findMany({ where: { userId }, include: { workspace: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } }),
+    db.teamMember.findMany({ where: { userId }, select: { teamId: true } }),
+  ]);
+  const myTeams = new Set(teams.map((t) => t.teamId));
+  const boards = await db.board.findMany({
+    where: { workspaceId: { in: memberships.map((m) => m.workspaceId) }, ...(query ? { title: { contains: query, mode: "insensitive" as const } } : {}) },
+    select: { id: true, title: true, workspaceId: true, teamId: true, visibility: true, createdById: true, updatedAt: true },
+    orderBy: { updatedAt: "desc" }, take: 1000,
+  });
+  return memberships.map((m) => {
+    const admin = atLeast(m.role, "ADMIN");
+    const seen = boards.filter((b) => b.workspaceId === m.workspaceId && (admin || b.createdById === userId || b.visibility === "WORKSPACE"
+      || (b.visibility === "TEAM" && !!b.teamId && myTeams.has(b.teamId))));
+    return { workspace: m.workspace, role: m.role, boards: seen };
+  });
+}
+
+async function boardFor(caller: Caller, boardId: string, edit: boolean) {
+  const board = await db.board.findUnique({ where: { id: boardId } });
+  const access = board ? await boardAccessForUser(caller.user.id, board) : null;
+  if (!board || !access?.canView) throw new ToolError("There's no board with that id that you can see. Use list_boards to find one.");
+  if (edit && !access.canEdit) throw new ToolError("You can see this board but not edit it.");
+  return board;
+}
+
+/** What an item says, as one line (or a few for tables and documents). */
+function itemText(el: BoardElement, doc: Y.Doc): string {
+  switch (el.type) {
+    case "table": return (el as TableElement).cells.map((r) => r.join(" | ")).join("\n");
+    case "doc": {
+      const d = el as DocElement;
+      const body = doc.getXmlFragment(docFragment(d.id)).toString().replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, "\n").replace(/<[^>]+>/g, "").replace(/\n{2,}/g, "\n").trim();
+      return [d.title, body.slice(0, 4000)].filter(Boolean).join("\n");
+    }
+    case "embed": { const e = el as EmbedElement; return [e.title, e.url].filter(Boolean).join(" "); }
+    case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
+    case "folder": { const f = el as FolderElement; return `${f.title} (${f.files.length} files)`; }
+    case "card": {
+      const c = el as CardElement;
+      return [el.text, `status: ${c.status}`, c.assignee ? `assignee: ${c.assignee.name}` : "", c.due ? `due: ${c.due}` : ""].filter(Boolean).join("; ");
+    }
+    default: return el.text ?? "";
+  }
+}
+
+const inside = (el: BoardElement, f: BoardElement) =>
+  el.x + el.width / 2 >= f.x && el.x + el.width / 2 <= f.x + f.width && el.y + el.height / 2 >= f.y && el.y + el.height / 2 <= f.y + f.height;
+
+/** The board as text: its frames, each with the items whose middle is inside it, then the items outside any frame. */
+function boardText(title: string, id: string, content: Uint8Array | null) {
+  const doc = new Y.Doc();
+  if (content) Y.applyUpdate(doc, content);
+  const all = [...elementsMap(doc).values()].filter((e) => !e.privateOwner && e.type !== "connector" && e.type !== "pen");
+  const frames = all.filter((e) => e.type === "frame").sort((a, b) => a.y - b.y || a.x - b.x);
+  const items = all.filter((e) => e.type !== "frame").sort((a, b) => a.y - b.y || a.x - b.x);
+  const line = (e: BoardElement) => {
+    const t = itemText(e, doc).trim();
+    return t ? `- [${e.type} ${e.id}] ${t.replace(/\n/g, "\n  ")}` : null;
+  };
+  const out: string[] = [`# ${title}`, boardUrl(id), ""];
+  const placed = new Set<string>();
+  for (const f of frames) {
+    const mine = items.filter((e) => !placed.has(e.id) && inside(e, f));
+    mine.forEach((e) => placed.add(e.id));
+    out.push(`## Frame: ${f.text || "Untitled frame"} [${f.id}]`, ...mine.map(line).filter((l): l is string => !!l), "");
+  }
+  const rest = items.filter((e) => !placed.has(e.id)).map(line).filter((l): l is string => !!l);
+  if (rest.length) out.push(frames.length ? "## Outside frames" : "## Items", ...rest);
+  if (!items.length) out.push("(The board is empty.)");
+  doc.destroy();
+  const text = out.join("\n");
+  return text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n…(cut: the board has more)` : text;
+}
+
+/** Sticky notes in a grid inside a frame named `title`, laid out from 0, 0. */
+function stickyFrame(notes: string[], title: string, color: number, author: Caller["user"]) {
+  const cols = Math.min(5, Math.max(2, Math.ceil(Math.sqrt(notes.length))));
+  const S = 200, G = 24, PAD = 60, HEAD = 60;
+  const z = Date.now();
+  const stickies = notes.map((t, i) => makeElement("sticky", PAD + (i % cols) * (S + G), PAD + HEAD + Math.floor(i / cols) * (S + G), {
+    width: S, height: S, text: t, fill: STICKY_COLORS[color], z: z + i + 1, author: { id: author.id, name: author.name },
+  }));
+  const rows = Math.ceil(notes.length / cols);
+  const frame = makeElement("frame", 0, 0, { width: 2 * PAD + cols * S + (cols - 1) * G, height: 2 * PAD + HEAD + rows * S + (rows - 1) * G, text: title, z });
+  return [frame, ...stickies];
+}
+
+// ── The tools ────────────────────────────────────────────────────────────────
+
+const ListArgs = z.object({ query: z.string().trim().max(120).optional() });
+const ReadArgs = z.object({ board_id: z.string().min(1).max(60) });
+const CreateArgs = z.object({ workspace_id: z.string().min(1).max(60), title: z.string().trim().min(1).max(120) });
+const StickyArgs = z.object({
+  board_id: z.string().min(1).max(60),
+  notes: z.array(z.string().trim().min(1).max(500)).min(1).max(50),
+  frame_title: z.string().trim().max(120).optional(),
+  color: z.enum(Object.keys(COLORS) as [keyof typeof COLORS, ...(keyof typeof COLORS)[]]).optional(),
+});
+const TextArgs = z.object({ board_id: z.string().min(1).max(60), text: z.string().trim().min(1).max(8000), title: z.string().trim().max(200).optional() });
+
+type Tool = {
+  name: string; title: string; description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: Record<string, boolean | string>;
+  run: (caller: Caller, args: unknown) => Promise<string>;
+};
+
+const parse = <T>(schema: z.ZodType<T>, args: unknown): T => {
+  const r = schema.safeParse(args ?? {});
+  if (!r.success) throw new ToolError(`Invalid arguments: ${r.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
+  return r.data;
+};
+
+export const TOOLS: Tool[] = [
+  {
+    name: "list_boards",
+    title: "List boards",
+    description: "Lists the Schema workspaces you belong to and the whiteboards you can see in each, newest first, with their ids. Pass query to find boards by title.",
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "Part of a board title to search for" } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (caller, args) => {
+      const { query } = parse(ListArgs, args);
+      const ws = await visibleBoards(caller.user.id, query || undefined);
+      if (!ws.length) return "You aren't in any Schema workspace yet.";
+      return ws.map((w) => [
+        `## ${w.workspace.name} (workspace_id: ${w.workspace.id}; your role: ${w.role.toLowerCase()})`,
+        ...(w.boards.length ? w.boards.slice(0, 100).map((b) => `- ${b.title} (board_id: ${b.id}; updated ${b.updatedAt.toISOString().slice(0, 10)}) ${boardUrl(b.id)}`)
+          : [query ? "- No boards match." : "- No boards yet."]),
+        ...(w.boards.length > 100 ? [`- …and ${w.boards.length - 100} more. Use query to narrow down.`] : []),
+      ].join("\n")).join("\n\n");
+    },
+  },
+  {
+    name: "read_board",
+    title: "Read a board",
+    description: "Reads a Schema whiteboard as text: each frame with the sticky notes, text, shapes, tables, task cards, documents and links inside it, then the items outside any frame. Each item shows its type and id.",
+    inputSchema: { type: "object", properties: { board_id: { type: "string", description: "From list_boards" } }, required: ["board_id"], additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run: async (caller, args) => {
+      const { board_id } = parse(ReadArgs, args);
+      const board = await boardFor(caller, board_id, false);
+      return boardText(board.title, board.id, board.content ? new Uint8Array(board.content) : null);
+    },
+  },
+  {
+    name: "create_board",
+    title: "Create a board",
+    description: "Creates a new blank whiteboard in a Schema workspace, visible to the whole workspace. Returns its board_id and link.",
+    inputSchema: {
+      type: "object",
+      properties: { workspace_id: { type: "string", description: "From list_boards" }, title: { type: "string", description: "The board's title" } },
+      required: ["workspace_id", "title"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (caller, args) => {
+      const { workspace_id, title } = parse(CreateArgs, args);
+      const m = await db.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: workspace_id, userId: caller.user.id } } });
+      if (!m || !atLeast(m.role, "MEMBER")) throw new ToolError("You can't make boards in that workspace.");
+      const board = await db.board.create({
+        data: {
+          workspaceId: m.workspaceId, title, createdById: caller.user.id, visibility: "WORKSPACE",
+          shareToken: randomBytes(18).toString("base64url"), content: Buffer.from(initialBoardState("blank")),
+        },
+      });
+      await audit(m.workspaceId, caller.user, "board.created", { type: "board", id: board.id, name: board.title }, { via: caller.client });
+      return `Created “${board.title}” (board_id: ${board.id}): ${boardUrl(board.id)}`;
+    },
+  },
+  {
+    name: "add_sticky_notes",
+    title: "Add sticky notes",
+    description: "Adds sticky notes to a Schema whiteboard, in a grid inside a new frame placed next to what is already there. Keep each note short (a few words to a sentence).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        board_id: { type: "string", description: "From list_boards" },
+        notes: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "One string per sticky note" },
+        frame_title: { type: "string", description: "Name of the frame around the notes" },
+        color: { type: "string", enum: Object.keys(COLORS), description: "Sticky note color; yellow when left out" },
+      },
+      required: ["board_id", "notes"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (caller, args) => {
+      const a = parse(StickyArgs, args);
+      const board = await boardFor(caller, a.board_id, true);
+      const els = stickyFrame(a.notes, a.frame_title || `From ${caller.client}`, COLORS[a.color ?? "yellow"], caller.user);
+      await dropOnBoard(board.id, els);
+      await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, notes: a.notes.length });
+      return `Added ${a.notes.length} sticky note${a.notes.length === 1 ? "" : "s"} to “${board.title}”, in the frame “${els[0].text}”: ${boardUrl(board.id)}`;
+    },
+  },
+  {
+    name: "add_text",
+    title: "Add a text block",
+    description: "Adds a block of text (for example a summary, a brief or meeting notes) to a Schema whiteboard, next to what is already there. Plain text; lines starting with \"- \" read as a list.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        board_id: { type: "string", description: "From list_boards" },
+        text: { type: "string", description: "The text to add" },
+        title: { type: "string", description: "A heading put above the text" },
+      },
+      required: ["board_id", "text"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    run: async (caller, args) => {
+      const a = parse(TextArgs, args);
+      const board = await boardFor(caller, a.board_id, true);
+      const lines = [...(a.title ? [a.title, ""] : []), ...a.text.split("\n")];
+      const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0);
+      const el = makeElement("text", 0, 0, { width: 460, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a", author: { id: caller.user.id, name: caller.user.name } });
+      await dropOnBoard(board.id, [el]);
+      await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, text: true });
+      return `Added the text to “${board.title}”: ${boardUrl(board.id)}`;
+    },
+  },
+];

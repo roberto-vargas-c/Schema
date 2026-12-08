@@ -62,6 +62,7 @@ model User {
   folderStars FolderStar[]
   miro        MiroConnection[]
   appTokens   AppToken[]
+  mcpGrants   McpGrant[]
   keystone    KeystoneConnection?
   magnific    MagnificConnection?
   renderUses  RenderUse[]
@@ -500,4 +501,37 @@ model McpServer {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+}
+
+/// An AI assistant (MCP client) that registered itself with Schema's MCP server (OAuth dynamic client registration).
+model McpClient {
+  /// The client_id it uses
+  id           String   @id @default(cuid())
+  /// The name it gave itself, e.g. "Claude"; shown on the consent page with its address
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  grants McpGrant[]
+}
+
+/// A person allowed an AI assistant to use their boards through Schema's MCP server (src/lib/mcpServer/oauth.ts).
+model McpGrant {
+  id               String    @id @default(cuid())
+  userId           String
+  clientId         String
+  /// Hashes of the current access and refresh tokens; refreshing replaces both
+  accessHash       String    @unique
+  refreshHash      String    @unique
+  accessExpiresAt  DateTime
+  refreshExpiresAt DateTime
+  /// The one-time code the first tokens were traded for, so a code can't be used twice
+  codeId           String    @unique
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime?
+
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client McpClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

@@ -1,20 +1,24 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Cable, CheckCircle2, KeyRound, Plug, RefreshCw, Trash2, TriangleAlert, Wrench } from "lucide-react";
+import { Bot, Cable, Check, CheckCircle2, Copy, KeyRound, Plug, RefreshCw, Trash2, TriangleAlert, Wrench } from "lucide-react";
 import { ActionForm } from "@/components/ActionForm";
 import { addMcpServer, removeMcpServer, setMcpServerEnabled, setMcpServerToken, testMcpServer } from "@/app/actions/mcp";
+import { disconnectMcpGrant } from "@/app/actions/mcpOauth";
 
 export type McpServerRow = {
   id: string; name: string; url: string; tokenHint: string | null; enabled: boolean;
   tools: string[]; checkedAt: string | null; lastError: string | null;
 };
 
+/** An AI assistant the viewer allowed to use their boards through Schema's MCP server. */
+export type McpGrantRow = { id: string; name: string; host: string; createdAt: string; lastUsedAt: string | null };
+
 const SHOWN_TOOLS = 12;
 
 /** The MCP connections page: connect MCP servers whose tools AI assist can use on this workspace's boards. */
-export function McpConnections({ wid, canManage, aiReady, servers, max }: {
-  wid: string; canManage: boolean; aiReady: boolean; servers: McpServerRow[]; max: number;
+export function McpConnections({ wid, canManage, aiReady, servers, max, serverUrl, grants }: {
+  wid: string; canManage: boolean; aiReady: boolean; servers: McpServerRow[]; max: number; serverUrl: string; grants: McpGrantRow[];
 }) {
   const on = servers.filter((s) => s.enabled && !s.lastError).length;
   return (
@@ -23,8 +27,20 @@ export function McpConnections({ wid, canManage, aiReady, servers, max }: {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold"><Cable size={22} className="text-brand-600" /> MCP connections</h1>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Connect MCP servers (Model Context Protocol) such as your project documents, a product catalog or a planning database.
-            Then <b>Ask</b> in AI assist on any board here can look things up with their tools and put the answer on the board.
+            MCP (Model Context Protocol) connects AI to tools and data. Here it works both ways: AI assist on your boards can use
+            other MCP servers, and AI assistants such as Claude can use your boards.
+          </p>
+        </div>
+      </div>
+
+      <AssistantsSection serverUrl={serverUrl} grants={grants} />
+
+      <div className="flex flex-wrap items-end justify-between gap-4 border-t border-slate-200 pt-6">
+        <div>
+          <h2 className="text-lg font-semibold">MCP servers your boards can use</h2>
+          <p className="mt-1 max-w-xl text-sm text-slate-500">
+            Connect MCP servers such as your project documents, a product catalog or a planning database.
+            Then <b>Ask</b> in AI assist on any board in this workspace can look things up with their tools and put the answer on the board.
           </p>
         </div>
         <p className="text-sm text-slate-500"><b className="text-slate-800">{on}</b> of {servers.length} in use</p>
@@ -82,6 +98,62 @@ export function McpConnections({ wid, canManage, aiReady, servers, max }: {
         connected servers&apos; tools from Anthropic&apos;s side. Connect only servers your studio trusts with that.
       </p>
     </div>
+  );
+}
+
+/** Schema's own MCP server: its address, how to add it to an assistant, and the assistants the viewer connected. */
+function AssistantsSection({ serverUrl, grants }: { serverUrl: string; grants: McpGrantRow[] }) {
+  const [copied, setCopied] = useState(false);
+  const [pending, start] = useTransition();
+  const copy = () => {
+    navigator.clipboard.writeText(serverUrl).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
+  return (
+    <section className="card space-y-4 p-5">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><Bot size={18} className="text-brand-600" /> Use your boards from AI assistants</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Add Schema as a connector in Claude, ChatGPT, Claude Code, Cursor or any assistant that supports MCP. It can list and read
+          the boards you can see, make boards, and add sticky notes and text to boards you can edit. It never deletes or changes what&apos;s there.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <input className="input min-w-0 flex-1 font-mono text-sm" readOnly value={serverUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Schema MCP server address" />
+        <button type="button" className="btn-outline shrink-0" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy"}</button>
+      </div>
+      <ul className="space-y-1 text-sm text-slate-600">
+        <li><b>Claude</b>: Settings → Connectors → Add custom connector, and paste the address.</li>
+        <li><b>ChatGPT</b>: turn on developer mode in Settings, then add a connector with this address.</li>
+        <li><b>Claude Code</b>: <code className="rounded bg-slate-100 px-1 text-xs">claude mcp add --transport http schema {serverUrl}</code></li>
+      </ul>
+      <p className="text-sm text-slate-500">The assistant opens a Schema page where you sign in and press Allow. It acts as you, so it reaches the same boards you do.</p>
+
+      <div className="space-y-2 border-t border-slate-100 pt-3">
+        <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Your connected assistants</div>
+        {grants.length === 0 ? (
+          <p className="text-sm text-slate-500">None yet.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {grants.map((g) => (
+              <li key={g.id} className="flex items-center gap-3 py-2">
+                <Bot size={16} className="shrink-0 text-slate-400" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{g.name}{g.host && <span className="font-normal text-slate-500"> · {g.host}</span>}</div>
+                  <div className="text-xs text-slate-500">
+                    Connected {new Date(g.createdAt).toLocaleDateString()}
+                    {g.lastUsedAt ? <> · last used {new Date(g.lastUsedAt).toLocaleDateString()}</> : " · not used yet"}
+                  </div>
+                </div>
+                <button type="button" className="btn-ghost px-2 py-1 text-sm text-rose-600" disabled={pending}
+                  onClick={() => { if (window.confirm(`Disconnect ${g.name}? It loses access to your boards.`)) start(() => disconnectMcpGrant(g.id)); }}>
+                  Disconnect
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }
 
