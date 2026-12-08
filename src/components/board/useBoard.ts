@@ -7,6 +7,7 @@ import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import type { BoardElement } from "@/lib/board/types";
 import type { BoardScale, Unit } from "@/lib/board/arch";
+import { onCalendarDays } from "@/lib/board/calendar";
 
 export type Viewport = { cx: number; cy: number; scale: number };
 
@@ -148,6 +149,8 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
     const transact = (fn: () => void) => doc.transact(fn);
     return {
       add(els: BoardElement[]) {
+        // New items put down on a calendar's day belong to that day; copies put down elsewhere leave their day behind.
+        els = onCalendarDays(els, [...map.values()]);
         // Stamp the creator on new elements (copies of someone else's note keep the original author).
         const a = meRef.current;
         transact(() => els.forEach((e) => map.set(e.id, e.author || !a ? e : { ...e, author: { id: a.id, name: a.name, color: a.color } })));

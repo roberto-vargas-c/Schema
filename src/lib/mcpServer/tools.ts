@@ -11,8 +11,9 @@ import { audit } from "@/lib/audit";
 import { APP_URL } from "@/lib/mail";
 import {
   docFragment, makeElement, STICKY_COLORS,
-  type BoardElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type ImageElement, type TableElement,
+  type BoardElement, type CalendarElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type ImageElement, type TableElement,
 } from "@/lib/board/types";
+import { periodLabel } from "@/lib/board/calendar";
 
 // The tools of Schema's MCP server (/api/mcp). Each runs as the person who connected the assistant, and only reaches
 // boards they can see (reading) or edit (adding). What they add goes through the board's live room, like Keystone's
@@ -66,6 +67,7 @@ export function itemText(el: BoardElement, doc: Y.Doc): string {
     case "embed": { const e = el as EmbedElement; return [e.title, e.url].filter(Boolean).join(" "); }
     case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
     case "folder": { const f = el as FolderElement; return `${f.title} (${f.files.length} files)`; }
+    case "calendar": { const c = el as CalendarElement; return `calendar: ${periodLabel(c)}${c.title ? ` (${c.title})` : ""}`; }
     case "card": {
       const c = el as CardElement;
       return [el.text, `status: ${c.status}`, c.assignee ? `assignee: ${c.assignee.name}` : "", c.due ? `due: ${c.due}` : ""].filter(Boolean).join("; ");

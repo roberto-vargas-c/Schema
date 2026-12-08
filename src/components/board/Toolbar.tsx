@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   MousePointer2, Hand, StickyNote, Type, Square, Spline, PenLine, Frame, ImagePlus, MessageSquarePlus,
-  SquareKanban, Table2, Network, Link2, Shapes, Smile, FileText, FolderPlus, DraftingCompass, LayoutTemplate, Minus, Plus,
+  SquareKanban, Table2, Network, Link2, Shapes, Smile, FileText, FolderPlus, CalendarDays, DraftingCompass, LayoutTemplate, Minus, Plus,
   Search, X, ChevronDown,
 } from "lucide-react";
 import { SHAPE_SECTIONS, SHAPE_STYLES, searchShapes, type PickerShape, type ShapeStyle } from "@/lib/board/shapes";
@@ -163,10 +163,10 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
 }
 
 export function Toolbar({
-  tool, setTool, canEdit, canComment, onImage, onEmbed, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onArch, archOpen, onTemplates,
+  tool, setTool, canEdit, canComment, onImage, onEmbed, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onCalendar, onArch, archOpen, onTemplates,
 }: {
   tool: Tool; setTool: (t: Tool) => void; canEdit: boolean; canComment: boolean; onImage: () => void; onEmbed: () => void;
-  placingShape: string; setPlacingShape: (s: string) => void; shapeStyle: ShapeStyle; setShapeStyle: (s: ShapeStyle) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void;
+  placingShape: string; setPlacingShape: (s: string) => void; shapeStyle: ShapeStyle; setShapeStyle: (s: ShapeStyle) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void; onCalendar?: () => void;
   onArch?: () => void; archOpen?: boolean; onTemplates?: () => void;
 }) {
   const [shapesOpen, setShapesOpen] = useState(false);
@@ -256,6 +256,7 @@ export function Toolbar({
         <>
           <button className={btn(false)} title="New document" onClick={onDoc}><FileText size={18} /></button>
           {onFolder && <button className={btn(false)} title="New folder: files people can open and download" onClick={onFolder}><FolderPlus size={18} /></button>}
+          {onCalendar && <button className={btn(false)} title="New calendar: drop notes and task cards on its days" onClick={onCalendar}><CalendarDays size={18} /></button>}
           <button className={btn(!!stickersOpen)} title="Stickers, emojis and GIFs" onClick={onStickers}><Smile size={18} /></button>
           <button className={btn(false)} title="Images, PDFs and videos" onClick={onImage}><ImagePlus size={18} /></button>
           <button className={btn(false)} title="Embed a link, video, Figma file… (or paste a URL)" onClick={onEmbed}><Link2 size={18} /></button>

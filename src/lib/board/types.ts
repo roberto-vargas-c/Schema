@@ -25,7 +25,8 @@ export type ElementType =
   | "video" // uploaded video file
   | "sticker" // sticker art or a big emoji
   | "doc" // rich-text document; its content is the Y.XmlFragment docFragment(id)
-  | "folder"; // a folder of files people can open and download
+  | "folder" // a folder of files people can open and download
+  | "calendar"; // a month or week; items dropped on a day belong to it (see calendar.ts)
 
 export interface BaseElement {
   id: string;
@@ -99,6 +100,8 @@ export interface PluginMeta {
   render?: { kind: "render" | "variation" | "edit" | "upscale"; prompt: string; style?: string; of?: string };
   /** When this sheet's markup was last sent to Keystone (ISO time). */
   sentToKeystone?: string;
+  /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
+  day?: { cal: string; date: string; dx: number; dy: number };
 }
 
 export interface ConnectorElement extends BaseElement {
@@ -223,6 +226,16 @@ export interface FolderElement extends BaseElement {
 /** Folder colors to pick from; the first is the default. */
 export const FOLDER_COLORS = ["#f2b84b", "#5b8def", "#14a38b", "#e8697d", "#9b7bea", "#5fb85f", "#7a8699", "#2f3b4c"];
 
+/** A calendar: a month, or a week, starting at `start` (the 1st of the month, or the first day of the week). `title` is an optional name. */
+export interface CalendarElement extends BaseElement {
+  type: "calendar";
+  view: "month" | "week";
+  start: string;
+  /** First day of the week: 1 Monday (the default) or 0 Sunday. */
+  weekStart?: 0 | 1;
+  title?: string;
+}
+
 export interface VideoElement extends BaseElement {
   type: "video";
   src: string;
@@ -287,7 +300,7 @@ export interface EmbedElement extends BaseElement {
 
 export type BoardElement =
   | BaseElement | ConnectorElement | PenElement | ImageElement | MeasureElement | SymbolElement
-  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | StickerElement | DocElement | WallElement | FolderElement;
+  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | StickerElement | DocElement | WallElement | FolderElement | CalendarElement;
 
 /** Wall drawn as a polyline (older walls are plain rotated rectangles without points). */
 export interface WallElement extends BaseElement {
@@ -350,6 +363,11 @@ export function makeElement(type: ElementType, x: number, y: number, extra: Part
       return { ...base, width: 260, height: 320, fill: "#ffffff", stroke: "#cbd5e1", title: "Untitled document", text: "", ...extra } as DocElement;
     case "folder":
       return { ...base, width: 260, height: 200, fill: FOLDER_COLORS[0], stroke: "transparent", title: "New folder", files: [], ...extra } as FolderElement;
+    case "calendar": {
+      const now = new Date();
+      const start = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+      return { ...base, width: 1400, height: 1060, fill: "#ffffff", stroke: "#cbd5e1", z: 1, view: "month", start, weekStart: 1, ...extra } as CalendarElement;
+    }
     case "embed":
       return { ...base, width: 360, height: 120, fill: "#ffffff", stroke: "#cbd5e1", url: "", ...extra } as EmbedElement;
     default:

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks } from "lucide-react";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { QUALITIES, type Quality } from "./imageQuality";
@@ -13,7 +13,7 @@ import type { BoardApi } from "./useBoard";
 import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, members = [],
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, members = [],
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -27,6 +27,8 @@ export function PropertiesBar({
   /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
   pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
   members?: { id: string; name: string; color: string }[];
+  /** A calendar is selected: step through months or weeks, go back to today, switch view, open its agenda. */
+  calendar?: { view: "month" | "week"; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
 }) {
   const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
   const [open, setOpenRaw] = useState<string | null>(null);
@@ -309,6 +311,20 @@ export function PropertiesBar({
           </div>
         </Drop>
       )}
+      {calendar && (<>
+        <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? "Previous week" : "Previous month"} aria-label="Previous" onClick={() => calendar.step(-1)}><ChevronLeft size={16} /></button>
+        <button className="rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={calendar.goToday}>Today</button>
+        <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? "Next week" : "Next month"} aria-label="Next" onClick={() => calendar.step(1)}><ChevronRight size={16} /></button>
+        <div className="flex rounded-lg bg-slate-100 p-0.5">
+          {(["month", "week"] as const).map((v) => (
+            <button key={v} className={`rounded-md px-2 py-1 text-xs font-medium ${calendar.view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`} onClick={() => calendar.setView(v)}>
+              {v === "month" ? "Month" : "Week"}
+            </button>
+          ))}
+        </div>
+        <button className="rounded-md p-1.5 hover:bg-slate-100" title="Agenda: what's on each day (double-click)" aria-label="Agenda" onClick={calendar.onOpen}><ListChecks size={16} /></button>
+        {sep}
+      </>)}
       {pdf && (<>
         <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
           title={pdf.expanded ? "Gather the pages back into one item" : pdf.pages ? `Lay out all ${pdf.pages} pages on the board` : "Keep this PDF as one item that expands"}>
