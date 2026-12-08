@@ -35,10 +35,14 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   const here = `/oauth/authorize?${new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => typeof e[1] === "string"))}`;
   const user = await requireUser(here);
   const host = new URL(redirectUri).host;
+  // A client known by its metadata document's address is vouched for by that address's site.
+  const site = client.id.startsWith("https://") ? new URL(client.id).host : null;
   return (
     <Shell>
       <h1 className="text-lg font-semibold">Let {client.name} use your {PRODUCT_NAME} boards?</h1>
-      <p className="text-sm text-slate-600">An AI assistant calling itself <b>{client.name}</b>, which will get the answer at <b>{host}</b>, asks to:</p>
+      <p className="text-sm text-slate-600">
+        {site ? <><b>{client.name}</b> from <b>{site}</b></> : <>An AI assistant calling itself <b>{client.name}</b></>}, which will get the answer at <b>{host}</b>, asks to:
+      </p>
       <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
         <li>See your workspaces and the boards you can see, search them and read what&apos;s on them, comments included</li>
         <li>Make new boards in your workspaces</li>

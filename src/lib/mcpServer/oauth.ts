@@ -3,11 +3,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/lib/db";
 import { APP_URL } from "@/lib/mail";
+import { fetchPublic, readLimited } from "@/lib/safeFetch";
 
 // Sign-in for Schema's MCP server (/api/mcp), so AI assistants such as Claude, ChatGPT, Claude Code or Cursor can use a
 // person's boards. It is the OAuth 2.1 flow the MCP spec asks for:
 // - the assistant finds the server's metadata (/.well-known/oauth-protected-resource, /.well-known/oauth-authorization-server),
-// - registers itself (POST /api/oauth/register, dynamic client registration, public clients only),
+// - registers itself (POST /api/oauth/register, dynamic client registration, public clients only), or uses the https
+//   address of its client metadata document as its client_id,
 // - sends the person to /oauth/authorize, where they allow it, and gets a one-time code (5 minutes, PKCE S256 required),
 // - trades the code for an access token (1 hour) and a refresh token (60 days, rotated on use) at POST /api/oauth/token.
 // Schema keeps only hashes of the tokens. People see and disconnect their assistants on Workspace → MCP connections.
@@ -40,11 +42,35 @@ export function okRedirectUri(raw: unknown): raw is string {
   return u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]");
 }
 
-/** The registered client, when this redirect address is one of its own. */
+/** The client, when this redirect address is one of its own. */
 export async function clientFor(clientId: string, redirectUri: string) {
-  if (!clientId || clientId.length > 60) return null;
-  const client = await db.mcpClient.findUnique({ where: { id: clientId } });
+  if (!clientId || clientId.length > 500) return null;
+  const client = clientId.startsWith("https://") ? await metadataClient(clientId) : await db.mcpClient.findUnique({ where: { id: clientId } });
   return client && client.redirectUris.includes(redirectUri) ? client : null;
+}
+
+/**
+ * A client identified by the https address of its client metadata document (the MCP spec's preferred way, which Claude
+ * uses by default): Schema reads the document, checks it names itself, and keeps a copy for a day.
+ */
+async function metadataClient(url: string) {
+  const cached = await db.mcpClient.findUnique({ where: { id: url } });
+  if (cached && Date.now() - cached.updatedAt.getTime() < 86400_000) return cached;
+  let doc: { client_id?: unknown; client_name?: unknown; redirect_uris?: unknown; token_endpoint_auth_method?: unknown };
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.pathname === "/" || u.hash) return null;
+    const { res } = await fetchPublic(u, { headers: { accept: "application/json" }, timeoutMs: 5000 });
+    if (!res.ok) { res.body?.cancel().catch(() => {}); return cached; }
+    doc = JSON.parse(new TextDecoder().decode(await readLimited(res, 64 * 1024)));
+  } catch {
+    return cached; // keep using the last good copy while the document can't be read
+  }
+  const uris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris.filter(okRedirectUri).slice(0, 20) : [];
+  if (doc.client_id !== url || !uris.length) return null;
+  if (doc.token_endpoint_auth_method && doc.token_endpoint_auth_method !== "none") return null;
+  const name = (typeof doc.client_name === "string" ? doc.client_name.replace(/[\u0000-\u001f]/g, "").trim() : "").slice(0, 80) || new URL(url).host;
+  return db.mcpClient.upsert({ where: { id: url }, create: { id: url, name, redirectUris: uris }, update: { name, redirectUris: uris } });
 }
 
 /** The one-time code for an assistant after the person allowed it. */

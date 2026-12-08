@@ -503,14 +503,17 @@ model McpServer {
   @@index([workspaceId])
 }
 
-/// An AI assistant (MCP client) that registered itself with Schema's MCP server (OAuth dynamic client registration).
+/// An AI assistant (MCP client) of Schema's MCP server: registered itself (OAuth dynamic client registration), or
+/// identified by its client metadata document's address.
 model McpClient {
-  /// The client_id it uses
+  /// The client_id it uses: one Schema gave it, or the https address of its client metadata document
   id           String   @id @default(cuid())
   /// The name it gave itself, e.g. "Claude"; shown on the consent page with its address
   name         String
   redirectUris String[]
   createdAt    DateTime @default(now())
+  /// When a metadata document client was last read; it's read again after a day
+  updatedAt    DateTime @default(now()) @updatedAt
 
   grants McpGrant[]
 }

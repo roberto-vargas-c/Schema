@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Bot, Cable, Check, CheckCircle2, Copy, KeyRound, Plug, RefreshCw, Trash2, TriangleAlert, Wrench } from "lucide-react";
 import { ActionForm } from "@/components/ActionForm";
+import { AiToolGallery } from "@/components/AiToolGallery";
 import { addMcpServer, removeMcpServer, setMcpServerEnabled, setMcpServerToken, testMcpServer } from "@/app/actions/mcp";
 import { disconnectMcpGrant } from "@/app/actions/mcpOauth";
 
@@ -113,7 +114,7 @@ function AssistantsSection({ serverUrl, grants }: { serverUrl: string; grants: M
       <div>
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Bot size={18} className="text-brand-600" /> Use your boards from AI assistants</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Add Schema as a connector in Claude, ChatGPT, Claude Code, Cursor or any assistant that supports MCP. It can search and read
+          Add Schema to Claude, ChatGPT, Codex, Cursor, VS Code or any AI tool that supports MCP. It can search and read
           the boards you can see, make boards (blank or from a template), add sticky notes, text, flowcharts, mind maps, tables, task cards,
           links and pictures to boards you can edit, and read and write comments. It never deletes or changes what&apos;s there.
         </p>
@@ -122,12 +123,11 @@ function AssistantsSection({ serverUrl, grants }: { serverUrl: string; grants: M
         <input className="input min-w-0 flex-1 font-mono text-sm" readOnly value={serverUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Schema MCP server address" />
         <button type="button" className="btn-outline shrink-0" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy"}</button>
       </div>
-      <ul className="space-y-1 text-sm text-slate-600">
-        <li><b>Claude</b>: Settings → Connectors → Add custom connector, and paste the address.</li>
-        <li><b>ChatGPT</b>: turn on developer mode in Settings, then add a connector with this address.</li>
-        <li><b>Claude Code</b>: <code className="rounded bg-slate-100 px-1 text-xs">claude mcp add --transport http schema {serverUrl}</code></li>
-      </ul>
-      <p className="text-sm text-slate-500">The assistant opens a Schema page where you sign in and press Allow. It acts as you, so it reaches the same boards you do.</p>
+      <div className="space-y-2">
+        <div className="text-xs font-medium uppercase tracking-wide text-slate-400">AI tools you can connect</div>
+        <AiToolGallery serverUrl={serverUrl} />
+      </div>
+      <p className="text-sm text-slate-500">Each tool opens a Schema page where you sign in and press Allow. It acts as you, so it reaches the same boards you do.</p>
 
       <div className="space-y-2 border-t border-slate-100 pt-3">
         <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Your connected assistants</div>
