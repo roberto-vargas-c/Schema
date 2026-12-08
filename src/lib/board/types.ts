@@ -103,9 +103,10 @@ export interface PluginMeta {
 
 export interface ConnectorElement extends BaseElement {
   type: "connector";
-  // Endpoints: either attached to another element or a free point (world coords).
-  from: { id?: string; x: number; y: number };
-  to: { id?: string; x: number; y: number };
+  // Endpoints: either attached to another element or a free point (world coords). An attached end with a `side` stays on
+  // that connection point (the middle of the side); without one it meets the element's edge facing the other end.
+  from: ConnectorEnd;
+  to: ConnectorEnd;
   arrowEnd: boolean;
   arrowStart: boolean;
   /** Line shape; straight when missing. */
@@ -117,6 +118,11 @@ export interface ConnectorElement extends BaseElement {
 }
 
 export type ConnectorStyle = "straight" | "curved" | "elbow";
+
+/** A connection point: the middle of an element's left, right, top or bottom side. */
+export type ConnectorSide = "l" | "r" | "t" | "b";
+
+export interface ConnectorEnd { id?: string; x: number; y: number; side?: ConnectorSide }
 
 /** The line thicknesses offered for selected connectors and drawings; 2 is a connector's default. */
 export const LINE_WEIGHTS = [

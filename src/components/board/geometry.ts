@@ -1,4 +1,4 @@
-import type { BoardElement, ConnectorElement, PenElement } from "@/lib/board/types";
+import type { BoardElement, ConnectorElement, ConnectorEnd, ConnectorSide, PenElement } from "@/lib/board/types";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Camera = { x: number; y: number; scale: number };
@@ -45,25 +45,64 @@ function edgePoint(r: Rect, toward: { x: number; y: number }, gap = 6) {
   return { x: c.x + dx * Math.min(t, 1), y: c.y + dy * Math.min(t, 1) };
 }
 
+/** Where an end sits on its own: the connection point it was dropped on, or the element's center, or its free point. */
+function endAnchor(end: ConnectorEnd, el: BoardElement | undefined) {
+  if (!el) return { x: end.x, y: end.y };
+  return end.side ? sidePoint(bounds(el), end.side) : center(bounds(el));
+}
+
 /** Resolve a connector's endpoints, following the elements it's attached to. */
 export function connectorPoints(c: ConnectorElement, byId: Map<string, BoardElement>) {
   const a = c.from.id ? byId.get(c.from.id) : undefined;
   const b = c.to.id ? byId.get(c.to.id) : undefined;
-  const pa = a ? center(bounds(a)) : { x: c.from.x, y: c.from.y };
-  const pb = b ? center(bounds(b)) : { x: c.to.x, y: c.to.y };
-  const start = a ? edgePoint(bounds(a), pb) : pa;
-  const end = b ? edgePoint(bounds(b), pa) : pb;
+  const pa = endAnchor(c.from, a), pb = endAnchor(c.to, b);
+  const start = a && !c.from.side ? edgePoint(bounds(a), pb) : pa;
+  const end = b && !c.to.side ? edgePoint(bounds(b), pa) : pb;
   return [start.x, start.y, end.x, end.y];
 }
 
-/** Topmost attachable element under a world point (connectors, pen strokes and frames' interiors excluded). */
-export function hitElement(els: BoardElement[], p: { x: number; y: number }, excludeId?: string) {
+/** How close, in screen pixels, the pointer must come to a connection point to take it. */
+export const CONNECTION_POINT_REACH = 14;
+/** How close, in screen pixels, the pointer must come to an element's outline to attach there. */
+export const CONNECTION_EDGE_REACH = 7;
+
+/** The four connection points of a box: the middle of each side. */
+export function connectionPoints(r: Rect): { side: ConnectorSide; x: number; y: number }[] {
+  return (["t", "r", "b", "l"] as ConnectorSide[]).map((side) => ({ side, ...sidePoint(r, side, 0) }));
+}
+
+/**
+ * What a connector end at world point `p` would attach to. It attaches only where the user aims: on one of an element's
+ * connection points (it then stays on that point), or on the element's outline (it then meets the edge facing the other
+ * end). Anywhere else, including inside an element, the end stays a free point where it was dropped: a connector
+ * drawn over a frame, a picture or a plan no longer snaps to it. `near` is the element under the pointer, attached or
+ * not, so its points can be shown as a hint. Reaches are in screen pixels, so they feel the same at any zoom.
+ */
+export function connectorTarget(
+  els: BoardElement[], p: { x: number; y: number }, zoom: number, excludeId?: string,
+): { near?: BoardElement; id?: string; side?: ConnectorSide } {
+  const reach = CONNECTION_POINT_REACH / zoom, edge = CONNECTION_EDGE_REACH / zoom;
+  let near: BoardElement | undefined;
   for (let i = els.length - 1; i >= 0; i--) {
     const e = els[i];
     if (e.id === excludeId || e.type === "connector" || e.type === "pen") continue;
-    if (p.x >= e.x && p.x <= e.x + e.width && p.y >= e.y && p.y <= e.y + e.height) return e;
+    const r = bounds(e);
+    if (p.x < r.x - reach || p.x > r.x + r.width + reach || p.y < r.y - reach || p.y > r.y + r.height + reach) continue;
+    let best: { side: ConnectorSide; d: number } | undefined;
+    for (const q of connectionPoints(r)) {
+      const d = Math.hypot(p.x - q.x, p.y - q.y);
+      if (d <= reach && (!best || d < best.d)) best = { side: q.side, d };
+    }
+    if (best) return { near: e, id: e.id, side: best.side };
+    const inside = p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+    const toEdge = inside
+      ? Math.min(p.x - r.x, r.x + r.width - p.x, p.y - r.y, r.y + r.height - p.y)
+      : Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.width), Math.max(r.y - p.y, 0, p.y - r.y - r.height));
+    if (toEdge <= edge) return { near: e, id: e.id };
+    // Inside an element but away from its outline: the end is free, and nothing below it is taken either.
+    if (inside) { near = e; break; }
   }
-  return undefined;
+  return { near };
 }
 
 /**
@@ -93,7 +132,7 @@ export function penStrokeHit(el: PenElement, p: { x: number; y: number }, r: num
   return false;
 }
 
-type Side = "l" | "r" | "t" | "b";
+type Side = ConnectorSide;
 function sidePoint(r: Rect, side: Side, gap = 6) {
   const c = center(r);
   if (side === "l") return { x: r.x - gap, y: c.y };
@@ -112,12 +151,12 @@ export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElemen
   if (style === "straight") return { points: connectorPoints(c, byId), bezier: false };
   const a = c.from.id ? byId.get(c.from.id) : undefined;
   const b = c.to.id ? byId.get(c.to.id) : undefined;
-  const pa = a ? center(bounds(a)) : { x: c.from.x, y: c.from.y };
-  const pb = b ? center(bounds(b)) : { x: c.to.x, y: c.to.y };
+  const pa = endAnchor(c.from, a), pb = endAnchor(c.to, b);
   const dx = pb.x - pa.x, dy = pb.y - pa.y;
   const horiz = Math.abs(dx) >= Math.abs(dy);
-  const sa: Side = horiz ? (dx >= 0 ? "r" : "l") : (dy >= 0 ? "b" : "t");
-  const sb: Side = horiz ? (dx >= 0 ? "l" : "r") : (dy >= 0 ? "t" : "b");
+  // An end dropped on a connection point keeps that side; otherwise the side facing the other end is used.
+  const sa: Side = (a && c.from.side) || (horiz ? (dx >= 0 ? "r" : "l") : (dy >= 0 ? "b" : "t"));
+  const sb: Side = (b && c.to.side) || (horiz ? (dx >= 0 ? "l" : "r") : (dy >= 0 ? "t" : "b"));
   const s = a ? sidePoint(bounds(a), sa) : pa;
   const e = b ? sidePoint(bounds(b), sb) : pb;
   if (style === "curved") {
@@ -125,12 +164,17 @@ export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElemen
     const [ax, ay] = OUT[sa], [bx, by] = OUT[sb];
     return { points: [s.x, s.y, s.x + ax * k, s.y + ay * k, e.x + bx * k, e.y + by * k, e.x, e.y], bezier: true };
   }
-  if (horiz) {
+  const hA = sa === "l" || sa === "r", hB = sb === "l" || sb === "r";
+  if (hA && hB) {
     const mx = (s.x + e.x) / 2;
     return { points: [s.x, s.y, mx, s.y, mx, e.y, e.x, e.y], bezier: false };
   }
-  const my = (s.y + e.y) / 2;
-  return { points: [s.x, s.y, s.x, my, e.x, my, e.x, e.y], bezier: false };
+  if (!hA && !hB) {
+    const my = (s.y + e.y) / 2;
+    return { points: [s.x, s.y, s.x, my, e.x, my, e.x, e.y], bezier: false };
+  }
+  // One side across, one up or down: a single corner.
+  return { points: hA ? [s.x, s.y, e.x, s.y, e.x, e.y] : [s.x, s.y, s.x, e.y, e.x, e.y], bezier: false };
 }
 
 /**
