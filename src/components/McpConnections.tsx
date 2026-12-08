@@ -113,8 +113,9 @@ function AssistantsSection({ serverUrl, grants }: { serverUrl: string; grants: M
       <div>
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Bot size={18} className="text-brand-600" /> Use your boards from AI assistants</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Add Schema as a connector in Claude, ChatGPT, Claude Code, Cursor or any assistant that supports MCP. It can list and read
-          the boards you can see, make boards, and add sticky notes and text to boards you can edit. It never deletes or changes what&apos;s there.
+          Add Schema as a connector in Claude, ChatGPT, Claude Code, Cursor or any assistant that supports MCP. It can search and read
+          the boards you can see, make boards (blank or from a template), add sticky notes, text, flowcharts, mind maps, tables, task cards,
+          links and pictures to boards you can edit, and read and write comments. It never deletes or changes what&apos;s there.
         </p>
       </div>
       <div className="flex gap-2">

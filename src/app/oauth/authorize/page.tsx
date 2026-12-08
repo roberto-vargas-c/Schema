@@ -40,9 +40,10 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       <h1 className="text-lg font-semibold">Let {client.name} use your {PRODUCT_NAME} boards?</h1>
       <p className="text-sm text-slate-600">An AI assistant calling itself <b>{client.name}</b>, which will get the answer at <b>{host}</b>, asks to:</p>
       <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
-        <li>See your workspaces and the boards you can see, and read what&apos;s on them</li>
+        <li>See your workspaces and the boards you can see, search them and read what&apos;s on them, comments included</li>
         <li>Make new boards in your workspaces</li>
-        <li>Add sticky notes and text to boards you can edit</li>
+        <li>Add sticky notes, text, diagrams, tables, task cards, links and pictures to boards you can edit</li>
+        <li>Comment on boards as you</li>
       </ul>
       <p className="text-sm text-slate-600">
         It acts as <b>{user.name}</b> ({user.email}) and can&apos;t delete or change what&apos;s already there. Only allow assistants you

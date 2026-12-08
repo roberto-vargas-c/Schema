@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { atLeast, boardAccessForUser } from "@/lib/permissions";
 import { initialBoardState, elementsMap } from "@/lib/board/doc";
+import { TEMPLATES } from "@/lib/board/templates";
 import { dropOnBoard } from "@/lib/boardDrop";
 import { audit } from "@/lib/audit";
 import { APP_URL } from "@/lib/mail";
@@ -21,12 +22,12 @@ export type Caller = { user: { id: string; name: string; email: string }; client
 export class ToolError extends Error {}
 
 const MAX_READ_CHARS = 60_000;
-const COLORS = { yellow: 0, pink: 1, blue: 2, green: 3, purple: 4, orange: 5, gray: 6 } as const;
+export const COLORS = { yellow: 0, pink: 1, blue: 2, green: 3, purple: 4, orange: 5, gray: 6 } as const;
 
-const boardUrl = (id: string) => `${APP_URL()}/board/${id}`;
+export const boardUrl = (id: string) => `${APP_URL()}/board/${id}`;
 
 /** The person's workspaces with the boards they can see, newest first. */
-async function visibleBoards(userId: string, query?: string) {
+export async function visibleBoards(userId: string, query?: string) {
   const [memberships, teams] = await Promise.all([
     db.workspaceMember.findMany({ where: { userId }, include: { workspace: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } }),
     db.teamMember.findMany({ where: { userId }, select: { teamId: true } }),
@@ -45,7 +46,7 @@ async function visibleBoards(userId: string, query?: string) {
   });
 }
 
-async function boardFor(caller: Caller, boardId: string, edit: boolean) {
+export async function boardFor(caller: Caller, boardId: string, edit: boolean) {
   const board = await db.board.findUnique({ where: { id: boardId } });
   const access = board ? await boardAccessForUser(caller.user.id, board) : null;
   if (!board || !access?.canView) throw new ToolError("There's no board with that id that you can see. Use list_boards to find one.");
@@ -54,7 +55,7 @@ async function boardFor(caller: Caller, boardId: string, edit: boolean) {
 }
 
 /** What an item says, as one line (or a few for tables and documents). */
-function itemText(el: BoardElement, doc: Y.Doc): string {
+export function itemText(el: BoardElement, doc: Y.Doc): string {
   switch (el.type) {
     case "table": return (el as TableElement).cells.map((r) => r.join(" | ")).join("\n");
     case "doc": {
@@ -119,7 +120,7 @@ function stickyFrame(notes: string[], title: string, color: number, author: Call
 
 const ListArgs = z.object({ query: z.string().trim().max(120).optional() });
 const ReadArgs = z.object({ board_id: z.string().min(1).max(60) });
-const CreateArgs = z.object({ workspace_id: z.string().min(1).max(60), title: z.string().trim().min(1).max(120) });
+const CreateArgs = z.object({ workspace_id: z.string().min(1).max(60), title: z.string().trim().min(1).max(120), template: z.string().max(40).optional() });
 const StickyArgs = z.object({
   board_id: z.string().min(1).max(60),
   notes: z.array(z.string().trim().min(1).max(500)).min(1).max(50),
@@ -128,14 +129,14 @@ const StickyArgs = z.object({
 });
 const TextArgs = z.object({ board_id: z.string().min(1).max(60), text: z.string().trim().min(1).max(8000), title: z.string().trim().max(200).optional() });
 
-type Tool = {
+export type Tool = {
   name: string; title: string; description: string;
   inputSchema: Record<string, unknown>;
   annotations: Record<string, boolean | string>;
   run: (caller: Caller, args: unknown) => Promise<string>;
 };
 
-const parse = <T>(schema: z.ZodType<T>, args: unknown): T => {
+export const parse = <T>(schema: z.ZodType<T>, args: unknown): T => {
   const r = schema.safeParse(args ?? {});
   if (!r.success) throw new ToolError(`Invalid arguments: ${r.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
   return r.data;
@@ -175,24 +176,29 @@ export const TOOLS: Tool[] = [
   {
     name: "create_board",
     title: "Create a board",
-    description: "Creates a new blank whiteboard in a Schema workspace, visible to the whole workspace. Returns its board_id and link.",
+    description: "Creates a new whiteboard in a Schema workspace, visible to the whole workspace, blank or from a template (see list_templates). Returns its board_id and link.",
     inputSchema: {
       type: "object",
-      properties: { workspace_id: { type: "string", description: "From list_boards" }, title: { type: "string", description: "The board's title" } },
+      properties: {
+        workspace_id: { type: "string", description: "From list_boards" }, title: { type: "string", description: "The board's title" },
+        template: { type: "string", description: "A template id from list_templates; blank when left out" },
+      },
       required: ["workspace_id", "title"], additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (caller, args) => {
-      const { workspace_id, title } = parse(CreateArgs, args);
+      const { workspace_id, title, template } = parse(CreateArgs, args);
+      const tpl = TEMPLATES.find((t) => t.id === (template || "blank"));
+      if (!tpl) throw new ToolError(`There's no template “${template}”. Use list_templates.`);
       const m = await db.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: workspace_id, userId: caller.user.id } } });
       if (!m || !atLeast(m.role, "MEMBER")) throw new ToolError("You can't make boards in that workspace.");
       const board = await db.board.create({
         data: {
           workspaceId: m.workspaceId, title, createdById: caller.user.id, visibility: "WORKSPACE",
-          shareToken: randomBytes(18).toString("base64url"), content: Buffer.from(initialBoardState("blank")),
+          shareToken: randomBytes(18).toString("base64url"), content: Buffer.from(initialBoardState(tpl.id)),
         },
       });
-      await audit(m.workspaceId, caller.user, "board.created", { type: "board", id: board.id, name: board.title }, { via: caller.client });
+      await audit(m.workspaceId, caller.user, "board.created", { type: "board", id: board.id, name: board.title }, { via: caller.client, template: tpl.id });
       return `Created “${board.title}” (board_id: ${board.id}): ${boardUrl(board.id)}`;
     },
   },
