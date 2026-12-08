@@ -11,9 +11,25 @@ const seen = new Map<string, BoardPreview | null>();
 
 /**
  * The drawing on a board's card in the boards list. The preview is fetched once the card is near the screen, and the
- * browser keeps it until the board changes (`version` is when it last did). An empty board gets a placeholder.
+ * browser keeps it until the board changes (`version` is when it last did). An empty board gets a placeholder. A board with a
+ * cover shows that picture instead.
  */
-export function BoardThumb({ boardId, version, className = "" }: { boardId: string; version: number; className?: string }) {
+export function BoardThumb({ boardId, version, cover, className = "" }: { boardId: string; version: number; cover?: string | null; className?: string }) {
+  if (cover) return <BoardCoverImage src={cover} className={className} />;
+  return <BoardDrawingThumb boardId={boardId} version={version} className={className} />;
+}
+
+/** A board's cover (src/lib/board/cover.ts), filling the card. */
+function BoardCoverImage({ src, className }: { src: string; className: string }) {
+  return (
+    <div className={`relative overflow-hidden bg-slate-100 ${className}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" loading="lazy" decoding="async" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+    </div>
+  );
+}
+
+function BoardDrawingThumb({ boardId, version, className }: { boardId: string; version: number; className: string }) {
   const key = `${boardId}:${version}`;
   const [preview, setPreview] = useState<BoardPreview | null | undefined>(() => seen.get(key));
   const ref = useRef<HTMLDivElement>(null);

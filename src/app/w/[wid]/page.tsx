@@ -9,6 +9,7 @@ import { NewBoardButton } from "@/components/NewBoardButton";
 import { MigrateFromMiro } from "@/components/MigrateFromMiro";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { BoardThumb } from "@/components/BoardThumb";
+import { BoardCoverButton } from "@/components/BoardCover";
 
 export default async function BoardsPage({
   params,
@@ -21,6 +22,8 @@ export default async function BoardsPage({
   const { team, starred, q, folder } = await searchParams;
   const { user, role, workspace } = await loadWorkspace(wid);
   const isAdmin = atLeast(role, "ADMIN");
+  /** Members edit every board they can open here (lib/permissions), so they can set its cover. */
+  const canEditBoards = atLeast(role, "MEMBER");
   const myTeams = await db.teamMember.findMany({ where: { userId: user.id, team: { workspaceId: wid } }, select: { teamId: true } });
   const teams = await db.team.findMany({ where: { workspaceId: wid }, orderBy: { name: "asc" } });
   const folders = await db.folder.findMany({ where: { workspaceId: wid }, orderBy: { name: "asc" } });
@@ -53,7 +56,7 @@ export default async function BoardsPage({
     },
     orderBy: { updatedAt: "desc" },
     select: {
-      id: true, title: true, updatedAt: true, visibility: true, createdById: true, folderId: true,
+      id: true, title: true, updatedAt: true, visibility: true, createdById: true, folderId: true, cover: true,
       team: { select: { name: true } },
       createdBy: { select: { name: true } },
       stars: { where: { userId: user.id }, select: { userId: true } },
@@ -173,9 +176,12 @@ export default async function BoardsPage({
             const isStarred = b.stars.length > 0;
             return (
               <li key={b.id} className="card group overflow-hidden">
-                <Link href={`/board/${b.id}`} className="block">
-                  <BoardThumb boardId={b.id} version={b.updatedAt.getTime()} className="aspect-[2/1] border-b border-slate-100" />
-                </Link>
+                <div className="relative">
+                  <Link href={`/board/${b.id}`} className="block">
+                    <BoardThumb boardId={b.id} version={b.updatedAt.getTime()} cover={b.cover} className="aspect-[2/1] border-b border-slate-100" />
+                  </Link>
+                  {canEditBoards && <BoardCoverButton boardId={b.id} title={b.title} hasCover={!!b.cover} />}
+                </div>
                 <div className="flex items-start gap-2 p-4">
                   <Link href={`/board/${b.id}`} className="min-w-0 flex-1">
                     <div className="truncate font-medium">{b.title}</div>
