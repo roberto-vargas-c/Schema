@@ -15,14 +15,14 @@ const add = async (p, [f, title, arch, year, credit, tags], m) => {
 L.record('precedents', {
   setup: async (p) => {
     await L.signUp(p, 'Ana'); const url = await L.newBoard(p);
-    await p.click('button[title="Plug-ins: tracing paper, site analysis…"]'); await p.click('button:has-text("Precedents")');
+    await p.click('button[title^="Plug-ins"]'); await p.click('button:has-text("Precedents")');
     for (const x of PRE) await add(p, x);
     await p.keyboard.press('Escape'); await p.click('button[title="Fit to content"]'); await p.waitForTimeout(5000);
     return url;
   },
   act: async (page, m) => {
     await m.move(520, 300, 300);
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(400);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(400);
     await m.clickEl(page.locator('button:has-text("Precedents")').first(), 500); await L.sleep(600);
     await add(page, ['prec-timber', 'Forest pavilion', 'Atelier Nord', '2022', 'K. Berg', 'timber'], m);
     await m.clickEl(page.locator('button:has-text("Arrange in columns by tag")'), 600); await L.sleep(1000);

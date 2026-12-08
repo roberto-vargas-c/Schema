@@ -10,7 +10,7 @@ L.record('crit', {
     await m.move(560, 340, 300);
     await page.screenshot({ path: 'cr-0.png' });
     await page.keyboard.press('Control+a'); await L.sleep(500);
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(500);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(500);
     await m.clickEl(page.locator('button:has-text("Crit wall")').first(), 500); await L.sleep(700);
     await m.clickEl(page.locator('button:has-text("Pin up 3 sheets")'), 600); await L.sleep(1800);
     await page.keyboard.press('Escape'); await m.clickEl(page.locator('button[title="Zoom out"]'), 600); await L.sleep(300);

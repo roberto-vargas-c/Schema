@@ -224,7 +224,7 @@ function PluginDetails({ p, added, canManage, pending, onToggle, onClose }: {
         </ul>
         {p.needs && <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{p.needs}.</p>}
         <p className="mt-3 text-xs text-slate-500">
-          {added ? <>On any board, open <b>Plug-ins</b> in the bottom toolbar and pick {p.name}.</> : "Once it's added, it's in the Plug-ins menu in the bottom toolbar of every board."}
+          {added ? <>On any board, open <b>Plug-ins</b> in the toolbar and pick {p.name}.</> : "Once it's added, it's in the Plug-ins menu in the toolbar of every board."}
         </p>
         <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-200 pt-4">
           <a href={p.learnMore} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-sm text-brand-700 hover:underline">

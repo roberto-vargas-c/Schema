@@ -4,7 +4,7 @@ L.record('bubbles', {
   setup: async (p) => { await L.signUp(p, 'Ana'); return L.newBoard(p); },
   act: async (page, m) => {
     await m.move(520, 330, 300);
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(500);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(500);
     await m.clickEl(page.locator('button:has-text("Bubble diagram")').first(), 500); await L.sleep(700);
     await m.clickEl(page.locator('textarea[aria-label="Room program"]'), 500);
     await m.typeSlow(PROGRAM, 22); await L.sleep(300);

@@ -1883,7 +1883,9 @@ export function BoardApp(p: BoardAppProps) {
         tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
-        onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }} />
+        onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }}
+        plugin={plugin} onPlugin={(id) => { openPlugin(id); setStickersOpen(false); setArchOpen(false); }} plugins={p.plugins}
+        browseHref={p.workspaceId ? `/w/${p.workspaceId}/plugins` : null} />
       {templatesOpen && (
         <TemplateGallery onClose={() => setTemplatesOpen(false)} onInsert={canEdit ? insertTemplate : undefined}
           onCreate={member ? (t) => {
@@ -1926,9 +1928,7 @@ export function BoardApp(p: BoardAppProps) {
       {canEdit && (
         <ArchToolbar tool={tool} setTool={pickTool} onImportPlan={() => planInputRef.current?.click()} importing={importing}
           placingSymbol={placingSymbol} setPlacingSymbol={setPlacingSymbol}
-          unit={unit} setUnit={(u) => api.setSession("unit", u)} scaleText={scaleText} mobileOpen={archOpen}
-          plugin={plugin} onPlugin={openPlugin} plugins={p.plugins}
-          browseHref={p.workspaceId ? `/w/${p.workspaceId}/plugins` : null} />
+          unit={unit} setUnit={(u) => api.setSession("unit", u)} scaleText={scaleText} mobileOpen={archOpen} />
       )}
       <input ref={planInputRef} type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) importPlan(f); e.target.value = ""; }} />

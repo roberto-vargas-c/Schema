@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   MousePointer2, Hand, StickyNote, Type, Square, Spline, PenLine, Frame, ImagePlus, MessageSquarePlus,
-  SquareKanban, Table2, Network, Link2, Shapes, Smile, FileText, FolderPlus, CalendarDays, DraftingCompass, LayoutTemplate, Minus, Plus,
+  SquareKanban, Table2, Network, Link2, Shapes, Smile, FileText, FolderPlus, CalendarDays, DraftingCompass, LayoutTemplate, Minus, Plus, Puzzle,
   Search, X, ChevronDown,
 } from "lucide-react";
 import { SHAPE_SECTIONS, SHAPE_STYLES, searchShapes, type PickerShape, type ShapeStyle } from "@/lib/board/shapes";
@@ -11,6 +11,8 @@ import { darkFill, darkOutline } from "@/lib/board/darkMode";
 import { useDarkMode } from "@/components/ThemeToggle";
 import type { Tool } from "./Canvas";
 import type { TableSize } from "@/lib/board/types";
+import { PluginMenu } from "./PluginMenu";
+import type { PluginId } from "./plugins/registry";
 
 type Item = { id: Tool; label: string; key: string; icon: typeof Square; edit?: boolean };
 
@@ -164,18 +166,25 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
 
 export function Toolbar({
   tool, setTool, canEdit, canComment, onImage, onEmbed, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onCalendar, onArch, archOpen, onTemplates,
+  plugin, onPlugin, plugins, browseHref,
 }: {
   tool: Tool; setTool: (t: Tool) => void; canEdit: boolean; canComment: boolean; onImage: () => void; onEmbed: () => void;
   placingShape: string; setPlacingShape: (s: string) => void; shapeStyle: ShapeStyle; setShapeStyle: (s: ShapeStyle) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void; onCalendar?: () => void;
   onArch?: () => void; archOpen?: boolean; onTemplates?: () => void;
+  /** The open plug-in and opening one from the Plug-ins menu; left out, the toolbar has no Plug-ins button. */
+  plugin?: PluginId | null; onPlugin?: (id: PluginId) => void;
+  /** The plug-ins the workspace has added (all when left out), and its plug-in marketplace. */
+  plugins?: PluginId[]; browseHref?: string | null;
 }) {
   const [shapesOpen, setShapesOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
+  const [pluginsOpen, setPluginsOpen] = useState(false);
+  const pluginsBtnRef = useRef<HTMLButtonElement>(null);
   const tableBtnRef = useRef<HTMLButtonElement>(null);
   const btn = (active: boolean) =>
     `flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition ${active ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`;
   const render = (items: Item[]) => items.filter((t) => !t.edit || canEdit).map((t) => (
-    <button key={t.id} className={btn(tool === t.id || (t.id === "pen" && tool === "eraser"))} title={`${t.label}${t.key ? ` (${t.key})` : ""}`} onClick={() => { setTool(t.id); setShapesOpen(false); setTableOpen(false); }}>
+    <button key={t.id} className={btn(tool === t.id || (t.id === "pen" && tool === "eraser"))} title={`${t.label}${t.key ? ` (${t.key})` : ""}`} onClick={() => { setTool(t.id); setShapesOpen(false); setTableOpen(false); setPluginsOpen(false); }}>
       <t.icon size={18} />
     </button>
   ));
@@ -219,16 +228,17 @@ export function Toolbar({
   const panelRef = useRef<HTMLDivElement>(null);
   const shapesBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!shapesOpen && !tableOpen) return;
+    if (!shapesOpen && !tableOpen && !pluginsOpen) return;
     const away = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (panelRef.current?.contains(t) || shapesBtnRef.current?.contains(t) || tableBtnRef.current?.contains(t)) return;
+      if (panelRef.current?.contains(t) || shapesBtnRef.current?.contains(t) || tableBtnRef.current?.contains(t) || pluginsBtnRef.current?.contains(t)) return;
       setShapesOpen(false);
       setTableOpen(false);
+      setPluginsOpen(false);
     };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
-  }, [shapesOpen, tableOpen]);
+  }, [shapesOpen, tableOpen, pluginsOpen]);
   const fade = edges.start && edges.end ? "linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent)"
     : edges.end ? "linear-gradient(to right, #000 calc(100% - 28px), transparent)"
     : edges.start ? "linear-gradient(to right, transparent, #000 28px)" : undefined;
@@ -239,7 +249,7 @@ export function Toolbar({
       {render(TOOLS)}
       {canEdit && (
         <div className="relative">
-          <button ref={shapesBtnRef} className={btn(shapeActive || shapesOpen)} title="Shapes (R rectangle, O ellipse)" onClick={() => { setShapesOpen((o) => !o); setTableOpen(false); }}>
+          <button ref={shapesBtnRef} className={btn(shapeActive || shapesOpen)} title="Shapes (R rectangle, O ellipse)" onClick={() => { setShapesOpen((o) => !o); setTableOpen(false); setPluginsOpen(false); }}>
             <Shapes size={18} />
           </button>
         </div>
@@ -247,7 +257,7 @@ export function Toolbar({
       {render(TOOLS_2)}
       {canEdit && (
         <button ref={tableBtnRef} className={btn(tool === "table" || tableOpen)} title="Table: pick rows and columns"
-          onClick={() => { setTableOpen((o) => !o); setShapesOpen(false); setTool("table"); }}>
+          onClick={() => { setTableOpen((o) => !o); setShapesOpen(false); setPluginsOpen(false); setTool("table"); }}>
           <Table2 size={18} />
         </button>
       )}
@@ -261,6 +271,12 @@ export function Toolbar({
           <button className={btn(false)} title="Images, PDFs and videos" onClick={onImage}><ImagePlus size={18} /></button>
           <button className={btn(false)} title="Embed a link, video, Figma file… (or paste a URL)" onClick={onEmbed}><Link2 size={18} /></button>
           {onTemplates && <button className={btn(false)} title="Templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
+          {onPlugin && (
+            <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title="Plug-ins: tracing paper, site analysis, movies…" aria-expanded={pluginsOpen}
+              onClick={() => { setPluginsOpen((o) => !o); setShapesOpen(false); setTableOpen(false); }}>
+              <Puzzle size={18} />
+            </button>
+          )}
         </>
       )}
       {onArch && (
@@ -279,6 +295,11 @@ export function Toolbar({
             if (s.tool === "shape") { setPlacingShape(s.id); setTool("shape"); } else setTool(s.tool);
             setShapesOpen(false);
           }} />
+      </div>
+    )}
+    {canEdit && pluginsOpen && onPlugin && (
+      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 max-h-[min(30rem,calc(100dvh-10rem))] overflow-y-auto p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-80 sm:-translate-y-1/2">
+        <PluginMenu plugin={plugin ?? null} onPlugin={onPlugin} plugins={plugins} browseHref={browseHref} onClose={() => setPluginsOpen(false)} />
       </div>
     )}
     {canEdit && tableOpen && (

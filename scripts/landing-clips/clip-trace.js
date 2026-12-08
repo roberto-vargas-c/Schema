@@ -9,7 +9,7 @@ L.record('trace', {
   act: async (page, m) => {
     await m.move(560, 340, 300);
     await m.drag(735, 95, 330, 572, 800); await L.sleep(300);
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(500);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(500);
     await m.clickEl(page.locator('button:has-text("Tracing paper")').first(), 500); await L.sleep(700);
     await m.clickEl(page.locator('button:has-text("Overlay 2 plans")'), 600); await L.sleep(1500);
     await m.move(943, 353, 600); await page.mouse.down(); await m.move(780, 353, 900); await L.sleep(300); await m.move(960, 353, 900); await page.mouse.up(); await L.sleep(400);

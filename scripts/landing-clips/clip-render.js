@@ -22,7 +22,7 @@ L.record('render', {
     await page.keyboard.press('h'); await m.drag(450, 320, 330, 320, 600); await page.keyboard.press('v'); await L.sleep(300);
     const b = await L.darkBox(page, 70, 70, 690, 570, 120);
     await m.click((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 600); await L.sleep(300);
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(400);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(400);
     await m.clickEl(page.locator('button:has-text("AI render")').first(), 500); await L.sleep(800);
     await m.clickEl(page.locator('aside button', { hasText: 'Dusk' }).first(), 500); await L.sleep(300);
     await m.clickEl(page.locator('textarea[aria-label="Prompt"]'), 400);

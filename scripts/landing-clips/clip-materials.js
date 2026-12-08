@@ -14,7 +14,7 @@ L.record('materials', {
     await p.waitForTimeout(500); await p.fill('input[placeholder="e.g. 5.4"]', '12'); await p.click('button:has-text("Save scale")'); await p.waitForTimeout(800);
     await p.keyboard.press('Escape'); P = await at(p);
     for (const [, pts] of ROOMS) { await p.keyboard.press('a'); for (const pt of pts) { await p.mouse.click(...P(...pt)); await p.waitForTimeout(120); } await p.keyboard.press('Enter'); await p.waitForTimeout(300); await p.keyboard.press('Escape'); }
-    await p.click('button[title="Plug-ins: tracing paper, site analysis…"]'); await p.click('button:has-text("Material board")');
+    await p.click('button[title^="Plug-ins"]'); await p.click('button:has-text("Material board")');
     // each swatch follows the pointer as a ghost until a click puts it down, in a row below the plan
     for (const [i, name] of ['Oak flooring', 'Ceramic tile', 'Lime plaster'].entries()) {
       await p.click(`button[title^="${name},"]`); await p.click('button:has-text("Place swatch")');
@@ -30,7 +30,7 @@ L.record('materials', {
     for (let i = 0; i < 2; i++) { await m.clickEl(page.locator('button[title="Zoom out"]'), 300); await L.sleep(150); }
     await page.keyboard.press('h'); await m.drag(500, 450, 350, 400, 600); await page.keyboard.press('v'); await L.sleep(400);
     const b = await L.darkBox(page, 70, 70, 1000, 570, 30); const k = b.w / 1010; const P = (ix, iy) => [b.x0 + (ix - 95) * k, b.y0 + (iy - 95) * k];
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(400);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(400);
     await m.clickEl(page.locator('button:has-text("Material board")').first(), 500); await L.sleep(600);
     const tag = async (rooms, code) => {
       await page.keyboard.press('Escape'); await m.click(...P(...rooms[0]), 500);

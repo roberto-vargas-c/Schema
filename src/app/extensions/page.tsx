@@ -129,7 +129,7 @@ export default function ExtensionsPage() {
           </nav>
           <p className={styles.howTo}>
             <Layers size={18} aria-hidden style={{ flexShrink: 0, marginTop: 2, color: "var(--brand)" }} />
-            <span>On any board, open <strong>Plug-ins</strong> in the bottom toolbar and pick one. Each extension opens its own panel next to the board.</span>
+            <span>On any board, open <strong>Plug-ins</strong> in the toolbar and pick one. Each extension opens its own panel next to the board.</span>
           </p>
         </section>
 

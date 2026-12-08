@@ -22,7 +22,7 @@ L.record('rooms', {
     await m.clickEl(page.locator('button[title="Zoom out"]'), 500); await L.sleep(200);
     await page.keyboard.press('h'); await m.drag(500, 300, 330, 230, 700); await page.keyboard.press('v'); await L.sleep(400);
     const P = await at(page);
-    await m.clickEl(page.locator('button[title="Plug-ins: tracing paper, site analysis…"]'), 600); await L.sleep(400);
+    await m.clickEl(page.locator('button[title^="Plug-ins"]'), 600); await L.sleep(400);
     await m.clickEl(page.locator('button:has-text("Room schedule")').first(), 500); await L.sleep(600);
     for (const [name, , c] of ROOMS) {
       await page.keyboard.press('Escape'); await m.click(...P(...c), 550); await L.sleep(250);
