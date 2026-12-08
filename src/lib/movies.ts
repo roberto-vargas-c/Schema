@@ -1,10 +1,11 @@
 // Movie search and details for the Movies plug-in.
 //
 // - TMDB (themoviedb.org) finds movies and gives the poster, release, director, cinematographer, languages, running time and
-//   its own score. TMDB_API_KEY: an API key or a read access token from themoviedb.org → Settings → API. TMDB asks apps to
-//   credit it ("This product uses the TMDB API but is not endorsed or certified by TMDB"), which the plug-in's panel does.
-// - OMDb (omdbapi.com), optional, adds the IMDb, Rotten Tomatoes and Metacritic ratings and the awards. OMDB_API_KEY: a key
-//   from omdbapi.com/apikey.aspx (1,000 requests a day free).
+//   its own score. Every person uses their own TMDB key (an API key or a read access token from themoviedb.org → Settings →
+//   API), saved sealed in MovieKeys. TMDB asks apps to credit it ("This product uses the TMDB API but is not endorsed or
+//   certified by TMDB"), which the plug-in's panel does.
+// - OMDb (omdbapi.com), optional, adds the IMDb, Rotten Tomatoes and Metacritic ratings and the awards: the person's own OMDb key
+//   if they saved one, else the server's OMDB_API_KEY (omdbapi.com/apikey.aspx, 1,000 requests a day free).
 // - Letterboxd and MUBI have no public API. Their film pages publish the average rating as schema.org data for search engines,
 //   and those pages are read once per card like any link preview: Letterboxd's through letterboxd.com/tmdb/<id>, MUBI's at
 //   the address it gives the title (checked against the title and year), or the page of a pasted Letterboxd or MUBI link.
@@ -14,7 +15,8 @@ import { movieRef, type MovieRef } from "@/lib/movieLinks";
 import { metaTag } from "@/lib/linkPreview";
 import { fetchPublic } from "@/lib/safeFetch";
 
-export const moviesEnabled = () => !!process.env.TMDB_API_KEY;
+/** The keys one person's requests use. */
+export type MovieKeySet = { tmdb: string; omdb?: string | null };
 
 const TMDB = (process.env.TMDB_API_URL || "https://api.themoviedb.org/3").replace(/\/$/, "");
 const IMG = "https://image.tmdb.org/t/p";
@@ -25,9 +27,7 @@ export const isTmdbImage = (u: URL) => u.protocol === "https:" && u.hostname ===
 export type MovieHit = { tmdbId: number; title: string; year?: string; poster: string | null; overview?: string };
 export type MovieFull = { movie: Movie; poster: string | null; overview?: string };
 
-async function tmdb<T>(path: string, params: Record<string, string> = {}): Promise<T> {
-  const key = process.env.TMDB_API_KEY;
-  if (!key) throw new Error("not set up");
+async function tmdb<T>(key: string, path: string, params: Record<string, string> = {}): Promise<T> {
   const u = new URL(TMDB + path);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   const headers: Record<string, string> = { accept: "application/json" };
@@ -36,11 +36,25 @@ async function tmdb<T>(path: string, params: Record<string, string> = {}): Promi
   else u.searchParams.set("api_key", key);
   const res = await fetch(u, { headers, signal: AbortSignal.timeout(8000) });
   if (res.status === 404) throw new MovieNotFound();
+  if (res.status === 401) throw new BadMovieKey();
   if (!res.ok) throw new Error(`TMDB answered ${res.status}`);
   return res.json() as Promise<T>;
 }
 
 export class MovieNotFound extends Error { constructor() { super("not found"); } }
+/** TMDB turned the key down. */
+export class BadMovieKey extends Error { constructor() { super("TMDB didn't accept the key"); } }
+
+/** Whether TMDB accepts a key (an API key or a read access token). */
+export async function tmdbKeyWorks(key: string): Promise<boolean> {
+  try { await tmdb(key, "/configuration"); return true; } catch (e) { if (e instanceof BadMovieKey) return false; throw e; }
+}
+
+/** Whether OMDb accepts a key. */
+export async function omdbKeyWorks(key: string): Promise<boolean> {
+  const o = await omdb("tt0111161", key);
+  return o?.Response === "True";
+}
 
 type RawHit = { id: number; title?: string; original_title?: string; release_date?: string; poster_path?: string | null; overview?: string };
 const yearOf = (d?: string) => (d && /^\d{4}/.test(d) ? d.slice(0, 4) : undefined);
@@ -59,10 +73,10 @@ export function splitYear(q: string): { query: string; year?: string } {
   return m ? { query: m[1], year: m[2] } : { query: q.trim() };
 }
 
-export async function searchMovies(q: string, page = 1): Promise<{ items: MovieHit[]; hasNext: boolean }> {
+export async function searchMovies(key: string, q: string, page = 1): Promise<{ items: MovieHit[]; hasNext: boolean }> {
   const { query, year } = splitYear(q.slice(0, 120));
   if (!query) return { items: [], hasNext: false };
-  const j = await tmdb<{ results?: RawHit[]; page?: number; total_pages?: number }>("/search/movie", {
+  const j = await tmdb<{ results?: RawHit[]; page?: number; total_pages?: number }>(key, "/search/movie", {
     query, include_adult: "false", language: "en-US", page: String(Math.max(1, Math.min(20, page))), ...(year && { primary_release_year: year }),
   });
   return { items: (j.results ?? []).map(toHit), hasNext: (j.page ?? 1) < (j.total_pages ?? 1) };
@@ -125,8 +139,7 @@ export function addOmdb(m: Movie, o: RawOmdb) {
 }
 const ORDER: MovieRating["source"][] = ["IMDb", "Letterboxd", "MUBI", "Rotten Tomatoes", "Metacritic", "TMDB"];
 
-async function omdb(imdbId: string): Promise<RawOmdb | null> {
-  const key = process.env.OMDB_API_KEY;
+async function omdb(imdbId: string, key: string | null | undefined): Promise<RawOmdb | null> {
   if (!key) return null;
   try {
     const u = new URL(process.env.OMDB_API_URL || "https://www.omdbapi.com/");
@@ -205,31 +218,31 @@ async function mubiRating(m: Movie, slug?: string): Promise<string | undefined> 
 }
 
 /** Everything a card shows about the movie a link (or a TMDB id) names. Throws MovieNotFound when there is none. */
-export async function movieFor(ref: MovieRef | string): Promise<MovieFull> {
+export async function movieFor(keys: MovieKeySet, ref: MovieRef | string): Promise<MovieFull> {
   const r = typeof ref === "string" ? movieRef(ref) : ref;
   if (!r) throw new MovieNotFound();
   let tmdbId: number | undefined, letterboxd: string | undefined, mubiPage: string | undefined;
   if ("tmdb" in r) tmdbId = r.tmdb;
   else if ("imdb" in r) {
-    const j = await tmdb<{ movie_results?: { id: number }[] }>(`/find/${r.imdb}`, { external_source: "imdb_id" });
+    const j = await tmdb<{ movie_results?: { id: number }[] }>(keys.tmdb, `/find/${r.imdb}`, { external_source: "imdb_id" });
     tmdbId = j.movie_results?.[0]?.id;
   } else if ("mubi" in r) {
     mubiPage = r.mubi;
     const html = await page(`https://mubi.com/en/films/${r.mubi}`);
     const p = html ? parseMubi(html) : null;
-    if (p?.title) tmdbId = (await searchMovies(p.year ? `${p.title} (${p.year})` : p.title)).items[0]?.tmdbId;
+    if (p?.title) tmdbId = (await searchMovies(keys.tmdb, p.year ? `${p.title} (${p.year})` : p.title)).items[0]?.tmdbId;
   } else {
     const p = await letterboxdPage(r.letterboxd);
     letterboxd = p?.rating ?? "";
     tmdbId = p?.tmdbId;
-    if (!tmdbId && p?.title) tmdbId = (await searchMovies(p.year ? `${p.title} (${p.year})` : p.title)).items[0]?.tmdbId;
+    if (!tmdbId && p?.title) tmdbId = (await searchMovies(keys.tmdb, p.year ? `${p.title} (${p.year})` : p.title)).items[0]?.tmdbId;
   }
   if (!tmdbId) throw new MovieNotFound();
-  const full = fromTmdb(await tmdb<RawDetails>(`/movie/${tmdbId}`, { language: "en-US", append_to_response: "credits,release_dates" }));
+  const full = fromTmdb(await tmdb<RawDetails>(keys.tmdb, `/movie/${tmdbId}`, { language: "en-US", append_to_response: "credits,release_dates" }));
   const m = full.movie;
   // The other sites at once: OMDb for IMDb, Rotten Tomatoes and Metacritic, and the Letterboxd and MUBI pages.
   const [o, lb, mubi] = await Promise.all([
-    m.imdbId ? omdb(m.imdbId) : null,
+    m.imdbId ? omdb(m.imdbId, keys.omdb || process.env.OMDB_API_KEY) : null,
     letterboxd !== undefined ? letterboxd : letterboxdPage(String(tmdbId)).then((p) => p?.rating),
     mubiRating(m, mubiPage),
   ]);

@@ -116,7 +116,7 @@ export const PLUGINS: PluginInfo[] = [
       "Release date, director, cinematography, awards, languages and running time",
       "Lay the board's movies out as a grid or a list, by title, year or rating",
     ],
-    needs: "Movie data and posters from TMDB",
+    needs: "Your own free TMDB key (movie data and posters)",
   },
 ];
 

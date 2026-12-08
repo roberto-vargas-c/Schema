@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Clapperboard, LayoutGrid, Rows3, Search } from "lucide-react";
+import { Check, Clapperboard, KeyRound, LayoutGrid, Rows3, Search } from "lucide-react";
 import type { BoardElement, EmbedElement } from "@/lib/board/types";
 import { movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
@@ -17,6 +17,87 @@ type Sort = "board" | "title" | "year" | "rating";
 
 /** The links in some pasted text that name a movie (IMDb, Letterboxd, MUBI, TMDB), one per line or space. */
 export const movieLinksIn = (text: string) => text.split(/\s+/).filter((w) => w && movieRef(w) && /[./]/.test(w));
+
+type KeyStatus = { signedIn: boolean; tmdb: string | null; omdb: string | null; serverOmdb?: boolean };
+const TMDB_KEYS = "https://www.themoviedb.org/settings/api";
+const OMDB_KEYS = "https://www.omdbapi.com/apikey.aspx";
+
+/**
+ * The person's own TMDB key (and optional OMDb key): every person searches with their own. Shows what's connected, with Change
+ * and Disconnect, or the form to paste keys. `onChange` gets the new status after a save or a disconnect.
+ */
+function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (s: KeyStatus) => void; toast: (m: string) => void }) {
+  const [open, setOpen] = useState(!status.tmdb);
+  const [tmdb, setTmdb] = useState("");
+  const [omdb, setOmdb] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { if (!status.tmdb) setOpen(true); }, [status.tmdb]);
+  if (!status.signedIn) return <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to add movies.</p>;
+  const save = async () => {
+    setBusy(true); setError(null);
+    try {
+      const r = await fetch("/api/me/movie-keys", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...(tmdb.trim() && { tmdb: tmdb.trim() }), ...(omdb.trim() && { omdb: omdb.trim() }) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setError(j.error ?? "Couldn't save the key"); return; }
+      onChange({ ...status, tmdb: j.tmdb, omdb: j.omdb });
+      setTmdb(""); setOmdb(""); setOpen(false);
+      toast("Movie search connected with your key.");
+    } finally { setBusy(false); }
+  };
+  const disconnect = async () => {
+    await fetch("/api/me/movie-keys", { method: "DELETE" }).catch(() => {});
+    onChange({ ...status, tmdb: null, omdb: null });
+    toast("Your movie keys were removed.");
+  };
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs">
+          <KeyRound size={14} className="shrink-0 text-slate-500" />
+          {status.tmdb
+            ? <span className="leading-snug">Your TMDB <span className="whitespace-nowrap text-slate-400">…{status.tmdb}</span>{status.omdb && <> · OMDb <span className="whitespace-nowrap text-slate-400">…{status.omdb}</span></>}</span>
+            : <span className="text-slate-600">Connect your TMDB key to search movies</span>}
+        </span>
+        {status.tmdb && !open && (
+          <span className="flex shrink-0 gap-1">
+            <button className="btn-ghost px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Change</button>
+            <button className="btn-ghost px-1.5 py-1 text-xs" onClick={disconnect}>Disconnect</button>
+          </span>
+        )}
+      </div>
+      {open && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] text-slate-500">
+            Each person uses their own free TMDB key. Sign in at TMDB, request one under{" "}
+            <a className="underline" href={TMDB_KEYS} target="_blank" rel="noreferrer">Settings → API</a>, and paste the API key or the read access token.
+            It&apos;s stored encrypted and only used for your searches.
+          </p>
+          <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" aria-label="TMDB API key"
+            placeholder={status.tmdb ? `TMDB key (keep …${status.tmdb})` : "TMDB API key or read access token"}
+            value={tmdb} onChange={(e) => setTmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (tmdb.trim() || omdb.trim())) save(); }} />
+          <p className="text-[11px] text-slate-500">
+            Optional: your own <a className="underline" href={OMDB_KEYS} target="_blank" rel="noreferrer">OMDb key</a> adds the IMDb, Rotten Tomatoes and
+            Metacritic ratings and the awards{status.serverOmdb ? " (the studio's is used without one)" : ""}.
+          </p>
+          <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" aria-label="OMDb API key"
+            placeholder={status.omdb ? `OMDb key (keep …${status.omdb})` : "OMDb API key (optional)"}
+            value={omdb} onChange={(e) => setOmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (tmdb.trim() || omdb.trim())) save(); }} />
+          {error && <p className="text-[11px] text-red-700">{error}</p>}
+          <div className="flex gap-1">
+            <button className="btn-primary flex-1 py-1 text-xs" disabled={(!tmdb.trim() && !omdb.trim()) || (!status.tmdb && !tmdb.trim()) || busy} onClick={save}>
+              {busy ? "Checking…" : "Save"}
+            </button>
+            {status.tmdb && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Runs `fn` over `items`, at most `n` at a time, keeping their order. */
 async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -43,7 +124,12 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
   const [cols, setCols] = useState(5);
   const [sort, setSort] = useState<Sort>("board");
   const seq = useRef(0);
+  const [keys, setKeys] = useState<KeyStatus | null>(null);
+  const ready = !!keys?.tmdb;
   useEffect(() => { setStyle0(getMovieStyle()); setSite0(getMovieSite()); }, []);
+  useEffect(() => {
+    fetch("/api/me/movie-keys").then((r) => r.json()).then(setKeys).catch(() => setKeys({ signedIn: true, tmdb: null, omdb: null }));
+  }, []);
   const setStyle = (s: MovieCardStyle) => { setStyle0(s); setMovieStyle(s); };
   const setSite = (s: MovieSite) => { setSite0(s); setMovieSite(s); };
 
@@ -52,7 +138,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     const found = movieLinksIn(q);
     setLinks(found);
     const text = q.trim();
-    if (found.length || text.length < 2) { setHits([]); setError(null); return; }
+    if (!ready || found.length || text.length < 2) { setHits([]); setError(null); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
       setSearching(true);
@@ -64,7 +150,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
       } finally { if (n === seq.current) setSearching(false); }
     }, 350);
     return () => clearTimeout(t);
-  }, [q, ctx.boardId, share]);
+  }, [q, ctx.boardId, share, ready]);
 
   const toggle = (h: MovieHit) => setPicked((m) => { const n = new Map(m); if (n.has(h.tmdbId)) n.delete(h.tmdbId); else n.set(h.tmdbId, h); return n; });
   const count = links.length || picked.size;
@@ -119,7 +205,8 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
 
   return (
     <PluginPanel icon={Clapperboard} title="Movies" onClose={onClose}>
-      <Section title="Add movies" hint="Search by title (add the year in brackets to narrow it), or paste IMDb, Letterboxd or MUBI links, one or many.">
+      {keys && <MovieKeys status={keys} onChange={setKeys} toast={ctx.toast} />}
+      {ready && <Section title="Add movies" hint="Search by title (add the year in brackets to narrow it), or paste IMDb, Letterboxd or MUBI links, one or many.">
         <div className="relative">
           <Search size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
           <input className="input py-1.5 pl-7" type="search" placeholder="Perfect Days (2023)" aria-label="Search movies or paste links"
@@ -176,9 +263,9 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
         {picked.size > 0 && !links.length && (
           <button className="w-full text-xs text-slate-500 hover:underline" onClick={() => setPicked(new Map())}>Clear the {picked.size} picked</button>
         )}
-      </Section>
+      </Section>}
 
-      <Section title="Arrange" divided
+      <Section title="Arrange" divided={ready}
         hint={all.length ? `${target.length} ${sel.length ? "selected " : ""}movie${target.length > 1 ? "s" : ""}${sel.length ? "" : " on the board"}. Select some to arrange only those.` : "No movies on the board yet."}>
         <div className="flex items-center gap-2">
           <label className="flex flex-1 items-center gap-2">

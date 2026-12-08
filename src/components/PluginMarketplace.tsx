@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
-import { Box, Check, ExternalLink, Network, Plus, Puzzle, Search, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Box, Check, Clapperboard, ExternalLink, Network, Plus, Puzzle, Search, Sparkles, X, type LucideIcon } from "lucide-react";
 import { PLUGINS, PLUGIN_CATEGORIES, type PluginCategory, type PluginId, type PluginInfo } from "@/components/board/plugins/registry";
 import { setPluginAdded } from "@/app/actions/workspace";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 export type AppStatus = {
-  id: "keystone" | "magnific" | "miro";
+  id: "keystone" | "magnific" | "miro" | "tmdb";
   name: string;
   description: string;
   howTo: string;
@@ -17,7 +17,7 @@ export type AppStatus = {
   detail: string | null;
 };
 
-const APP_ICONS: Record<AppStatus["id"], LucideIcon> = { keystone: Box, magnific: Sparkles, miro: Network };
+const APP_ICONS: Record<AppStatus["id"], LucideIcon> = { keystone: Box, magnific: Sparkles, miro: Network, tmdb: Clapperboard };
 
 type Shelf = "all" | PluginCategory | "apps";
 

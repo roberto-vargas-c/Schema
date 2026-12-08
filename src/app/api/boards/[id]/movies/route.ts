@@ -1,14 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { MovieNotFound, isTmdbImage, movieFor, moviesEnabled, searchMovies } from "@/lib/movies";
+import { BadMovieKey, MovieNotFound, isTmdbImage, movieFor, searchMovies } from "@/lib/movies";
+import { movieKeysOf } from "@/lib/movieKeys";
+import { currentUser } from "@/lib/session";
 import { DB_MAX_BYTES, mediaBucket } from "@/lib/media";
 import { createDbAsset } from "@/lib/assetBytes";
 import { fetchPublic, readLimited } from "@/lib/safeFetch";
 
-const notSetUp = () => Response.json({ error: "Movie search isn't set up on this server. An admin needs to add TMDB_API_KEY." }, { status: 503 });
+const noKey = () => Response.json({ error: "Connect your TMDB key to search movies", needsKey: true }, { status: 412 });
 
-// Movies plug-in. Editors of the board only, so the keys' quotas are spent on people adding to a board.
+// Movies plug-in. Editors of the board only, each with their own TMDB key (see /api/me/movie-keys).
 //   ?q=Perfect Days&page=1   search (a title, optionally with its year in brackets)
 //   ?url=<IMDb, Letterboxd or TMDB link>  or  ?tmdb=<id>   everything a movie card shows
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -16,16 +18,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const sp = new URL(req.url).searchParams;
   const r = await boardAndAccess(id, sp.get("share"));
   if (!r?.access.canEdit) return Response.json({ error: "Not allowed" }, { status: 403 });
-  if (!moviesEnabled()) return notSetUp();
+  const user = await currentUser();
+  const keys = user && (await movieKeysOf(user.id));
+  if (!keys) return noKey();
   try {
     const tmdb = Number(sp.get("tmdb"));
     if (sp.has("url") || (Number.isInteger(tmdb) && tmdb > 0)) {
-      const full = await movieFor(sp.has("url") ? sp.get("url")! : { tmdb });
+      const full = await movieFor(keys, sp.has("url") ? sp.get("url")! : { tmdb });
       return Response.json(full, { headers: { "cache-control": "private, max-age=3600" } });
     }
-    const page = await searchMovies(sp.get("q") ?? "", Number(sp.get("page") ?? 1) || 1);
+    const page = await searchMovies(keys.tmdb, sp.get("q") ?? "", Number(sp.get("page") ?? 1) || 1);
     return Response.json(page, { headers: { "cache-control": "private, max-age=600" } });
   } catch (e) {
+    if (e instanceof BadMovieKey) return Response.json({ error: "TMDB no longer accepts your key. Connect it again.", needsKey: true }, { status: 412 });
     if (e instanceof MovieNotFound) return Response.json({ error: "Couldn't find that movie" }, { status: 404 });
     return Response.json({ error: "Movie search isn't answering right now" }, { status: 502 });
   }
