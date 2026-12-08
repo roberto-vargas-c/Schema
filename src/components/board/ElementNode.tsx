@@ -12,7 +12,8 @@ import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabe
 import type {
   BoardElement, CardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
-import { fontFamily } from "@/lib/board/types";
+import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
+import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
@@ -812,6 +813,66 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
 
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
 function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  if (e.meta?.movie) return <MovieCard el={e} movie={e.meta.movie} P={P} />;
+  return <LinkCard el={e} P={P} />;
+}
+
+const RATING_CHIP: Record<MovieRating["source"], { bg: string; ink: string }> = {
+  IMDb: { bg: "#f5c518", ink: "#000000" },
+  Letterboxd: { bg: "#202830", ink: "#40bcf4" },
+  MUBI: { bg: "#001489", ink: "#ffffff" },
+  "Rotten Tomatoes": { bg: "#fa320a", ink: "#ffffff" },
+  Metacritic: { bg: "#00ce7a", ink: "#000000" },
+  TMDB: { bg: "#0d253f", ink: "#01b4e4" },
+};
+
+/** A movie card (Movies plug-in): the poster, the title and year, a chip per rating, then as many details as fit. */
+function MovieCard({ el: e, movie: m, P }: { el: EmbedElement; movie: Movie; P: typeof SURFACE.light }) {
+  const pic = useImage(e.image ?? "");
+  const L = movieCardLayout(m, e.width, e.height);
+  const { poster: po, text: t } = L;
+  let crop: { x: number; y: number; width: number; height: number } | undefined;
+  if (pic && po.height > 0) {
+    const want = po.width / po.height, have = pic.width / pic.height;
+    crop = have > want
+      ? { x: (pic.width - pic.height * want) / 2, y: 0, width: pic.height * want, height: pic.height }
+      : { x: 0, y: (pic.height - pic.width / want) / 2, width: pic.width, height: pic.width / want };
+  }
+  // Rows of chips that run past the card's bottom are left out.
+  const chips = ratingChips(m, t.width).chips.filter((c) => L.ratingsY + c.y + 20 <= e.height - 6);
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill={P.paper} stroke={e.stroke} cornerRadius={10}
+        shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      {po.height > 0 && (
+        <Group x={po.x} y={po.y} listening={false}
+          clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, po.width, po.height, 6); ctx.closePath(); }}>
+          <Rect width={po.width} height={po.height} fill={P.header} />
+          {pic ? <KImage image={pic} crop={crop} width={po.width} height={po.height} />
+            : <Text width={po.width} height={po.height} align="center" verticalAlign="middle" text="🎬" fontSize={Math.min(po.width, po.height) * 0.3} />}
+        </Group>
+      )}
+      <Text x={t.x} y={t.y} width={t.width} height={38} text={m.year ? `${m.title} (${m.year})` : m.title} fontSize={15} fontStyle="600"
+        fill={P.ink} wrap="word" ellipsis lineHeight={1.2} listening={false} />
+      {chips.map(({ r, label, x, y, w }) => (
+        <Group key={r.source} x={t.x + x} y={L.ratingsY + y} listening={false}>
+          <Rect width={w} height={20} cornerRadius={4} fill={RATING_CHIP[r.source].bg} />
+          <Text x={7} y={4} text={label} fontSize={11} fontStyle="700" fill={RATING_CHIP[r.source].ink} />
+          <Text y={4} width={w - 7} align="right" text={r.value} fontSize={11} fill={RATING_CHIP[r.source].ink} wrap="none" />
+        </Group>
+      ))}
+      {L.rows.map((row) => (
+        <Group key={row.label} y={row.y} listening={false}>
+          <Text x={t.x} width={L.labelW - 6} text={row.label} fontSize={12} fill={P.faint} wrap="none" ellipsis />
+          <Text x={t.x + L.labelW} width={t.width - L.labelW} height={row.lines * 15} text={row.value} fontSize={12} lineHeight={1.25}
+            fill={P.ink} wrap="word" ellipsis />
+        </Group>
+      ))}
+    </>
+  );
+}
+
+function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
   const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
   const file = e.url.startsWith("/api/assets/");
   const keystone = isKeystoneEmbed(e.url);

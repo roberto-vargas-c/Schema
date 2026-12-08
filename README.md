@@ -63,6 +63,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Room schedule: select a measured area or a closed wall, name it, and its tag shows the room's area at the plan's scale. *Update tags and schedule* keeps a table of the tagged rooms with their area, the program area from the bubble diagram (same name) and the difference, marking rooms more than 10% over or under
 - Material board: swatches (a color or a photo of the sample) with material, finish, supplier and cost per m², from a small library or typed in, coded M01, M02…; tags that place a material on selected parts of a plan or render; and a finishes schedule table with how often each material is tagged
 - Crit wall: pin the selected sheets up as a wall in a frame of their own, stamp sheets *Approved*, *Revise* or *Question* with a note, and keep a decision log table (date, sheet, verdict, note, who). A new stamp replaces the sheet's last one; the log keeps them all
+- Movies: search TMDB by title or paste IMDb, Letterboxd or MUBI links (one or many), pick several and add them as cards with the poster, the IMDb, Letterboxd, MUBI, Rotten Tomatoes and Metacritic ratings, release date, director, cinematography, awards, languages and running time. Cards come as a poster, a poster with details or a wide row, open on IMDb, Letterboxd or TMDB, and the board's movies can be laid out as a grid or a list sorted by title, release date or rating. A movie link pasted straight onto the board becomes a movie card too. Needs `TMDB_API_KEY`; `OMDB_API_KEY` adds the IMDb, Rotten Tomatoes and Metacritic ratings and the awards
 - Precedents: clip reference pictures with project, architect, year, source link, photo credit and tags as their caption; list them by tag and arrange them in columns by tag
 - AI render (needs a Magnific or fal.ai key): select a sketch, massing model, plan view or photo, pick a look (daylight photo, dusk, overcast, interior, aerial, white model, watercolor, collage), say how closely to follow the drawing (exact, balanced, free), optionally add a reference picture whose materials and light to match, and get 1 to 4 renders next to it. *Variations* gives new takes on a selected render with the same building and view. *Repaint part of a picture*: draw over the part to change with the pen (a loop is filled in), a rectangle or an ellipse, select the marks with the render, and say what goes there; without marks the whole picture is edited. *Upscale 2×* (Magnific) sharpens and enlarges a render. Each picture gets a caption saying it is AI-made and what was asked for. See *AI renders* below for the key and costs
 - A plug-in is a panel in `src/components/board/plugins/`, listed in `registry.ts`; what a plug-in knows about an element is in its `meta` (`src/lib/board/types.ts`), and the shared logic is in `src/lib/board/plugins.ts`
@@ -189,6 +190,8 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
    | `MAGNIFIC_API_KEY` | secret, optional | turns on the AI render plug-in with Magnific (magnific.com → Organization → API keys, on a plan with API credits) |
    | `FAL_KEY` | secret, optional | the AI render plug-in with fal.ai instead (fal.ai → Dashboard → API keys); Magnific wins when both are set |
    | `KLIPY_API_KEY` | secret, optional | GIF search in the sticker picker (a free key from partner.klipy.com). Without it, GIFs can still be uploaded, pasted or dropped |
+   | `TMDB_API_KEY` | secret, optional | the Movies plug-in: search, posters and details (themoviedb.org → Settings → API; the API key or the read access token). Without it, movie links stay plain link cards |
+   | `OMDB_API_KEY` | secret, optional | adds the IMDb, Rotten Tomatoes and Metacritic ratings and the awards to movie cards (omdbapi.com/apikey.aspx, 1,000 a day free) |
    | `AUTH_SECRET` | secret, optional | signs sessions; without it, the first deploy generates one on the Worker and keeps it |
    | `APP_URL` | variable, optional | the public URL, if not the one in `wrangler.jsonc` (e.g. your own domain) |
    | `CLOUDFLARE_ACCOUNT_ID` | secret, optional | only if the token can reach more than one account |
@@ -215,6 +218,7 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
 - **AI assist**: set `ANTHROPIC_API_KEY` on the web app. Without it, the AI panel says it isn't set up and everything else works.
 - **AI renders**: set `MAGNIFIC_API_KEY` (or `FAL_KEY`) on the web app. Without one, the AI render plug-in says it isn't set up.
 - **GIF search**: set `KLIPY_API_KEY` on the web app. Without it, the sticker picker has no GIF search; uploaded, pasted and dropped GIFs still play.
+- **Movies**: set `TMDB_API_KEY` (and optionally `OMDB_API_KEY`) on the web app. Without it, the Movies plug-in says it isn't set up and movie links stay link cards.
 
 ## Not yet built
 
