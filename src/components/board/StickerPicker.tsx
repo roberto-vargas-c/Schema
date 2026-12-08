@@ -6,7 +6,7 @@ import type { GifPage, GifResult } from "@/lib/gifSearch";
 import { EMOJI_GROUPS, STICKER_PACKS, STICKER_BY_ID, stickerUrl } from "@/lib/board/stickers";
 
 /** A GIF's id is its URL: a board asset, or a searched GIF (with its size) that is copied to the board when placed. */
-export type StickerPick = { kind: "sticker"; id: string } | { kind: "emoji"; id: string } | { kind: "gif"; id: string; width?: number; height?: number; title?: string };
+export type StickerPick = { kind: "sticker"; id: string } | { kind: "emoji"; id: string } | { kind: "gif"; id: string; width?: number; height?: number; title?: string; preview?: string };
 export const STICKER_DRAG_TYPE = "application/x-schema-sticker";
 
 const RECENT_KEY = "schema.recentStickers";
@@ -129,7 +129,7 @@ export function StickerPicker({ gifs, searchGifs, onPick, onUploadGif, onClose }
   );
 }
 
-const searchPick = (g: GifResult): StickerPick => ({ kind: "gif", id: g.url, width: g.width, height: g.height, title: g.title });
+const searchPick = (g: GifResult): StickerPick => ({ kind: "gif", id: g.url, width: g.width, height: g.height, title: g.title, preview: g.preview });
 
 /** Search box and results (trending until something is typed), loading more as the list scrolls to its end. */
 function GifSearch({ search, onPick, onDragStart }: {

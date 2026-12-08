@@ -17,6 +17,9 @@ export type GifPage = { items: GifResult[]; page: number; hasNext: boolean };
 
 export const gifSearchEnabled = () => !!process.env.KLIPY_API_KEY;
 
+/** A file on KLIPY's CDN, as GIF search results link to (the only GIFs the board copies for the picker). */
+export const isGifSearchFile = (u: URL) => u.protocol === "https:" && !u.username && !u.password && /(^|\.)klipy\.com$/i.test(u.hostname);
+
 const base = () => (process.env.KLIPY_API_URL || "https://api.klipy.com").replace(/\/$/, "");
 /** Content rating: g, pg, pg-13 or r. */
 const rating = () => (/^(g|pg|pg-13|r)$/.test(process.env.GIF_RATING ?? "") ? process.env.GIF_RATING! : "pg-13");

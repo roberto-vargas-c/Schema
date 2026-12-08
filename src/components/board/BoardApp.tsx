@@ -38,7 +38,8 @@ import type { Camera } from "./geometry";
 import { Toolbar } from "./Toolbar";
 import { PenMenuButton, PenPalette } from "./PenPalette";
 import { PEN_TIPS, type PenTip } from "@/lib/board/penTips";
-import { assetIdOf, setThumbUploader, thumbFromBlob } from "./imageCache";
+import { assetIdOf, loadBlobPicture, loadCorsPicture, primeThumb, setThumbUploader, thumbFromBlob } from "./imageCache";
+import { primeGif } from "./gif";
 import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQuality, QUALITIES, type Quality } from "./imageQuality";
 import { CropDialog, applyCrop } from "./CropDialog";
 import { VideoPlayer } from "./VideoPlayer";
@@ -534,7 +535,15 @@ export function BoardApp(p: BoardAppProps) {
     }
     // Pictures get a small preview for when the board is zoomed out.
     const aid = assetIdOf(url);
-    if (aid) await thumbFromBlob(blob).then((t) => (t ? storeThumb(aid, t) : null)).catch(() => { /* the board makes one later */ });
+    // A GIF plays from the bytes at hand instead of being downloaded again, and shows its still meanwhile.
+    if (aid && type === "image/gif") primeGif(url, blob.arrayBuffer());
+    if (aid) {
+      await thumbFromBlob(blob).then((t) => {
+        if (!t) return null;
+        if (type === "image/gif") primeThumb(url, loadBlobPicture(t));
+        return storeThumb(aid, t);
+      }).catch(() => { /* the board makes one later */ });
+    }
     return url;
   };
   const importPlan = async (file: File) => {
@@ -1177,15 +1186,28 @@ export function BoardApp(p: BoardAppProps) {
       // A GIF from search is copied to the board's own files first, so it keeps playing if KLIPY drops it, viewers of a
       // shared board see it, and the board can still be exported.
       if (!assetIdOf(src)) {
+        const from = src;
+        // The server makes the copy itself. Meanwhile this browser fetches the GIF straight from KLIPY's CDN to play it, and the
+        // picker's small preview (already downloaded) stands in until the first frame is decoded, so it never shows as an empty box.
+        const bytes = fetch(from, { mode: "cors" }).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+        const still = pk.preview ? loadCorsPicture(pk.preview) : Promise.resolve(null);
         setImporting("Adding GIF…");
         try {
-          const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
-          const res = await fetch(`/api/boards/${p.boardId}/fetch?url=${encodeURIComponent(src)}${share}`);
-          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't download that GIF");
-          const blob = await res.blob();
-          if (blob.type !== "image/gif") throw new Error("That wasn't a GIF");
-          src = await uploadBlob(blob, `${(pk.title || "gif").replace(/[^\w-]+/g, "-").slice(0, 60) || "gif"}.gif`);
+          const share = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
+          const res = await fetch(`/api/boards/${p.boardId}/gifs${share}`, {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: from }),
+          });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't add that GIF");
+          src = ((await res.json()) as { url: string }).url;
         } finally { setImporting(null); }
+        primeGif(src, bytes);
+        primeThumb(src, still);
+        // Its first frame is stored as the GIF's still, so everyone else (and this board next time) sees it at once.
+        const aid = assetIdOf(src);
+        if (aid) {
+          bytes.then((b) => (b ? thumbFromBlob(new Blob([b], { type: "image/gif" })) : null))
+            .then((t) => (t ? storeThumb(aid, t) : null)).catch(() => { /* the board stores one once it plays */ });
+        }
       }
       let iw = pk.width ?? 0, ih = pk.height ?? 0;
       if (!iw || !ih) {

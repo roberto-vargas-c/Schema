@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Konva from "konva";
 import { trimRange } from "./VideoTrim";
 import { loadGif, type GifFrames } from "./gif";
-import { loadImage, loadThumb, peekImage, peekThumb, type Picture } from "./imageCache";
+import { loadImage, loadStill, loadThumb, peekImage, peekThumb, storeStill, type Picture } from "./imageCache";
 import { isKeystoneEmbed } from "./embeds";
 import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
@@ -45,14 +45,38 @@ function useThumb(src: string) {
   return t;
 }
 
-/** Current frame of an animated GIF, advancing on its own timing; null until decoded. */
+/** A GIF's stored still (its first frame, small), shown while the GIF itself downloads and decodes; "" loads nothing. */
+function useStill(src: string) {
+  const [t, setT] = useState<Picture | null>(() => (src ? peekThumb(src) : null));
+  useEffect(() => {
+    if (!src) { setT(null); return; }
+    const hit = peekThumb(src);
+    if (hit) { setT(hit); return; }
+    let alive = true;
+    loadStill(src).then((i) => { if (alive && i) setT(i); });
+    return () => { alive = false; };
+  }, [src]);
+  return t;
+}
+
+/**
+ * Current frame of an animated GIF, advancing on its own timing; null until decoded. `failed` once it turns out it can't be
+ * played (one frame, or not a GIF after all), so the picture is shown as a plain image instead.
+ */
 function useGifFrame(src: string, enabled: boolean, nodeRef: React.RefObject<Konva.Image | null>) {
   const [gif, setGif] = useState<GifFrames | null>(null);
+  const [failed, setFailed] = useState(false);
   const [frame, setFrame] = useState(0);
   useEffect(() => {
+    setGif(null); setFailed(false); setFrame(0);
     if (!enabled) return;
     let alive = true;
-    loadGif(src).then((g) => { if (alive) setGif(g); });
+    loadGif(src).then((g) => {
+      if (!alive) return;
+      if (g) setGif(g); else setFailed(true);
+      // A GIF added before stills were stored gets one now, so the next visit shows something at once.
+      if (g) loadStill(src).then((t) => { if (!t) storeStill(src, g.frames[0]); });
+    });
     return () => { alive = false; };
   }, [src, enabled]);
   useEffect(() => {
@@ -67,7 +91,7 @@ function useGifFrame(src: string, enabled: boolean, nodeRef: React.RefObject<Kon
     t = setTimeout(step, gif.delays[0]);
     return () => clearTimeout(t);
   }, [gif, nodeRef]);
-  return gif ? gif.frames[frame] : null;
+  return { frame: gif ? gif.frames[frame] ?? null : null, failed };
 }
 
 /**
@@ -89,14 +113,19 @@ function lineTintFilter(hex: string) {
 
 /** `small`: the picture is drawn small enough on screen that its preview has all the pixels needed. */
 function ImageShape({ el, small }: { el: ImageElement; small: boolean }) {
-  const preview = small && !el.animated;
-  const full = useImage(preview ? "" : el.src);
+  const animated = !!el.animated;
+  const preview = small && !animated;
+  const ref = useRef<Konva.Image>(null);
+  // A GIF is downloaded once, by its player, and shows its still until the first frame is decoded. The file is loaded as a
+  // plain image only when it can't be played.
+  const { frame, failed } = useGifFrame(el.src, animated, ref);
+  const stillPic = useStill(animated ? el.src : "");
+  const full = useImage(preview || (animated && !failed) ? "" : el.src);
   const thumb = useThumb(preview ? el.src : "");
   // While one loads, show the other if it's at hand (a blurry picture beats an empty box).
-  const img: Picture | null = preview ? thumb ?? peekImage(el.src) : full ?? peekThumb(el.src);
-  const ref = useRef<Konva.Image>(null);
-  const frame = useGifFrame(el.src, !!el.animated, ref);
-  const tint = el.animated ? undefined : el.tint;
+  const img: Picture | null = animated ? full ?? stillPic ?? peekImage(el.src)
+    : preview ? thumb ?? peekImage(el.src) : full ?? peekThumb(el.src);
+  const tint = animated ? undefined : el.tint;
   const filters = useMemo(() => (tint ? [lineTintFilter(tint)] : []), [tint]);
   const c = el.crop;
   // Filters work on a cached bitmap: cache it at the picture's own resolution so the lines stay sharp when zoomed in.
@@ -110,8 +139,8 @@ function ImageShape({ el, small }: { el: ImageElement; small: boolean }) {
     } catch { node.clearCache(); } // a picture from another site can't be read back
     node.getLayer()?.batchDraw();
   }, [img, tint, el.width, el.height, c?.x, c?.y, c?.width, c?.height, el.flipX, el.flipY]);
-  if (!img) return <Rect width={el.width} height={el.height} fill="#f1f5f9" stroke="#cbd5e1" dash={[6, 6]} />;
   const source = frame ?? img;
+  if (!source) return <Rect width={el.width} height={el.height} fill="#f1f5f9" stroke="#cbd5e1" dash={[6, 6]} />;
   const crop = c ? { x: c.x * source.width, y: c.y * source.height, width: c.width * source.width, height: c.height * source.height } : undefined;
   return (
     <KImage ref={ref} image={source} crop={crop} width={el.width} height={el.height} filters={filters}
