@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
+import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -597,6 +598,18 @@ export function BoardApp(p: BoardAppProps) {
 
   // ── Shapes & embeds ──
   const [placingShape, setPlacingShape] = useState("triangle");
+  // The colors the shape picker puts new shapes down in, remembered on this device.
+  const [shapeStyle, setShapeStyleState] = useState<ShapeStyle>(SHAPE_STYLES[0]);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("schema.shapeStyle") ?? "null");
+      if (saved && typeof saved.fill === "string" && typeof saved.stroke === "string") setShapeStyleState({ fill: saved.fill, stroke: saved.stroke });
+    } catch { /* keep the default */ }
+  }, []);
+  const setShapeStyle = (st: ShapeStyle) => {
+    setShapeStyleState(st);
+    try { localStorage.setItem("schema.shapeStyle", JSON.stringify(st)); } catch { /* private mode */ }
+  };
   const [tableSize, setTableSize] = useState<TableSize>(DEFAULT_TABLE_SIZE);
   const [embedDialog, setEmbedDialog] = useState<string | null>(null);
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
@@ -1633,6 +1646,7 @@ export function BoardApp(p: BoardAppProps) {
         unit={unit}
         placingSymbol={placingSymbol}
         placingShape={placingShape}
+        shapeStyle={shapeStyle}
         tableSize={tableSize}
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
@@ -1821,6 +1835,7 @@ export function BoardApp(p: BoardAppProps) {
 
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
         onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
+        shapeStyle={shapeStyle} setShapeStyle={setShapeStyle}
         tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}

@@ -29,7 +29,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Task cards with status, assignee (any workspace member) and due date, with an overdue warning
 - Tables: double-click a cell to edit, Tab moves to the next cell, add or remove rows and columns, optional header row
 - Mind maps (G): Tab adds a branch, Enter adds a sibling; branches are colored and connected automatically
-- Diagram shapes: triangle, hexagon, pentagon, parallelogram, trapezoid, database, star, block arrow, chevron, speech bubble, document, cross
+- Shapes panel with search and color presets (fill and line for every new shape, remembered per device): 24 basic shapes (rectangles, circle, triangle, diamond, polygons, star, arrows, cloud, braces, tag, note, …) and a 36-shape flowchart set (process, decision, terminator, predefined process, documents, data, manual input, preparation, database and storage symbols, delay, merge, connectors, or, summing junction, loop limit, display, punched tape, card, collate, sort, annotation, start and end points, …). Miro imports keep these shapes
 - Embeds: paste or add any link to get a preview card; YouTube, Vimeo, Loom, Figma and Keystone 3D models open inline
 
 **Export, import & history**

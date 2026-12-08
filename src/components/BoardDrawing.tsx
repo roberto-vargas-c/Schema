@@ -108,7 +108,11 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       return (
         <g>
           {def
-            ? <path d={def.path(el.width, el.height)} transform={`translate(${el.x} ${el.y})`} fill={el.fill} stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />
+            ? <g transform={`translate(${el.x} ${el.y})`}>
+                <path d={def.path(el.width, el.height)} fill={def.open ? "none" : el.fill} stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />
+                {def.lines && <path d={def.lines(el.width, el.height)} fill="none" stroke={el.stroke} strokeWidth={w} strokeDasharray={dashOf(el.pattern, w)} />}
+                {def.solid && <path d={def.solid(el.width, el.height)} fill={el.stroke === "transparent" ? el.fill : el.stroke} />}
+              </g>
             : <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={el.fill} stroke={el.stroke} strokeWidth={w} />}
           <Label el={el} color={ink(el.fill)} />
         </g>

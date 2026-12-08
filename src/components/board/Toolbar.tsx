@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  MousePointer2, Hand, StickyNote, Type, Square, Circle, Diamond, Spline, PenLine, Frame, ImagePlus, MessageSquarePlus,
+  MousePointer2, Hand, StickyNote, Type, Square, Spline, PenLine, Frame, ImagePlus, MessageSquarePlus,
   SquareKanban, Table2, Network, Link2, Shapes, Smile, FileText, FolderPlus, DraftingCompass, LayoutTemplate, Minus, Plus,
+  Search, X, ChevronDown,
 } from "lucide-react";
-import { SHAPES } from "@/lib/board/shapes";
+import { SHAPE_SECTIONS, SHAPE_STYLES, searchShapes, type PickerShape, type ShapeStyle } from "@/lib/board/shapes";
+import { darkFill, darkOutline } from "@/lib/board/darkMode";
+import { useDarkMode } from "@/components/ThemeToggle";
 import type { Tool } from "./Canvas";
 import type { TableSize } from "@/lib/board/types";
 
@@ -75,15 +78,95 @@ function TablePicker({ size, onChange, onPick }: { size: TableSize; onChange: (s
   );
 }
 
-function ShapeIcon({ path }: { path: (w: number, h: number) => string }) {
-  return <svg width="22" height="18" viewBox="-1 -1 24 20"><path d={path(22, 18)} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>;
+/** A shape as the picker draws it: its usual proportions, in the colors it will be put down in. */
+function ShapeIcon({ s, style, dark }: { s: PickerShape; style: ShapeStyle; dark: boolean }) {
+  const [sw, sh] = s.tool === "shape" ? s.def.size ?? [160, 120] : s.size;
+  const BW = 26, BH = 21;
+  const k = Math.min(BW / sw, BH / sh);
+  const w = sw * k, h = sh * k;
+  const path = s.tool === "shape" ? s.def.path : s.path;
+  const open = s.tool === "shape" && s.def.open;
+  const solid = s.tool === "shape" ? s.def.solid : undefined;
+  const lines = s.tool === "shape" ? s.def.lines : undefined;
+  const fill = dark ? darkFill(style.fill) : style.fill, stroke = dark ? darkOutline(style.stroke) : style.stroke;
+  return (
+    <svg width="30" height="25" viewBox={`${-(30 - w) / 2} ${-(25 - h) / 2} 30 25`} aria-hidden>
+      <path d={path(w, h)} fill={open ? "none" : fill} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+      {lines && <path d={lines(w, h)} fill="none" stroke={stroke} strokeWidth="1.5" strokeLinecap="round" />}
+      {solid && <path d={solid(w, h)} fill={stroke} />}
+    </svg>
+  );
+}
+
+/** The shapes panel: search, the colors new shapes come in, and the basic and flowchart sets. */
+function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
+  tool: Tool; placingShape: string; style: ShapeStyle; setStyle: (s: ShapeStyle) => void; onPick: (s: PickerShape) => void;
+}) {
+  const dark = useDarkMode();
+  const [q, setQ] = useState("");
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Ready to type on a computer; on a phone the keyboard would cover the shapes, so wait for a tap.
+  useEffect(() => { if (window.matchMedia?.("(pointer: fine)").matches) inputRef.current?.focus(); }, []);
+  const found = q.trim() ? searchShapes(q) : null;
+  const active = (s: PickerShape) => s.tool === "shape" ? tool === "shape" && placingShape === s.id : tool === s.tool;
+  const grid = (list: PickerShape[]) => (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(2.6rem,1fr))] gap-0.5">
+      {list.map((s, i) => (
+        <button key={`${s.name}-${i}`} title={s.name} aria-label={s.name}
+          className={`flex h-10 items-center justify-center rounded-lg transition ${active(s) ? "bg-brand-50 ring-2 ring-brand-600" : "hover:bg-slate-100"}`}
+          onClick={() => onPick(s)}>
+          <ShapeIcon s={s} style={style} dark={dark} />
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <div className="flex min-h-0 flex-col gap-2">
+      <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 focus-within:border-brand-500">
+        <Search size={14} className="shrink-0 text-slate-400" />
+        <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search shapes" aria-label="Search shapes"
+          className="min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm"
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter" && found?.length) onPick(found[0]);
+            if (e.key === "Escape") { if (q) setQ(""); else (e.target as HTMLInputElement).blur(); }
+          }} />
+        {q && <button title="Clear" className="text-slate-400 hover:text-slate-600" onClick={() => setQ("")}><X size={14} /></button>}
+      </label>
+      <div className="flex items-center justify-between gap-1 px-0.5" role="radiogroup" aria-label="Shape colors">
+        {SHAPE_STYLES.map((c) => {
+          const on = c.fill === style.fill && c.stroke === style.stroke;
+          return (
+            <button key={c.name} role="radio" aria-checked={on} title={`${c.name} shapes`} onClick={() => setStyle({ fill: c.fill, stroke: c.stroke })}
+              className={`h-[1.4rem] w-[1.4rem] shrink-0 rounded-full border-2 transition ${on ? "ring-2 ring-brand-600 ring-offset-1 ring-offset-white" : "hover:scale-110"}`}
+              style={{ background: dark ? darkFill(c.fill) : c.fill, borderColor: dark ? darkOutline(c.stroke) : c.stroke }} />
+          );
+        })}
+      </div>
+      <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1" data-testid="shape-list">
+        {found
+          ? found.length ? grid(found) : <p className="py-3 text-center text-xs text-slate-400">No shapes match “{q.trim()}”.</p>
+          : SHAPE_SECTIONS.map((sec) => (
+            <section key={sec.id} className="mb-1">
+              <button className="flex w-full items-center justify-between rounded-md px-1 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700"
+                aria-expanded={!closed[sec.id]} onClick={() => setClosed((c) => ({ ...c, [sec.id]: !c[sec.id] }))}>
+                {sec.name}
+                <ChevronDown size={14} className={`transition ${closed[sec.id] ? "-rotate-90" : ""}`} />
+              </button>
+              {!closed[sec.id] && grid(sec.shapes)}
+            </section>
+          ))}
+      </div>
+    </div>
+  );
 }
 
 export function Toolbar({
-  tool, setTool, canEdit, canComment, onImage, onEmbed, placingShape, setPlacingShape, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onArch, archOpen, onTemplates,
+  tool, setTool, canEdit, canComment, onImage, onEmbed, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onArch, archOpen, onTemplates,
 }: {
   tool: Tool; setTool: (t: Tool) => void; canEdit: boolean; canComment: boolean; onImage: () => void; onEmbed: () => void;
-  placingShape: string; setPlacingShape: (s: string) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void;
+  placingShape: string; setPlacingShape: (s: string) => void; shapeStyle: ShapeStyle; setShapeStyle: (s: ShapeStyle) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void;
   onArch?: () => void; archOpen?: boolean; onTemplates?: () => void;
 }) {
   const [shapesOpen, setShapesOpen] = useState(false);
@@ -189,16 +272,12 @@ export function Toolbar({
     {/* Outside the scrolling bar: iPhone Safari clips and mis-hits fixed panels inside a scroll container,
         and at the top level it sits above the zoom bar. */}
     {canEdit && shapesOpen && (
-      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 grid grid-cols-6 gap-1 p-1.5 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:w-52 sm:-translate-y-1/2 sm:grid-cols-4">
-        {([["rect", Square, "Rectangle"], ["ellipse", Circle, "Ellipse"], ["diamond", Diamond, "Diamond"]] as const).map(([id, Icon, name]) => (
-          <button key={id} title={name} className={btn(tool === id)} onClick={() => { setTool(id); setShapesOpen(false); }}><Icon size={18} /></button>
-        ))}
-        {SHAPES.map((s) => (
-          <button key={s.id} title={s.name} className={btn(tool === "shape" && placingShape === s.id)}
-            onClick={() => { setPlacingShape(s.id); setTool("shape"); setShapesOpen(false); }}>
-            <ShapeIcon path={s.path} />
-          </button>
-        ))}
+      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex max-h-[min(30rem,calc(100dvh-10rem))] flex-col p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-[18.5rem] sm:-translate-y-1/2">
+        <ShapePanel tool={tool} placingShape={placingShape} style={shapeStyle} setStyle={setShapeStyle}
+          onPick={(s) => {
+            if (s.tool === "shape") { setPlacingShape(s.id); setTool("shape"); } else setTool(s.tool);
+            setShapesOpen(false);
+          }} />
       </div>
     )}
     {canEdit && tableOpen && (
