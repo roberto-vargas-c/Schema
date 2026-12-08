@@ -8,6 +8,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText } from "react-konva";
 import type Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
+import { DD } from "konva/lib/DragAndDrop";
 import {
   makeElement,
   newId,
@@ -675,7 +676,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const [a, b] = [...pinch.current.pts.values()];
       pinch.current.start = { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cam: live.current?.cam ?? cameraRef.current };
       setGesture(null);
-      stageRef.current?.find(".element").forEach((n) => { if (n.isDragging()) n.stopDrag(); });
+      cancelItemGestures.current();
       onManualCamera?.();
     };
     const down = (e: PointerEvent) => {
@@ -689,6 +690,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const st = pinch.current.start;
       if (!st || pinch.current.pts.size < 2) return;
       e.stopPropagation();
+      // Konva picks up an item under either finger from its own touch events, which no pointer listener can stop: drop them here.
+      cancelItemGestures.current();
       const [a, b] = [...pinch.current.pts.values()];
       const d = Math.hypot(b.x - a.x, b.y - a.y) || 1, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       const scale = clampScale(st.cam.scale * (d / st.d));
@@ -700,6 +703,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       pinch.current.pts.delete(e.pointerId);
       if (pinch.current.pts.size < 2 && pinch.current.start) {
         pinch.current.start = undefined;
+        cancelItemGestures.current();
         // Swallow the leftover finger so it doesn't start a selection.
         pinch.current.pts.clear();
         pinchEnded.current = performance.now();
@@ -731,6 +735,27 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     };
   }, [liveZoom, zoomLiveAround, onManualCamera]);
   const pinchEnded = useRef(0);
+  /** Set while a pinch cancels an item drag or resize: the drag/transform end handlers put the items back instead of saving. */
+  const cancellingItems = useRef(false);
+  /**
+   * A second finger turns the touch into a pinch: an item the first finger was dragging, resizing or about to pick up
+   * goes back to where it was and stays there while the board zooms.
+   */
+  const cancelItemGestures = useRef(() => {});
+  cancelItemGestures.current = () => {
+    const tr = trRef.current;
+    if (!DD._dragElements.size && !tr?.isTransforming()) return;
+    cancellingItems.current = true;
+    try {
+      if (tr?.isTransforming()) tr.stopTransform();
+      DD._dragElements.forEach((elem, key) => {
+        if (elem.dragStatus === "dragging") elem.node.stopDrag();
+        DD._dragElements.delete(key);
+      });
+    } finally {
+      cancellingItems.current = false;
+    }
+  };
   const lastAreaDown = useRef<{ x: number; y: number; t: number } | null>(null);
   const pinching = () => !!pinch.current.start || performance.now() - pinchEnded.current < 150;
 
@@ -1388,6 +1413,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const ds = dragState.current;
     const node = stage?.findOne(`#${id}`);
     if (!node) return;
+    if (cancellingItems.current) {
+      // A pinch took over: the item and what it carries go back to where the drag started, and nothing is saved.
+      for (const k of [id, ...(ds?.children.get(id) ?? [])]) {
+        const ks = ds?.start.get(k);
+        if (ks) stage?.findOne(`#${k}`)?.position(ks);
+      }
+      followConnectors();
+      if (ds?.children.get(id)?.length) setPinned(null);
+      ds?.children.delete(id);
+      ds?.start.delete(id);
+      if (ds && ds.start.size === 0) dragState.current = null;
+      if (!dragState.current) liveRef.current = null;
+      return;
+    }
     const patches: { id: string; patch: Partial<BoardElement> }[] = [{ id, patch: { x: node.x(), y: node.y() } }];
     // Dropped on a calendar's day it goes on that day (a task card takes it as its due date); dragged off, it leaves it.
     const moved = byId.get(id);
@@ -1421,6 +1460,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const node = stageRef.current?.findOne(`#${id}`);
     const el = byId.get(id);
     if (!node || !el) return;
+    if (cancellingItems.current) {
+      // A pinch took over: undo the resize or turn so far.
+      node.setAttrs({ x: el.x, y: el.y, rotation: el.rotation ?? 0, scaleX: 1, scaleY: 1 });
+      trRef.current?.forceUpdate();
+      return;
+    }
     const sx = node.scaleX(), sy = node.scaleY();
     node.scale({ x: 1, y: 1 });
     const patch: Partial<BoardElement> & { points?: number[] } = {
