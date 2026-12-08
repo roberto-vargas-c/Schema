@@ -1,5 +1,6 @@
 "use client";
 
+import { snapResize } from "./snap";
 import { withGroups, makeGroupId } from "./arrange";
 import { copyItems, itemsBox, itemsToCopy, readClip, writeClip, type Clip, type DocNode } from "./clip";
 import { useDarkMode } from "@/components/ThemeToggle";
@@ -1456,7 +1457,29 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     });
   };
 
+  // Smart guides while resizing: the dragged edge snaps to other items' edges, centers and sizes (Alt resizes freely).
+  const resizeAlt = useRef(false);
+  const resizeBound = (o: TrBox, n: TrBox): TrBox => {
+    const tr = trRef.current;
+    const min = keepMinSize(o, n);
+    const anchor = tr?.getActiveAnchor() ?? "";
+    if (min !== n || !tr || !anchor || anchor === "rotater" || n.rotation || resizeAlt.current) {
+      setGuides((g) => (g.length ? [] : g));
+      return min;
+    }
+    const { x: cx, y: cy, scale } = cameraRef.current;
+    const skip = new Set(tr.nodes().map((nd) => nd.id()));
+    const others = elements.filter((e) => !skip.has(e.id) && e.type !== "connector" && !e.rotation && e.type !== "pen");
+    const thr = (matchMedia("(pointer: coarse)").matches ? 10 : 6) / scale;
+    const world = { x: (n.x - cx) / scale, y: (n.y - cy) / scale, width: n.width / scale, height: n.height / scale };
+    const snap = snapResize(world, anchor, others, thr, { keepRatio: tr.keepRatio() && anchor.includes("-") && !anchor.startsWith("middle") });
+    setGuides((g) => (g.length || snap.guides.length ? snap.guides : g));
+    const b = snap.box;
+    return keepMinSize(o, { ...n, x: b.x * scale + cx, y: b.y * scale + cy, width: b.width * scale, height: b.height * scale });
+  };
+
   const onTransformEnd = (id: string) => {
+    setGuides([]);
     const node = stageRef.current?.findOne(`#${id}`);
     const el = byId.get(id);
     if (!node || !el) return;
@@ -1624,14 +1647,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const peerSel = peers.flatMap((p) => (p.selection ?? []).map((id) => ({ id, color: p.color })));
 
   // Element nodes get the same handler functions on every render, so a pan or zoom doesn't redraw them.
-  const handlers = useRef({ onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit });
-  handlers.current = { onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit };
+  const handlers = useRef({ onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit, resizeBound });
+  handlers.current = { onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit, resizeBound };
   const stable = useMemo(() => ({
     onDragStart: (id: string) => handlers.current.onDragStart(id),
     onDragMove: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => handlers.current.onDragMove(id, evt),
     onDragEnd: (id: string) => handlers.current.onDragEnd(id),
     onTransformEnd: (id: string) => handlers.current.onTransformEnd(id),
     onDblClick: (id: string) => handlers.current.startEdit(id),
+    boundBox: (o: TrBox, n: TrBox) => handlers.current.resizeBound(o, n),
+    // Konva hands the pointer event only to this one: note whether Alt is held to resize without snapping.
+    anchorBound: (_old: Konva.Vector2d, pos: Konva.Vector2d, e: { altKey?: boolean }) => { resizeAlt.current = !!e?.altKey; return pos; },
+    endTransform: () => setGuides([]),
   }), []);
   // Dark-mode copies are kept per element, so an unchanged element stays the same object.
   const darkCopies = useRef(new WeakMap<BoardElement, BoardElement>());
@@ -1759,7 +1786,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
             rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
-            ignoreStroke boundBoxFunc={keepMinSize} />
+            ignoreStroke boundBoxFunc={stable.boundBox} anchorDragBoundFunc={stable.anchorBound} onTransformEnd={stable.endTransform} />
         </Layer>
         <Layer listening={false}>
           {selection.map((id) => {
@@ -1982,6 +2009,7 @@ function LivePen({ register, render }: { register: (f: (() => void) | null) => v
 
 const SNAPS_45 = [0, 45, 90, 135, 180, 225, 270, 315];
 const SNAPS_90 = [0, 90, 180, 270];
+type TrBox = { x: number; y: number; width: number; height: number; rotation: number };
 const keepMinSize = <B extends { width: number; height: number }>(o: B, n: B) => (n.width < 10 || n.height < 10 ? o : n);
 
 const sameCam = (a: Camera, b: Camera) => a === b || (a.x === b.x && a.y === b.y && a.scale === b.scale);
