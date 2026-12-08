@@ -12,7 +12,7 @@ import { useDarkMode } from "@/components/ThemeToggle";
 import type { Tool } from "./Canvas";
 import type { TableSize } from "@/lib/board/types";
 import { PluginMenu } from "./PluginMenu";
-import type { PluginId } from "./plugins/registry";
+import { PLUGINS, type PluginId } from "./plugins/registry";
 
 type Item = { id: Tool; label: string; key: string; icon: typeof Square; edit?: boolean };
 
@@ -166,7 +166,7 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
 
 export function Toolbar({
   tool, setTool, canEdit, canComment, onImage, onEmbed, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onCalendar, onArch, archOpen, onTemplates,
-  plugin, onPlugin, plugins, browseHref,
+  plugin, onPlugin, plugins, browseHref, pinned, onPin, onClosePlugin,
 }: {
   tool: Tool; setTool: (t: Tool) => void; canEdit: boolean; canComment: boolean; onImage: () => void; onEmbed: () => void;
   placingShape: string; setPlacingShape: (s: string) => void; shapeStyle: ShapeStyle; setShapeStyle: (s: ShapeStyle) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void; onCalendar?: () => void;
@@ -175,6 +175,8 @@ export function Toolbar({
   plugin?: PluginId | null; onPlugin?: (id: PluginId) => void;
   /** The plug-ins the workspace has added (all when left out), and its plug-in marketplace. */
   plugins?: PluginId[]; browseHref?: string | null;
+  /** The plug-ins the person pinned (null when they can't pin), pinning or unpinning one, and closing the open one. */
+  pinned?: PluginId[] | null; onPin?: (id: PluginId, pin: boolean) => void; onClosePlugin?: () => void;
 }) {
   const [shapesOpen, setShapesOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
@@ -277,6 +279,16 @@ export function Toolbar({
               <Puzzle size={18} />
             </button>
           )}
+          {/* Pinned plug-ins sit right after the menu, one tap to open or close. */}
+          {onPlugin && (pinned ?? []).map((id) => PLUGINS.find((x) => x.id === id)!).map((pl) => (
+            <button key={pl.id} className={btn(plugin === pl.id)} title={`${pl.name} (pinned)`} aria-pressed={plugin === pl.id} data-pinned-plugin={pl.id}
+              onClick={() => {
+                setShapesOpen(false); setTableOpen(false); setPluginsOpen(false);
+                if (plugin === pl.id && onClosePlugin) onClosePlugin(); else onPlugin(pl.id);
+              }}>
+              <pl.icon size={18} />
+            </button>
+          ))}
         </>
       )}
       {onArch && (
@@ -299,7 +311,8 @@ export function Toolbar({
     )}
     {canEdit && pluginsOpen && onPlugin && (
       <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 max-h-[min(30rem,calc(100dvh-10rem))] overflow-y-auto p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-80 sm:-translate-y-1/2">
-        <PluginMenu plugin={plugin ?? null} onPlugin={onPlugin} plugins={plugins} browseHref={browseHref} onClose={() => setPluginsOpen(false)} />
+        <PluginMenu plugin={plugin ?? null} onPlugin={onPlugin} plugins={plugins} browseHref={browseHref} onClose={() => setPluginsOpen(false)}
+          pinned={pinned} onPin={onPin} />
       </div>
     )}
     {canEdit && tableOpen && (

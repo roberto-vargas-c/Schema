@@ -48,6 +48,9 @@ model User {
   /// Bumped to sign the user out everywhere (e.g. after a password reset)
   sessionVersion  Int       @default(0)
   createdAt       DateTime  @default(now())
+  /// Plug-ins this person pinned to the board toolbar and the top of the Plug-ins menu, in the order pinned
+  /// (see src/components/board/plugins/registry.ts).
+  pinnedPlugins   String[]  @default([])
 
   identities Identity[]
   authTokens AuthToken[]

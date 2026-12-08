@@ -127,3 +127,14 @@ export const isPluginId = (id: string): id is PluginId => IDS.has(id);
 export function addedPlugins(removed: readonly string[]): PluginId[] {
   return PLUGINS.filter((p) => !removed.includes(p.id)).map((p) => p.id);
 }
+
+/** A person's pinned plug-ins that this workspace has added, in the order they pinned them. */
+export function pinnedShown(pinned: readonly string[], added?: readonly PluginId[]): PluginId[] {
+  return pinned.filter((id): id is PluginId => isPluginId(id) && (!added || added.includes(id)));
+}
+
+/** The pins after pinning or unpinning one: new pins go last and unknown ids are dropped. */
+export function togglePin(pinned: readonly string[], id: PluginId, pin: boolean): PluginId[] {
+  const kept = pinned.filter((p): p is PluginId => isPluginId(p) && p !== id);
+  return pin ? [...kept, id] : kept;
+}

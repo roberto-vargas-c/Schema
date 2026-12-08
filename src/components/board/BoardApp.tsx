@@ -11,7 +11,8 @@ import { KeystonePicker } from "./KeystonePicker";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
 import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
-import type { PluginId } from "./plugins/registry";
+import { pinnedShown, togglePin, type PluginId } from "./plugins/registry";
+import { setPluginPinned } from "@/app/actions/pins";
 import type { ShrinkPlan } from "./videoShrink";
 import { TracePanel } from "./plugins/TracePanel";
 import { SitePanel } from "./plugins/SitePanel";
@@ -108,6 +109,8 @@ export type BoardAppProps = {
   details?: { folderId: string | null; createdBy: string | null; createdAt: string; updatedAt: string } | null;
   /** The plug-ins the board's workspace has added; all of them when left out. */
   plugins?: PluginId[];
+  /** The plug-ins the signed-in person pinned to the toolbar; null when they can't pin (not signed in). */
+  pinnedPlugins?: PluginId[] | null;
 };
 
 export function BoardApp(p: BoardAppProps) {
@@ -1177,6 +1180,16 @@ export function BoardApp(p: BoardAppProps) {
   const [archOpen, setArchOpen] = useState(false);
   // Plug-ins share the right-hand panel spot with AI assist, comments, voting and history: opening one closes the others.
   const [plugin, setPlugin] = useState<PluginId | null>(null);
+  // Each person's pinned plug-ins: buttons of their own in the toolbar and the top of the Plug-ins menu, saved to their account.
+  const [pins, setPins] = useState<PluginId[] | null>(p.pinnedPlugins ?? null);
+  const pinPlugin = p.pinnedPlugins != null ? (id: PluginId, pin: boolean) => {
+    const before = pins ?? [];
+    setPins(togglePin(before, id, pin));
+    setPluginPinned(id, pin).then((saved) => setPins(pinnedShown(saved))).catch(() => {
+      setPins(before);
+      setError(pin ? "Couldn't pin that plug-in. Try again." : "Couldn't unpin that plug-in. Try again.");
+    });
+  } : undefined;
   const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
   useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen]);
   /** Downloads a picture named in pasted HTML (data: links are read in the browser); null when it isn't a picture. */
@@ -1885,6 +1898,7 @@ export function BoardApp(p: BoardAppProps) {
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
         onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }}
         plugin={plugin} onPlugin={(id) => { openPlugin(id); setStickersOpen(false); setArchOpen(false); }} plugins={p.plugins}
+        pinned={pins ? pinnedShown(pins, p.plugins) : null} onPin={pinPlugin} onClosePlugin={() => setPlugin(null)}
         browseHref={p.workspaceId ? `/w/${p.workspaceId}/plugins` : null} />
       {templatesOpen && (
         <TemplateGallery onClose={() => setTemplatesOpen(false)} onInsert={canEdit ? insertTemplate : undefined}
