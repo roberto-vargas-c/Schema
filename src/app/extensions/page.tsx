@@ -94,6 +94,18 @@ const EXTENSIONS: Extension[] = [
     ],
     shot: { src: "/landing/clips/render.webp", clip: "/landing/clips/render", alt: "A pencil sketch of a house is selected and rendered at dusk from the AI render panel, and the render lands next to it with its caption", caption: "Sketch → render · Dusk" },
   },
+  {
+    id: "movies",
+    name: "Movies",
+    tagline: <>Film references, <em>with their posters.</em></>,
+    body: "Search for a movie, or paste IMDb, Letterboxd or MUBI links, and each one lands on the board as a card with its poster, ratings and details. Pick several at once and lay them out as a grid or a list.",
+    points: [
+      "Ratings from IMDb, Letterboxd, MUBI, Rotten Tomatoes and Metacritic",
+      "Release date, director, cinematography, awards, languages and running time",
+      "Poster, details or wide row cards",
+      "Sort the board's movies by title, release date or rating",
+    ],
+  },
 ];
 
 const S = 18;
@@ -132,7 +144,7 @@ export default function ExtensionsPage() {
                   <p className={styles.body}>{e.body}</p>
                   <ul className={styles.points}>{e.points.map((p) => <li key={p}>{p}</li>)}</ul>
                 </div>
-                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : <SiteSheet />}
+                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : e.id === "movies" ? <MovieSheet /> : <SiteSheet />}
               </div>
             </section>
           );
@@ -212,6 +224,32 @@ function SiteSheet() {
       <figcaption className={styles.shotMeta} style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <Map size={12} aria-hidden /> Site · <Sun size={12} aria-hidden /> sun path
       </figcaption>
+    </figure>
+  );
+}
+
+/** Movies has no screenshot yet: a drawn grid of three movie cards, each a poster, a title line and rating chips. */
+function MovieSheet() {
+  const posters = ["#1e3a5f", "#7c2d12", "#365314"];
+  const chips = ["#f5c518", "#202830", "#001489", "#fa320a"];
+  return (
+    <figure className={`${styles.shot} ${styles.tiltRight}`} style={{ padding: "1.5rem" }}>
+      <span className={styles.tape} aria-hidden />
+      <svg viewBox="0 0 480 300" role="img" aria-label="Three movie cards in a row, each with its poster, title and ratings" style={{ display: "block", width: "100%", height: "auto" }}>
+        {posters.map((c, i) => (
+          <g key={c} transform={`translate(${18 + i * 154} 8)`}>
+            <rect width="136" height="284" rx="8" fill="#fff" stroke="#cbd5e1" />
+            <rect x="8" y="8" width="120" height="180" rx="5" fill={c} />
+            <circle cx="68" cy="88" r="22" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="3" />
+            <rect x="10" y="200" width="96" height="9" rx="3" fill="#13212b" />
+            <rect x="10" y="214" width="40" height="7" rx="3" fill="#94a3b8" />
+            {chips.slice(0, 3).map((k, j) => <rect key={k} x={10 + j * 38} y="230" width="34" height="13" rx="3" fill={k} />)}
+            <rect x="10" y="252" width="36" height="6" rx="3" fill="#cbd5e1" /><rect x="54" y="252" width="66" height="6" rx="3" fill="#475569" />
+            <rect x="10" y="266" width="36" height="6" rx="3" fill="#cbd5e1" /><rect x="54" y="266" width="50" height="6" rx="3" fill="#475569" />
+          </g>
+        ))}
+      </svg>
+      <figcaption className={styles.shotMeta}>Watchlist · grid</figcaption>
     </figure>
   );
 }

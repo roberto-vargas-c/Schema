@@ -65,6 +65,7 @@ model User {
   mcpGrants   McpGrant[]
   keystone    KeystoneConnection?
   magnific    MagnificConnection?
+  movieKeys   MovieKeys?
   renderUses  RenderUse[]
 }
 
@@ -485,6 +486,23 @@ model MagnificConnection {
   keyEnc    String
   /// The key's last 4 characters, to tell keys apart
   keyHint   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The person's own TMDB key for the Movies plug-in (search, posters, details), and optionally their own OMDb key (IMDb, Rotten
+/// Tomatoes and Metacritic ratings and awards; the server's OMDB_API_KEY is used without one). Both are API keys they pasted.
+model MovieKeys {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  /// Sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
+  tmdbEnc   String
+  /// The key's last 4 characters, to tell keys apart
+  tmdbHint  String
+  omdbEnc   String?
+  omdbHint  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

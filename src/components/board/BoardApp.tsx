@@ -23,6 +23,9 @@ import { MaterialsPanel } from "./plugins/MaterialsPanel";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
 import { RenderPanel } from "./plugins/RenderPanel";
+import { MoviesPanel } from "./plugins/MoviesPanel";
+import { copyPoster, getMovieSite, getMovieStyle, loadMovie, movieCardFields } from "./plugins/movieCards";
+import { movieRef } from "@/lib/movieLinks";
 import type { PluginContext } from "./plugins/shared";
 import { BoardCoverDialog } from "@/components/BoardCover";
 import { coverPictures } from "@/lib/board/cover";
@@ -919,6 +922,17 @@ export function BoardApp(p: BoardAppProps) {
     el.url = url;
     api.add([el]);
     setSelection([el.id]);
+    // An IMDb, Letterboxd, MUBI or TMDB movie becomes a movie card (poster, ratings, details) when movie search is set up;
+    // otherwise, or when the movie can't be found, it stays an ordinary link card.
+    if (movieRef(url)) {
+      const full = await loadMovie(p.boardId, p.shareToken, { url }).catch(() => null);
+      if (full) {
+        const image = full.poster ? await copyPoster(p.boardId, p.shareToken, full.poster) : null;
+        const f = movieCardFields(full, { url, site: getMovieSite(), style: getMovieStyle(), image });
+        api.update(el.id, { ...f, x: c.x - f.width / 2, y: c.y - f.height / 2, meta: { movie: full.movie } } as Partial<BoardElement>);
+        return;
+      }
+    }
     try {
       const r = await fetch(`/api/unfurl?url=${encodeURIComponent(url)}`);
       if (r.ok) {
@@ -2064,7 +2078,8 @@ export function BoardApp(p: BoardAppProps) {
             : plugin === "materials" ? <MaterialsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
               : plugin === "crit" ? <CritPanel ctx={pluginCtx} onClose={() => setPlugin(null)} onPresent={() => { setPlugin(null); startPresenting(false); }} />
                 : plugin === "precedents" ? <PrecedentsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
-                  : plugin === "render" ? <RenderPanel ctx={pluginCtx} query={q} onClose={() => setPlugin(null)} /> : null
+                  : plugin === "render" ? <RenderPanel ctx={pluginCtx} query={q} onClose={() => setPlugin(null)} />
+                    : plugin === "movies" ? <MoviesPanel ctx={pluginCtx} share={p.shareToken} onClose={() => setPlugin(null)} /> : null
       )}
       {plugin === "site" && canEdit && !presenting && (
         <SitePanel upload={uploadBlob} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }} onClose={() => setPlugin(null)}

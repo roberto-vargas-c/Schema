@@ -76,6 +76,26 @@ export const textureUrl = (id: string) => `/textures/${id}.webp`;
 export const textureThumbUrl = (id: string) => `/textures/thumbs/${id}.webp`;
 export type Verdict = "approved" | "revise" | "question";
 export type Precedent = { title: string; architect?: string; year?: string; source?: string; credit?: string; tags: string[] };
+/** A rating from one site, as that site writes it ("7.9/10", "92%", "4.1/5"). */
+export type MovieRating = { source: "IMDb" | "Letterboxd" | "MUBI" | "Rotten Tomatoes" | "Metacritic" | "TMDB"; value: string };
+/** Movies plug-in: what a movie card shows besides its poster. */
+export type Movie = {
+  title: string;
+  year?: string;
+  tmdbId?: number;
+  imdbId?: string;
+  /** ISO date of its first release, and the country it was released in first (ISO 3166 code). */
+  released?: string;
+  releasedIn?: string;
+  directors: string[];
+  cinematography: string[];
+  /** Minutes. */
+  runtime?: number;
+  languages: string[];
+  genres: string[];
+  awards?: string;
+  ratings: MovieRating[];
+};
 
 export interface PluginMeta {
   /** Bubble diagram: a room bubble. */
@@ -94,6 +114,8 @@ export interface PluginMeta {
   stamp?: { verdict: Verdict; of: string };
   /** Precedent clipper: a clipped reference picture. */
   precedent?: Precedent;
+  /** Movies plug-in: on a link card, the movie it is about. */
+  movie?: Movie;
   /** A sheet (or the frame of sheets) sent from a Keystone project, so markup on it can go back there. */
   keystone?: { project: string; projectName?: string; sheet?: string };
   /** AI render: a picture made from the board (a render, a variation or a repaint), what it was asked for, and what it started from. */

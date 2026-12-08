@@ -46,3 +46,10 @@ export async function disconnectMagnific() {
   await db.magnificConnection.deleteMany({ where: { userId: user.id } });
   revalidatePath("/w", "layout");
 }
+
+/** Forget the TMDB and OMDb keys saved for the Movies plug-in. */
+export async function disconnectMovieKeys() {
+  const user = await requireUser();
+  await db.movieKeys.deleteMany({ where: { userId: user.id } });
+  revalidatePath("/w", "layout");
+}

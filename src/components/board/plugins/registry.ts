@@ -1,10 +1,10 @@
-import { ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Sparkles, type LucideIcon } from "lucide-react";
+import { Clapperboard, ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Sparkles, type LucideIcon } from "lucide-react";
 
 /** The board's plug-ins: tools for architects that open in a panel of their own from the Plug-ins button. */
-export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render";
+export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render" | "movies";
 
 /** The shelves of the plug-in marketplace, in the order they are shown. */
-export type PluginCategory = "program" | "drawing" | "site" | "materials" | "review" | "visualize";
+export type PluginCategory = "program" | "drawing" | "site" | "materials" | "review" | "visualize" | "media";
 
 export const PLUGIN_CATEGORIES: { id: PluginCategory; name: string; description: string }[] = [
   { id: "program", name: "Program & planning", description: "From the brief to rooms, areas and how they relate." },
@@ -13,6 +13,7 @@ export const PLUGIN_CATEGORIES: { id: PluginCategory; name: string; description:
   { id: "materials", name: "Materials & references", description: "Finishes, samples and the precedents behind the design." },
   { id: "review", name: "Review & presentation", description: "Pin work up, decide and keep a record." },
   { id: "visualize", name: "AI & visualization", description: "Renders and pictures made from your drawings." },
+  { id: "media", name: "Film & media", description: "Movies and other references from outside architecture." },
 ];
 
 export type PluginInfo = {
@@ -105,6 +106,17 @@ export const PLUGINS: PluginInfo[] = [
       "Tags on every precedent",
       "Arrange them in columns by tag",
     ],
+  },
+  {
+    id: "movies", name: "Movies", icon: Clapperboard, category: "media", learnMore: "/extensions#movies",
+    description: "Search movies or paste IMDb, Letterboxd or MUBI links, and add them as cards with the poster, ratings and details.",
+    points: [
+      "Search by title, or paste one or many IMDb, Letterboxd or MUBI links",
+      "Ratings from IMDb, Letterboxd, MUBI, Rotten Tomatoes and Metacritic",
+      "Release date, director, cinematography, awards, languages and running time",
+      "Lay the board's movies out as a grid or a list, by title, year or rating",
+    ],
+    needs: "Your own free TMDB key (movie data and posters)",
   },
 ];
 

@@ -10,10 +10,11 @@ export const metadata = { title: "Plug-ins" };
 export default async function PluginsPage({ params }: { params: Promise<{ wid: string }> }) {
   const { wid } = await params;
   const { user, role, workspace } = await loadWorkspace(wid);
-  const [keystone, magnific, miro] = await Promise.all([
+  const [keystone, magnific, miro, movies] = await Promise.all([
     db.keystoneConnection.findUnique({ where: { userId: user.id }, select: { accountName: true } }),
     db.magnificConnection.findUnique({ where: { userId: user.id }, select: { keyHint: true } }),
     db.miroConnection.findFirst({ where: { userId: user.id }, orderBy: { updatedAt: "desc" }, select: { teamName: true } }),
+    db.movieKeys.findUnique({ where: { userId: user.id }, select: { tmdbHint: true } }),
   ]);
   const apps: AppStatus[] = [
     {
@@ -30,6 +31,11 @@ export default async function PluginsPage({ params }: { params: Promise<{ wid: s
       id: "miro", name: "Miro", connected: !!miro, detail: miro?.teamName ?? null,
       description: "Import whole Miro boards, and paste pictures and files copied in Miro.",
       howTo: "Use Migrate from Miro on Home, or paste on a board.",
+    },
+    {
+      id: "tmdb", name: "TMDB", connected: !!movies, detail: movies ? `Key ending ${movies.tmdbHint}` : null,
+      description: "Movie search, posters and details for the Movies plug-in, with your own free TMDB key.",
+      howTo: "Connect it at the top of the Movies plug-in.",
     },
   ];
   return (
