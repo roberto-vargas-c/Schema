@@ -46,6 +46,17 @@ export function itemsToCopy(selection: string[], elements: BoardElement[]): Boar
   return [...out.values()].sort((a, b) => a.z - b.z);
 }
 
+/**
+ * What an Alt-drag (Option-drag on a Mac) copies: the dragged items (`ids`), everything inside a dragged frame, and connectors
+ * between any two of those. A selected connector goes along only when it joins copied items (on its own it isn't dragged), and
+ * locked items, which don't move, stay behind. Connectors from a copied item to one left behind aren't copied: they stay on the original.
+ */
+export function itemsToDragCopy(ids: string[], elements: BoardElement[]): BoardElement[] {
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const picked = ids.filter((id) => { const e = byId.get(id); return !!e && e.type !== "connector" && !e.locked; });
+  return picked.length ? itemsToCopy(picked, elements) : [];
+}
+
 /** Bounding box of items, connectors and strokes included. */
 export function itemsBox(items: BoardElement[]): Rect | null {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -83,7 +94,11 @@ export function copyItems(src: BoardElement[], dx: number, dy: number): BoardEle
     delete c.privateOwner;
     if (c.type === "connector") {
       const k = c as ConnectorElement;
-      const end = (p: ConnectorElement["from"]) => ({ id: re(p.id), x: p.x + dx, y: p.y + dy });
+      // An end that stays attached keeps its connection point (side), so the copy is routed like the original.
+      const end = (p: ConnectorElement["from"]) => {
+        const id = re(p.id);
+        return id && p.side ? { id, side: p.side, x: p.x + dx, y: p.y + dy } : { id, x: p.x + dx, y: p.y + dy };
+      };
       Object.assign(k, { from: end(k.from), to: end(k.to) });
     }
     if (c.type === "topic") {

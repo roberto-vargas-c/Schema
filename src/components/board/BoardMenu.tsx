@@ -319,6 +319,7 @@ export const SHORTCUTS: [string, string][] = [
   ["G", "Mind map"], ["C", "Comment"], ["M", "Measure"], ["A", "Area"], ["W", "Wall"], ["K", "Set scale"], ["Q", "Revision cloud"],
   ["Ctrl/⌘ + Z", "Undo"], ["Ctrl/⌘ + Shift + Z, Ctrl + Y", "Redo"], ["Ctrl/⌘ + A", "Select all"], ["Ctrl/⌘ + D", "Duplicate"],
   ["Ctrl/⌘ + C, V", "Copy and paste"], ["Delete", "Delete selection"], ["Arrow keys", "Nudge (Shift for more)"],
+  ["Alt/⌥ + drag", "Duplicate and drag the copy"], ["Ctrl/⌘ while dragging", "Move without snapping"],
   ["Shift + drag", "Keep angles at 45°"], ["Esc", "Cancel or finish editing"],
   ["Alt + Shift + → / ←", "Next or previous board tab"],
 ];

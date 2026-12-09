@@ -512,7 +512,7 @@ type Props = {
   draggable: boolean;
   editing: boolean;
   selected: boolean;
-  onDragStart: (id: string) => void;
+  onDragStart: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => void;
   onDragMove: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => void;
   onDragEnd: (id: string) => void;
   onTransformEnd: (id: string) => void;
@@ -589,7 +589,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     // Pen strokes apply their own opacity to the line (the highlighter is translucent).
     opacity: el.type === "pen" ? 1 : el.opacity ?? 1,
     draggable,
-    onDragStart: () => onDragStart(el.id),
+    onDragStart: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragStart(el.id, e.evt),
     onDragMove: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragMove(el.id, e.evt),
     onDragEnd: () => onDragEnd(el.id),
     onTransform: (e: { target: Konva.Node }) => {
