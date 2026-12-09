@@ -87,7 +87,7 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
           </button>
         )}
       </div>
-      <div className="mt-4"><WorkspaceSwitcher current={data.workspace} all={data.workspaces} /></div>
+      <div className="mt-4"><WorkspaceSwitcher current={data.workspace} all={data.workspaces} canRename={data.isAdmin} /></div>
 
       <nav className="-mx-1 mt-3 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="space-y-0.5">

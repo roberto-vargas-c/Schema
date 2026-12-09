@@ -1,13 +1,54 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ChevronsUpDown, Plus, Check } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
+import { ChevronsUpDown, Plus, Check, Pencil } from "lucide-react";
+import { renameWorkspace } from "@/app/actions/workspace";
 
 type W = { id: string; name: string };
 
-export function WorkspaceSwitcher({ current, all }: { current: W; all: W[] }) {
+export function WorkspaceSwitcher({ current, all, canRename = false }: { current: W; all: W[]; canRename?: boolean }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const cancelled = useRef(false);
+
+  const save = (form: FormData) => {
+    if (cancelled.current) return;
+    const next = String(form.get("name") ?? "").trim();
+    if (!next || next === current.name) { setEditing(false); return; }
+    setError(null);
+    startTransition(async () => {
+      try {
+        await renameWorkspace(current.id, form);
+        setEditing(false);
+      } catch {
+        setError("Couldn’t rename the workspace.");
+      }
+    });
+  };
+
+  if (editing) {
+    return (
+      <form action={save} className="space-y-1">
+        <input
+          name="name"
+          className="input w-full"
+          defaultValue={current.name}
+          maxLength={100}
+          autoFocus
+          disabled={pending}
+          aria-label="Workspace name"
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => { if (e.key === "Escape") { cancelled.current = true; setEditing(false); setError(null); } }}
+          onBlur={(e) => e.currentTarget.form?.requestSubmit()}
+        />
+        {error && <p className="text-xs text-rose-600">{error}</p>}
+      </form>
+    );
+  }
+
   return (
     <div className="relative">
       <button onClick={() => setOpen((o) => !o)} className="btn-outline w-full justify-between">
@@ -22,6 +63,11 @@ export function WorkspaceSwitcher({ current, all }: { current: W; all: W[] }) {
               {w.id === current.id && <Check size={14} />}
             </Link>
           ))}
+          {canRename && (
+            <button type="button" className="btn-ghost w-full justify-start" onClick={() => { cancelled.current = false; setOpen(false); setEditing(true); }}>
+              <Pencil size={14} /> <span className="truncate">Rename “{current.name}”</span>
+            </button>
+          )}
           <Link href="/w/new" className="btn-ghost w-full justify-start text-brand-700"><Plus size={14} /> New workspace</Link>
         </div>
       )}
