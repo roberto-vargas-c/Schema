@@ -324,8 +324,8 @@ export function MiroDialog({ boardId, q, at, onImport, onClose }: {
           <button type="button" className="btn-ghost p-1" onClick={onClose}><X size={18} /></button>
         </div>
         <p className="text-sm text-slate-600">
-          Brings over sticky notes, shapes, text, frames, cards, images, PDFs and other files, links and connectors with their positions and colors.
-          Drawings, tables, mind maps and comments aren&apos;t available through Miro&apos;s API.
+          Brings over sticky notes, shapes, text, frames, cards, mind maps, images, PDFs and other files, links, groups and connectors with their positions, sizes, rotation and colors.
+          Drawings, emoji and stamps, tables and comments aren&apos;t available through Miro&apos;s API.
         </p>
         <div>
           <label className="label" htmlFor="miro-link">Miro board link</label>

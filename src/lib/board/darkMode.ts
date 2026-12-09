@@ -120,9 +120,12 @@ export function forDark(el: BoardElement): BoardElement {
     const img = el as ImageElement;
     return img.darkSrc ? ({ ...img, src: img.darkSrc } as BoardElement) : el;
   }
-  let fill = el.fill, stroke = el.stroke;
+  let fill = el.fill, stroke = el.stroke, textColor = el.textColor;
   if (INK.has(el.type)) {
     stroke = darkInk(el.stroke);
+    // Text with a background (from Miro, say) gets a dark one, so its lifted ink stays readable; a connector's caption ink is lifted too.
+    if (el.type === "text" && el.fill && el.fill !== "transparent") fill = darkFill(el.fill);
+    if (el.type === "connector" && el.textColor) textColor = darkInk(el.textColor);
   } else if (FILLED.has(el.type)) {
     fill = darkFill(el.fill);
     // A band's outline matches its fill; keep it matching.
@@ -131,5 +134,5 @@ export function forDark(el: BoardElement): BoardElement {
     // Drawn on the dark surface by ElementNode; only the outline (a card's accent stays) needs to follow.
     if (el.type !== "card") stroke = darkOutline(el.stroke);
   }
-  return fill === el.fill && stroke === el.stroke ? el : { ...el, fill, stroke };
+  return fill === el.fill && stroke === el.stroke && textColor === el.textColor ? el : { ...el, fill, stroke, textColor };
 }

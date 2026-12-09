@@ -297,6 +297,8 @@ export interface CardElement extends BaseElement {
   assignee?: { id: string; name: string; color: string } | null;
   due?: string | null; // yyyy-mm-dd
   status: CardStatus;
+  /** Color of the bar on its left (a card imported from Miro keeps its theme); the status color when missing. */
+  accent?: string;
 }
 
 export interface TableElement extends BaseElement {

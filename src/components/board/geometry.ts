@@ -177,6 +177,25 @@ export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElemen
   return { points: hA ? [s.x, s.y, e.x, s.y, e.x, e.y] : [s.x, s.y, s.x, e.y, e.x, e.y], bezier: false };
 }
 
+/** The middle of a connector's drawn line (by length along a straight or elbow line; t = ½ on a curve), where its caption sits. */
+export function pathMiddle(points: number[], bezier: boolean): { x: number; y: number } {
+  if (bezier && points.length >= 8) {
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = points;
+    return { x: (x0 + 3 * x1 + 3 * x2 + x3) / 8, y: (y0 + 3 * y1 + 3 * y2 + y3) / 8 };
+  }
+  const segs: number[] = [];
+  for (let i = 0; i + 3 < points.length; i += 2) segs.push(Math.hypot(points[i + 2] - points[i], points[i + 3] - points[i + 1]));
+  let left = segs.reduce((a, b) => a + b, 0) / 2;
+  for (let k = 0; k < segs.length; k++) {
+    if (left <= segs[k] || k === segs.length - 1) {
+      const f = segs[k] ? Math.min(1, left / segs[k]) : 0, i = k * 2;
+      return { x: points[i] + (points[i + 2] - points[i]) * f, y: points[i + 1] + (points[i + 3] - points[i + 1]) * f };
+    }
+    left -= segs[k];
+  }
+  return { x: points[0] ?? 0, y: points[1] ?? 0 };
+}
+
 /**
  * Points along a connector's drawn line, for hit tests: the corners of a straight or elbow line,
  * and samples along a curved one (its control points can sit well off the curve).

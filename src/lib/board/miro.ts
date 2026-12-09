@@ -1,5 +1,7 @@
 // Turns Miro board items (REST API v2) into Schema elements, and Miro clipboard text into sticky notes.
-import { makeElement, type BoardElement, type ConnectorElement, type ImageElement, type ShapeElement } from "./types";
+import {
+  makeElement, newId, type BoardElement, type CardElement, type ConnectorElement, type ConnectorSide, type ImageElement, type ShapeElement, type TopicElement,
+} from "./types";
 
 /** A Miro board item as the REST API v2 returns it (only the fields we read). */
 export type MiroItem = {
@@ -12,14 +14,24 @@ export type MiroItem = {
   parent?: { id: string } | null;
 };
 
+/** Where a connector meets its item: percentages of the item's box ("50%", "0%"), as Miro sends them. */
+type MiroEnd = { id: string; position?: { x?: string | number; y?: string | number } };
+
 export type MiroConnector = {
   id: string;
   shape?: "straight" | "elbowed" | "curved";
-  startItem?: { id: string };
-  endItem?: { id: string };
-  style?: { strokeColor?: string; strokeWidth?: string; strokeStyle?: string; startStrokeCap?: string; endStrokeCap?: string };
-  captions?: { content?: string }[];
+  startItem?: MiroEnd;
+  endItem?: MiroEnd;
+  style?: {
+    strokeColor?: string; strokeWidth?: string; strokeStyle?: string; startStrokeCap?: string; endStrokeCap?: string;
+    /** Caption text color and size. */
+    color?: string; fontSize?: string;
+  };
+  captions?: { content?: string; position?: string }[];
 };
+
+/** A Miro group: the ids of the items in it (strings, or objects with an id, depending on the endpoint). */
+export type MiroGroup = { id: string; data?: { items?: (string | { id: string })[] }; items?: (string | { id: string })[] };
 
 /** Board id from a Miro link such as https://miro.com/app/board/uXjVN1234=/?share_link_id=… */
 export function miroBoardId(link: string): string | null {
@@ -55,7 +67,7 @@ const SHAPES: Record<string, ["rect" | "ellipse" | "diamond"] | ["shape", string
   flow_chart_merge: ["shape", "merge"], flow_chart_offpage_connector: ["shape", "off-page"], flow_chart_or: ["shape", "or"],
   flow_chart_summing_junction: ["shape", "summing"], flow_chart_note_square: ["shape", "annotation"],
   flow_chart_note_curly_left: ["shape", "brace-left"], flow_chart_note_curly_right: ["shape", "brace-right"],
-  flow_chart_predefined_process_2: ["shape", "predefined"],
+  flow_chart_predefined_process_2: ["shape", "predefined"], flow_chart_internal_storage: ["shape", "internal-storage"],
 };
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
@@ -64,6 +76,8 @@ const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 export function htmlToText(html: string | undefined): string {
   if (!html) return "";
   return html
+    // Numbered lists keep their numbers.
+    .replace(/<ol\b[^>]*>([\s\S]*?)<\/ol>/gi, (_, inner: string) => { let n = 0; return inner.replace(/<li\b[^>]*>/gi, () => `${++n}. `); })
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
     .replace(/<li[^>]*>/gi, "• ")
@@ -122,8 +136,8 @@ const MIRO_FONTS: Record<string, string> = {
   fredoka_one: "rounded", rammetto_one: "rounded", titan_one: "rounded",
 };
 const font = (f: string | undefined) => (f ? MIRO_FONTS[f] : undefined);
-const hAlign = (a: string | undefined) => (a === "left" || a === "right" || a === "center" ? a : undefined);
-const vAlign = (a: string | undefined) => (a === "top" || a === "middle" || a === "bottom" ? a : undefined);
+const hAlign = (a: string | undefined): "left" | "right" | "center" | undefined => (a === "left" || a === "right" || a === "center" ? a : undefined);
+const vAlign = (a: string | undefined): "top" | "middle" | "bottom" | undefined => (a === "top" || a === "middle" || a === "bottom" ? a : undefined);
 
 /** A Miro shape's look: fill, border (color, opacity, width, pattern) and text (color, size, font, alignment). */
 export function miroShapeStyle(s: Record<string, string | undefined>) {
@@ -197,11 +211,71 @@ function tableCells(d: Record<string, unknown> | undefined): string[][] | null {
   return all.map((r) => Array.from({ length: width }, (_, i) => r[i] ?? ""));
 }
 
+/** Leaves out keys whose value is undefined (Yjs can't store them, and defaults should stay implicit). */
+function defined<T extends Record<string, unknown>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** Miro rotates an item about its center; Schema about its top-left corner. Moves the corner so the center stays put. */
+function turnAboutCenter(el: BoardElement, deg: number) {
+  const r = (deg * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+  const cx = el.x + el.width / 2, cy = el.y + el.height / 2;
+  el.x = cx - ((el.width / 2) * cos - (el.height / 2) * sin);
+  el.y = cy - ((el.width / 2) * sin + (el.height / 2) * cos);
+  el.rotation = deg;
+}
+
+/** "50%" (or 0.5) -> 0.5; null when missing. */
+function fraction(v: string | number | undefined): number | null {
+  if (v === undefined || v === null || v === "") return null;
+  const n = parseFloat(String(v));
+  if (!Number.isFinite(n)) return null;
+  return String(v).includes("%") || n > 1 ? n / 100 : n;
+}
+
+/** The connection point at the middle of a side, when a connector end is on one. */
+function sideAt(fx: number, fy: number): ConnectorSide | undefined {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.03;
+  if (near(fx, 0.5) && near(fy, 0)) return "t";
+  if (near(fx, 1) && near(fy, 0.5)) return "r";
+  if (near(fx, 0.5) && near(fy, 1)) return "b";
+  if (near(fx, 0) && near(fy, 0.5)) return "l";
+  return undefined;
+}
+
 /**
  * Maps Miro items and connectors to elements with the content's top-left corner at (0, 0).
  * Miro positions are item centers; children of a frame are relative to the frame's top-left corner.
  */
-export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], more: { refs?: MiroItem[] } = {}): MiroImport {
+export function mapMiroBoard(
+  listed: MiroItem[], connectors: MiroConnector[],
+  more: { refs?: MiroItem[]; mindmap?: MiroItem[]; groups?: MiroGroup[] } = {},
+): MiroImport {
+  // Mind map nodes: the board listing says where they are, the (experimental) mind map listing what they say and
+  // which node each hangs from. A node's `parent` there is its parent node, not a frame.
+  const nodes = new Map((more.mindmap ?? []).map((n) => [n.id, n]));
+  const mindParent = new Map<string, string>();
+  for (const n of nodes.values()) if (n.parent?.id && n.parent.id !== n.id && nodes.has(n.parent.id)) mindParent.set(n.id, n.parent.id);
+  const items = listed.map((i) => {
+    const n = nodes.get(i.id);
+    if (!n) return i;
+    return { ...i, type: "mindmap_node", data: { ...i.data, ...n.data }, style: { ...i.style, ...n.style }, position: i.position ?? n.position, geometry: i.geometry ?? n.geometry };
+  });
+  const seen = new Set(listed.map((i) => i.id));
+  for (const n of nodes.values()) {
+    if (seen.has(n.id) || !n.position) continue;
+    items.push({ ...n, type: "mindmap_node", parent: n.parent?.id && nodes.has(n.parent.id) ? null : n.parent });
+  }
+
+  // Groups: every item of a Miro group gets the same group id, so they select and move together.
+  const groupOf = new Map<string, string>();
+  for (const g of more.groups ?? []) {
+    const ids = (g.data?.items ?? g.items ?? []).map((x) => (typeof x === "string" ? x : x?.id)).filter((x): x is string => !!x);
+    if (ids.length < 2) continue;
+    const gid = newId();
+    for (const id of ids) groupOf.set(id, gid);
+  }
+
   // `refs`: items fetched one by one because a connector ends on them, only used for where they are.
   const byId = new Map([...(more.refs ?? []), ...items].map((i) => [i.id, i]));
   const centers = new Map<string, { x: number; y: number }>();
@@ -226,8 +300,15 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
   const skipped: Record<string, number> = {};
   const placeholders: Record<string, number> = {};
   const idMap = new Map<string, string>();
-  // Frames first so they sit underneath their contents.
-  const ordered = [...items].sort((a, b) => Number(b.type === "frame") - Number(a.type === "frame"));
+  /** Each element's box before it was turned, and how far it was turned: where connectors meet it. */
+  const boxes = new Map<string, { x: number; y: number; width: number; height: number; rotation: number }>();
+  // Frames first so they sit underneath their contents, and a frame inside another frame above that one.
+  const depth = (it: MiroItem, d = 0): number => {
+    const p = it.parent?.id ? byId.get(it.parent.id) : undefined;
+    return p && d < 10 ? 1 + depth(p, d + 1) : 0;
+  };
+  const ordered = [...items].sort((a, b) =>
+    Number(b.type === "frame") - Number(a.type === "frame") || (a.type === "frame" && b.type === "frame" ? depth(a) - depth(b) : 0));
   let z = 1;
 
   // A data table Miro gives the cells of comes over whole, so its cell items are already in it.
@@ -245,10 +326,11 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
     switch (it.type) {
       case "sticky_note": {
         const g = at(200, 230);
-        el = makeElement("sticky", g.x, g.y, {
-          ...g, text, fill: STICKY_FILL[s.fillColor ?? ""] ?? STICKY_FILL.light_yellow, fontSize: Math.min(36, Math.max(12, g.width / 11)),
-          align: s.textAlign === "left" || s.textAlign === "right" ? s.textAlign : undefined,
-        });
+        el = makeElement("sticky", g.x, g.y, defined({
+          ...g, text, fill: STICKY_FILL[s.fillColor ?? ""] ?? color(s.fillColor, STICKY_FILL.light_yellow), fontSize: Math.min(36, Math.max(12, g.width / 11)),
+          align: hAlign(s.textAlign) === "center" ? undefined : hAlign(s.textAlign),
+          valign: vAlign(s.textAlignVertical) === "middle" ? undefined : vAlign(s.textAlignVertical),
+        }));
         break;
       }
       case "shape": {
@@ -280,8 +362,19 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       case "card":
       case "app_card": {
         const g = at(320, 120);
-        const desc = htmlToText(it.data?.description);
-        el = makeElement("card", g.x, g.y, { ...g, text: [htmlToText(it.data?.title), desc].filter(Boolean).join("\n") || "Card" });
+        const d = it.data ?? {};
+        const desc = htmlToText(d.description);
+        // App cards: the fields an app shows under the title ("Status: Open", "Owner: Ana").
+        const fields = Array.isArray(d.fields)
+          ? (d.fields as { value?: string; tooltip?: string }[]).map((f) => [f?.tooltip, f?.value].filter((v) => typeof v === "string" && v.trim()).map((v) => htmlToText(v)).join(": ")).filter(Boolean)
+          : [];
+        const due = typeof d.dueDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(d.dueDate) ? d.dueDate.slice(0, 10) : undefined;
+        // A card's color is its theme (the bar on its left); an app card's is its fill.
+        const accent = s.cardTheme ?? s.fillColor;
+        el = makeElement("card", g.x, g.y, defined({
+          ...g, text: [htmlToText(it.data?.title), desc, fields.join(" · ")].filter(Boolean).join("\n") || "Card",
+          due, accent: accent && /^#[0-9a-f]{3,8}$/i.test(accent) ? accent : undefined,
+        }) as Partial<CardElement>);
         break;
       }
       case "image": {
@@ -330,11 +423,31 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
         el = makeElement("table", g.x, g.y, { ...g, cells, header: true });
         break;
       }
+      case "preview": {
+        // A link preview: Miro gives its link.
+        const url = typeof it.data?.url === "string" && /^https?:\/\//i.test(it.data.url) ? it.data.url : "";
+        if (!url) break;
+        const g = at(360, 120);
+        el = makeElement("embed", g.x, g.y, { ...g, width: Math.max(g.width, 240), height: Math.max(g.height, 100) });
+        Object.assign(el, { url });
+        break;
+      }
       case "mindmap_node": {
-        const t = anyText(it.data) || htmlToText((it.data?.nodeView as { data?: { content?: string } } | undefined)?.data?.content);
+        const view = (it.data?.nodeView ?? {}) as { data?: { content?: string }; style?: Record<string, string | undefined> };
+        const t = htmlToText(view.data?.content) || anyText(it.data);
         if (!t) break;
-        const g = textBox(at(160, 50), t, 16);
-        el = makeElement("text", g.x, g.y, { ...g, text: t, fontSize: 16, stroke: "#111827", fill: "transparent", align: "center" });
+        const vs = view.style ?? {};
+        const fs = num(vs.fontSize ?? s.fontSize, 14);
+        const longest = Math.max(...t.split("\n").map((l) => l.length));
+        const g = at(Math.max(80, longest * fs * 0.6 + 32), t.split("\n").length * fs * 1.25 + 24);
+        const nodeColor = color(s.nodeColor, "#1a1a1a");
+        const isRoot = !mindParent.has(it.id);
+        // Miro draws a node as its words in an outline of the branch color, filled only when it says so.
+        const fill = withOpacity(color(vs.fillColor, nodeColor), Math.min(1, num0(vs.fillOpacity, 0)));
+        el = makeElement("topic", g.x, g.y, defined({
+          ...g, text: t, fontSize: fs, stroke: nodeColor, fill: isRoot && fill !== "transparent" ? fill : "#ffffff",
+          textColor: vs.color ? color(vs.color, "#1a1a1a") : undefined,
+        }));
         break;
       }
     }
@@ -356,17 +469,49 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       }
     }
     if (!el) { skipped[it.type] = (skipped[it.type] ?? 0) + 1; continue; }
-    if (it.geometry?.rotation) el.rotation = it.geometry.rotation;
+    const rotation = it.geometry?.rotation ?? 0;
+    boxes.set(el.id, { x: el.x, y: el.y, width: el.width, height: el.height, rotation });
+    if (rotation) turnAboutCenter(el, rotation);
+    const gid = groupOf.get(it.id);
+    if (gid) el.groupId = gid;
     if (el.type !== "frame") el.z = z++;
     idMap.set(it.id, el.id);
     elements.push(el);
   }
 
+  // Mind maps: topics know their root and how deep they are, and a curved line joins each to its parent.
+  const topicOf = (id: string) => elements.find((e) => e.id === idMap.get(id)) as TopicElement | undefined;
+  for (const id of nodes.keys()) {
+    const t = topicOf(id);
+    if (!t || t.type !== "topic") continue;
+    let root = id, level = 0;
+    while (mindParent.has(root) && level < 50) { root = mindParent.get(root)!; level++; }
+    t.root = idMap.get(root) ?? t.id;
+    t.level = level;
+  }
+  for (const [child, parent] of mindParent) {
+    const a = topicOf(parent), b = topicOf(child);
+    if (!a || !b) continue;
+    const link = makeElement("connector", 0, 0) as ConnectorElement;
+    Object.assign(link, {
+      width: 0, height: 0, z: z++, stroke: b.stroke, arrowEnd: false, arrowStart: false, style: "curved",
+      from: { id: a.id, x: a.x + a.width / 2, y: a.y + a.height / 2 }, to: { id: b.id, x: b.x + b.width / 2, y: b.y + b.height / 2 },
+    });
+    elements.push(link);
+  }
+
   for (const cn of connectors) {
     // An end on an item we couldn't bring over (a drawing, say) stays where that item was, unattached.
-    const end = (ref: { id: string } | undefined): { id?: string; x: number; y: number } | null => {
+    // An end on the middle of a side stays on that side's connection point, as in Miro.
+    const end = (ref: MiroEnd | undefined): ConnectorElement["from"] | null => {
       const id = ref?.id ? idMap.get(ref.id) : undefined;
-      if (id) { const e = elements.find((x) => x.id === id)!; return { id, x: e.x + e.width / 2, y: e.y + e.height / 2 }; }
+      if (id) {
+        const b = boxes.get(id)!;
+        const fx = fraction(ref?.position?.x), fy = fraction(ref?.position?.y);
+        const side = !b.rotation && fx !== null && fy !== null ? sideAt(fx, fy) : undefined;
+        const at = !b.rotation && fx !== null && fy !== null ? { x: b.x + fx * b.width, y: b.y + fy * b.height } : { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+        return side ? { id, ...at, side } : { id, ...at };
+      }
       const raw = ref?.id ? byId.get(ref.id) : undefined;
       return raw ? centerOf(raw) : null;
     };
@@ -383,8 +528,16 @@ export function mapMiroBoard(items: MiroItem[], connectors: MiroConnector[], mor
       arrowStart: !!s.startStrokeCap && s.startStrokeCap !== "none",
       style: cn.shape === "curved" ? "curved" : cn.shape === "elbowed" ? "elbow" : "straight",
       pattern: s.strokeStyle === "dashed" ? "dashed" : s.strokeStyle === "dotted" ? "dotted" : "solid",
-      text: cn.captions?.map((x) => htmlToText(x.content)).filter(Boolean).join(" ") || undefined,
     });
+    // Miro's lines are 1 thick unless set otherwise; 2 is ours, so that one is left implicit.
+    const weight = num(s.strokeWidth, 1);
+    if (weight !== 2) el.weight = weight;
+    const caption = cn.captions?.map((x) => htmlToText(x.content)).filter(Boolean).join(" ");
+    if (caption) {
+      el.text = caption;
+      if (s.fontSize) el.fontSize = num(s.fontSize, 14);
+      if (s.color) el.textColor = color(s.color, "#1a1a1a");
+    }
     elements.push(el);
   }
 
