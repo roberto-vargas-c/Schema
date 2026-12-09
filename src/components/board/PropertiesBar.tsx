@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check } from "lucide-react";
 import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
+import { copyText, useBoardColors } from "./boardColors";
+import { hexText, rgbOf, rgbText, swatchPatch } from "@/lib/board/palette";
 import { QUALITIES, type Quality } from "./imageQuality";
 import { CARD_STATUS } from "./ElementNode";
 import type { BoardApi } from "./useBoard";
@@ -34,6 +36,8 @@ export function PropertiesBar({
   calendar?: { view: "month" | "week"; label: string; showsToday: boolean; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
 }) {
   const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
+  const boardColors = useBoardColors(all);
+  const [copied, setCopied] = useState<string | null>(null);
   const [paintTarget, setPaintTarget] = useState<"header" | "row" | "col" | "cell">("header");
   const [open, setOpenRaw] = useState<string | null>(null);
   const setOpen = (v: string | null) => { setOpenRaw(v); setWheelFor(null); };
@@ -51,7 +55,10 @@ export function PropertiesBar({
   if (!selected.length) return null;
   const types = new Set(selected.map((s) => s.type));
   const only = (t: BoardElement["type"]) => types.size === 1 && types.has(t);
-  const setAll = (patch: Partial<BoardElement>) => api.updateMany(selected.map((s) => ({ id: s.id, patch })));
+  // A swatch's label and values follow its fill.
+  const setAll = (patch: Partial<BoardElement>) => api.updateMany(selected.map((s) => ({
+    id: s.id, patch: s.meta?.swatch && patch.fill ? { ...patch, ...swatchPatch(patch.fill), meta: { ...s.meta, ...swatchPatch(patch.fill).meta } } : patch,
+  })));
   const zs = all.map((e) => e.z);
   const front = () => { let z = Math.max(...zs); api.updateMany(selected.map((s) => ({ id: s.id, patch: { z: ++z } }))); };
   const back = () => { let z = Math.min(...zs); api.updateMany(selected.map((s) => ({ id: s.id, patch: { z: --z } }))); };
@@ -65,6 +72,8 @@ export function PropertiesBar({
     <button key={c} onClick={onClick} className={`h-6 w-6 rounded-full border ${active ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`} style={{ background: c }} title={c} />
   );
   const first = selected[0];
+  // Color swatches: their HEX and RGB copy from the bar.
+  const swatches = selected.filter((e) => e.meta?.swatch);
   const custom = (key: "fill" | "stroke", list: string[]) => {
     const v = first[key];
     const isCustom = v.startsWith("#") && !list.includes(v);
@@ -150,12 +159,38 @@ export function PropertiesBar({
           {sep}
         </>
       )}
+      {swatches.length > 0 && swatches.length === selected.length && (
+        <>
+          {(["hex", "rgb"] as const).map((k) => {
+            const values = swatches.map((e) => { const rgb = rgbOf(e.fill) ?? e.meta!.swatch!.rgb; return k === "hex" ? hexText(e.fill) : rgbText(rgb); });
+            const text = values.join("\n");
+            return (
+              <button key={k} className="flex max-w-[11rem] items-center gap-1.5 rounded-md px-2 py-1 font-mono text-xs hover:bg-slate-100"
+                title={`Copy ${values.length > 1 ? `${values.length} ${k.toUpperCase()} values` : text}`}
+                onClick={async () => { if (await copyText(text)) { setCopied(k); setTimeout(() => setCopied((c) => (c === k ? null : c)), 1500); } }}>
+                {copied === k ? <Check size={13} className="shrink-0 text-brand-600" /> : <Copy size={13} className="shrink-0 text-slate-400" />}
+                <span className="truncate">{copied === k ? "Copied" : values.length > 1 ? `${values.length} × ${k.toUpperCase()}` : values[0]}</span>
+              </button>
+            );
+          })}
+          {sep}
+        </>
+      )}
       {(showFill || showStroke || !only("connector")) && (
         <Drop id="color" open={open} setOpen={setOpen} title="Color and transparency"
           trigger={<span className="relative block h-5 w-5 rounded-full border border-slate-300" style={{ background: showFill ? first.fill : "transparent", boxShadow: showStroke ? `inset 0 0 0 3px ${first.stroke}` : undefined }} />}>
           <div className="w-64 space-y-1 p-1">
             {showFill && (<>{label("Fill")}<div className="flex flex-wrap items-center gap-1.5 px-2">{fillColors.map((c) => sw(c, first.fill === c, () => setAll({ fill: c })))}{custom("fill", fillColors)}</div></>)}
             {showStroke && (<>{label(only("text") ? "Text color" : "Line color")}<div className="flex flex-wrap items-center gap-1.5 px-2">{STROKES.map((c) => sw(c, first.stroke === c, () => setAll({ stroke: c })))}{custom("stroke", STROKES)}</div></>)}
+            {boardColors.length > 0 && (showFill || showStroke) && (<>{label("Board colors")}
+              <div className="flex flex-wrap items-center gap-1.5 px-2">
+                {boardColors.map((c) => (
+                  <button key={c} title={`${hexText(c)}: ${showFill ? "fill" : "line color"}${showFill && showStroke ? " (Shift: line color)" : ""}`}
+                    onClick={(e) => setAll(showFill && !(e.shiftKey && showStroke) ? { fill: c } : { stroke: c })}
+                    className={`h-6 w-6 rounded-md border ${(showFill ? first.fill : first.stroke).toLowerCase() === c ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}
+                    style={{ background: c }} />
+                ))}
+              </div></>)}
             {wheelFor && <div className="px-2 pt-2"><ColorWheel value={first[wheelFor].startsWith("#") ? first[wheelFor] : "#111827"} onChange={(c) => setAll({ [wheelFor]: c })} /></div>}
             {drawingsOnly && thickness(true)}
             {!only("connector") && (<>{label("Transparency")}

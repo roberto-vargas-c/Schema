@@ -12,6 +12,7 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "typecheck": "tsc --noEmit && tsc --noEmit -p cloudflare",
+    "test": "tsx --test tests/*.test.ts",
     "lint": "tsc --noEmit && tsc --noEmit -p cloudflare",
     "postinstall": "node scripts/copy-pdf-worker.mjs",
     "cf:build": "prisma generate && opennextjs-cloudflare build",

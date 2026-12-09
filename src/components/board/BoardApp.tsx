@@ -21,6 +21,8 @@ import { mapCaption, renderSiteMap, type SiteView } from "@/lib/board/siteMap";
 import { BubblePanel } from "./plugins/BubblePanel";
 import { RoomsPanel } from "./plugins/RoomsPanel";
 import { MaterialsPanel } from "./plugins/MaterialsPanel";
+import { SwatchesPanel } from "./plugins/SwatchesPanel";
+import { useBoardColors } from "./boardColors";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
 import { RenderPanel } from "./plugins/RenderPanel";
@@ -1227,6 +1229,7 @@ export function BoardApp(p: BoardAppProps) {
     focus: (els) => { const b = unionRect(els.map(elBounds)); if (b && canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); },
     place: (els, o) => { if (els.length) { setPlacingState({ el: els[0], with: els.slice(1), ...o }); setSelection([]); setTool("select"); } },
   } : null;
+  const boardColorList = useBoardColors(elements);
   const [moreOpen, setMoreOpen] = useState(false);
   const isPhone = useIsPhone();
   const dark = useDarkMode();
@@ -1977,7 +1980,7 @@ export function BoardApp(p: BoardAppProps) {
           width={tipWidths[activeTip]} setWidth={(w) => setTipWidths((m) => ({ ...m, [activeTip]: w }))}
           smoothing={prefs.penSmoothing} setSmoothing={(v) => setPref("penSmoothing", v)}
           pressure={prefs.penPressure} setPressure={(v) => setPref("penPressure", v)}
-          eraserMode={prefs.eraserMode} setEraserMode={(v) => setPref("eraserMode", v)} />
+          eraserMode={prefs.eraserMode} setEraserMode={(v) => setPref("eraserMode", v)} boardColors={boardColorList} />
       ) : (
         <PenMenuButton tip={tool === "eraser" ? "eraser" : activeTip} color={penColor} onOpen={() => setPenMenuOpen(true)} />
       ))}
@@ -2117,7 +2120,8 @@ export function BoardApp(p: BoardAppProps) {
               : plugin === "crit" ? <CritPanel ctx={pluginCtx} onClose={() => setPlugin(null)} onPresent={() => { setPlugin(null); startPresenting(false); }} />
                 : plugin === "precedents" ? <PrecedentsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
                   : plugin === "render" ? <RenderPanel ctx={pluginCtx} query={q} onClose={() => setPlugin(null)} />
-                    : plugin === "movies" ? <MoviesPanel ctx={pluginCtx} share={p.shareToken} onClose={() => setPlugin(null)} /> : null
+                    : plugin === "movies" ? <MoviesPanel ctx={pluginCtx} share={p.shareToken} onClose={() => setPlugin(null)} />
+                      : plugin === "swatches" ? <SwatchesPanel ctx={pluginCtx} onClose={() => setPlugin(null)} /> : null
       )}
       {plugin === "site" && canEdit && !presenting && (
         <SitePanel upload={uploadBlob} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }} onClose={() => setPlugin(null)}

@@ -110,9 +110,13 @@ export function PluginPanel({ icon: Icon, title, onClose, children }: { icon: Lu
  * A titled part of a plug-in panel. On a phone the secondary ones (divided) start folded to their title, so the panel stays
  * short; a tap opens them.
  */
-export function Section({ title, hint, children, divided }: { title: string; hint?: ReactNode; children?: ReactNode; divided?: boolean }) {
+export function Section({ title, hint, children, divided, unfolded }: {
+  title: string; hint?: ReactNode; children?: ReactNode; divided?: boolean;
+  /** A divided section that starts open on a phone too. */
+  unfolded?: boolean;
+}) {
   const phone = usePhone();
-  const [open, setOpen] = useState(!divided);
+  const [open, setOpen] = useState(!divided || !!unfolded);
   const folded = phone && !open;
   return (
     <section className={`space-y-2 ${divided ? "border-t border-slate-100 pt-3" : ""}`}>

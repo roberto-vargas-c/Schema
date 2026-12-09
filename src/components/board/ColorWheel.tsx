@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Pipette } from "lucide-react";
+import { rememberColors } from "./boardColors";
 
 // ── Color math ──
 function hexToRgb(hex: string) {
@@ -98,6 +99,7 @@ export function ColorWheel({ value, onChange }: { value: string; onChange: (hex:
       if (!rgb) rgb = hexToRgb(getComputedStyle(canvases[0].parentElement!).backgroundColor.match(/\d+/g)?.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("") ?? "") ?? { r: 248, g: 250, b: 252 };
       const c = rgbToHsv(rgb.r, rgb.g, rgb.b);
       commit(c.h, c.s, c.v);
+      rememberColors(toHex(rgb.r, rgb.g, rgb.b));
       setSampling(false);
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSampling(false); };
@@ -112,7 +114,7 @@ export function ColorWheel({ value, onChange }: { value: string; onChange: (hex:
       const ED = (window as unknown as { EyeDropper: new () => { open(): Promise<{ sRGBHex: string }> } }).EyeDropper;
       const { sRGBHex } = await new ED().open();
       const rgb = hexToRgb(sRGBHex) ?? (() => { const m = sRGBHex.match(/\d+/g); return m ? { r: +m[0], g: +m[1], b: +m[2] } : null; })();
-      if (rgb) { const c = rgbToHsv(rgb.r, rgb.g, rgb.b); commit(c.h, c.s, c.v); }
+      if (rgb) { const c = rgbToHsv(rgb.r, rgb.g, rgb.b); commit(c.h, c.s, c.v); rememberColors(toHex(rgb.r, rgb.g, rgb.b)); }
     } catch { /* cancelled */ }
   };
 
