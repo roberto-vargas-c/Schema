@@ -92,8 +92,11 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
       <div className="flex items-start gap-1.5 border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
         <Cable size={13} className="mt-0.5 shrink-0" />
         <span className="min-w-0 flex-1">
-          {mcpServers.length ? <>Can use {mcpServers.join(", ")}. </> : "No MCP servers connected. "}
-          {mcpHref && <a href={mcpHref} className="text-brand-700 underline">MCP connections</a>}
+          {mcpServers.length ? (
+            <>Can also look things up in {mcpServers.join(", ")}. {mcpHref && <a href={`${mcpHref}#servers`} className="text-brand-700 underline">Manage</a>}</>
+          ) : (
+            <>Reads this board. To let it look things up in other tools too, {mcpHref ? <a href={`${mcpHref}#servers`} className="text-brand-700 underline">add MCP servers for the chat</a> : "a workspace admin can add MCP servers for the chat"}.</>
+          )}
         </span>
         {turns.length > 0 && (
           <button className="flex shrink-0 items-center gap-1 hover:text-slate-800" disabled={busy} title="Start a new chat"

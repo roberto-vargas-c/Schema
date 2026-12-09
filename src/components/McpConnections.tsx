@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Bot, Cable, Check, CheckCircle2, Copy, KeyRound, Plug, RefreshCw, Trash2, TriangleAlert, Wrench } from "lucide-react";
 import { ActionForm } from "@/components/ActionForm";
 import { AiToolGallery } from "@/components/AiToolGallery";
+import { SuggestedServers } from "@/components/SuggestedServers";
 import { addMcpServer, removeMcpServer, setMcpServerEnabled, setMcpServerToken, testMcpServer } from "@/app/actions/mcp";
 import { disconnectMcpGrant } from "@/app/actions/mcpOauth";
 
@@ -28,20 +29,21 @@ export function McpConnections({ wid, canManage, aiReady, servers, max, serverUr
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold"><Cable size={22} className="text-brand-600" /> MCP connections</h1>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            MCP (Model Context Protocol) connects AI to tools and data. Here it works both ways: AI assist on your boards can use
-            other MCP servers, and AI assistants such as Claude can use your boards.
+            MCP (Model Context Protocol) connects AI to tools and data. Here it works both ways, and each way is set up on its own:
+            <b> AI tools such as Claude can use your boards</b>, and <b>the chat on your boards can use other tools</b>.
           </p>
         </div>
       </div>
 
       <AssistantsSection serverUrl={serverUrl} grants={grants} />
 
-      <div className="flex flex-wrap items-end justify-between gap-4 border-t border-slate-200 pt-6">
+      <div id="servers" className="flex scroll-mt-6 flex-wrap items-end justify-between gap-4 border-t border-slate-200 pt-6">
         <div>
-          <h2 className="text-lg font-semibold">MCP servers your boards can use</h2>
+          <h2 className="text-lg font-semibold">MCP servers the board chat can use</h2>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Connect MCP servers such as your project documents, a product catalog or a planning database.
-            Then <b>Ask</b> in AI assist on any board in this workspace can look things up with their tools and put the answer on the board.
+            Connect MCP servers such as web search, your project documents, a product catalog or a planning database.
+            Then the <b>Chat</b> in the AI panel on any board in this workspace can look things up with their tools.
+            Connecting Claude or another AI tool above doesn&apos;t add servers here; this is the other direction.
           </p>
         </div>
         <p className="text-sm text-slate-500"><b className="text-slate-800">{on}</b> of {servers.length} in use</p>
@@ -63,6 +65,8 @@ export function McpConnections({ wid, canManage, aiReady, servers, max, serverUr
           {servers.map((s) => <ServerCard key={s.id} wid={wid} s={s} canManage={canManage} />)}
         </ul>
       )}
+
+      {canManage && servers.length < max && <SuggestedServers wid={wid} have={servers.map((s) => s.url)} />}
 
       {canManage && (servers.length < max ? (
         <section className="card space-y-3 p-5">
@@ -95,7 +99,7 @@ export function McpConnections({ wid, canManage, aiReady, servers, max, serverUr
       ))}
 
       <p className="text-xs text-slate-400">
-        When someone uses Ask, their question and the text of the items they selected go to Anthropic&apos;s Claude, which calls the
+        When someone uses the chat, their messages and the board&apos;s text go to Anthropic&apos;s Claude, which calls the
         connected servers&apos; tools from Anthropic&apos;s side. Connect only servers your studio trusts with that.
       </p>
     </div>
@@ -131,6 +135,9 @@ function AssistantsSection({ serverUrl, grants }: { serverUrl: string; grants: M
 
       <div className="space-y-2 border-t border-slate-100 pt-3">
         <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Your connected assistants</div>
+        <p className="text-xs text-slate-500">
+          These use your boards from their own apps. The chat on your boards doesn&apos;t use them; it uses the <a href="#servers" className="text-brand-700 underline">MCP servers below</a>.
+        </p>
         {grants.length === 0 ? (
           <p className="text-sm text-slate-500">None yet.</p>
         ) : (
