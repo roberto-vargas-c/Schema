@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { makePrisma } from "../src/lib/prismaClient";
 import { INTERNAL_HEADER, internalKey, sameString, verifyRealtime } from "../src/lib/token";
 import type { BoardElement } from "../src/lib/board/types";
-import type { BoardChange } from "../src/lib/board/drop";
+import { readDropAt, type BoardChange } from "../src/lib/board/drop";
 
 /** The name an app works under on the board (e.g. "Claude"), shown on its cursor. */
 const agentName = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : undefined);
@@ -40,10 +40,10 @@ export class BoardRoom extends DurableObject<Env> {
   /** Elements from another app (POST /drop/<boardId> from the web app, never from the outside: the Worker only routes /realtime/). */
   private async drop(req: Request, boardId: string) {
     if (!sameString(req.headers.get(INTERNAL_HEADER) ?? "", await internalKey())) return new Response("Not allowed", { status: 403 });
-    const body = (await req.json().catch(() => null)) as { elements?: BoardElement[]; agent?: unknown } | null;
+    const body = (await req.json().catch(() => null)) as { elements?: BoardElement[]; agent?: unknown; at?: unknown } | null;
     if (!Array.isArray(body?.elements)) return new Response("Bad request", { status: 400 });
     const room = await this.getRoom(boardId);
-    const area = await room.drop(body.elements, agentName(body.agent));
+    const area = await room.drop(body.elements, agentName(body.agent), readDropAt(body.at));
     // Nobody has the board open: the room was only loaded for this, so let it go.
     if (this.peers.size === 0) { room.destroy(); this.room = null; }
     return Response.json(area);

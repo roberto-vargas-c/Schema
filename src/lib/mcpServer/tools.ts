@@ -89,7 +89,8 @@ function boardText(title: string, id: string, content: Uint8Array | null, layout
   const line = (e: BoardElement) => {
     const t = itemText(e, doc).trim();
     const at = layout ? ` (at ${Math.round(e.x)}, ${Math.round(e.y)}; ${Math.round(e.width)}×${Math.round(e.height)}${e.locked ? "; locked" : ""})` : "";
-    return t || layout ? `- [${e.type} ${e.id}]${at} ${t.replace(/\n/g, "\n  ")}` : null;
+    const day = e.meta?.day ? ` (on calendar ${e.meta.day.cal}, ${e.meta.day.date})` : "";
+    return t || layout ? `- [${e.type} ${e.id}]${at}${day} ${t.replace(/\n/g, "\n  ")}` : null;
   };
   const out: string[] = [`# ${title}`, boardUrl(id), ""];
   const placed = new Set<string>();
@@ -123,6 +124,15 @@ function stickyFrame(notes: string[], title: string, color: number, author: Call
 // ── The tools ────────────────────────────────────────────────────────────────
 
 const ListArgs = z.object({ query: z.string().trim().max(120).optional() });
+/** Optional x and y of where to put what a tool adds (its top-left corner, in board units). */
+export const At = { x: z.number().finite().min(-1e6).max(1e6).optional(), y: z.number().finite().min(-1e6).max(1e6).optional() };
+export const atProps = {
+  x: { type: "number", description: "Left edge of what's added, in board units (read_board with layout: true shows where things are). Right of everything on the board when left out." },
+  y: { type: "number", description: "Top edge of what's added, in board units. Level with the top of the board's contents when left out." },
+};
+export const atOf = (a: { x?: number; y?: number }) => (a.x === undefined && a.y === undefined ? undefined : { x: a.x, y: a.y });
+export const where = (area: { x: number; y: number }) => ` at (${Math.round(area.x)}, ${Math.round(area.y)})`;
+
 const ReadArgs = z.object({ board_id: z.string().min(1).max(60), layout: z.boolean().optional() });
 const CreateArgs = z.object({ workspace_id: z.string().min(1).max(60), title: z.string().trim().min(1).max(120), template: z.string().max(40).optional() });
 const StickyArgs = z.object({
@@ -130,8 +140,9 @@ const StickyArgs = z.object({
   notes: z.array(z.string().trim().min(1).max(500)).min(1).max(50),
   frame_title: z.string().trim().max(120).optional(),
   color: z.enum(Object.keys(COLORS) as [keyof typeof COLORS, ...(keyof typeof COLORS)[]]).optional(),
+  ...At,
 });
-const TextArgs = z.object({ board_id: z.string().min(1).max(60), text: z.string().trim().min(1).max(8000), title: z.string().trim().max(200).optional() });
+const TextArgs = z.object({ board_id: z.string().min(1).max(60), text: z.string().trim().min(1).max(8000), title: z.string().trim().max(200).optional(), ...At });
 
 export type Tool = {
   name: string; title: string; description: string;
@@ -213,7 +224,7 @@ export const TOOLS: Tool[] = [
   {
     name: "add_sticky_notes",
     title: "Add sticky notes",
-    description: "Adds sticky notes to a Schema whiteboard, in a grid inside a new frame placed next to what is already there. Keep each note short (a few words to a sentence).",
+    description: "Adds sticky notes to a Schema whiteboard, in a grid inside a new frame placed next to what is already there (or at x, y). Keep each note short (a few words to a sentence).",
     inputSchema: {
       type: "object",
       properties: {
@@ -221,6 +232,7 @@ export const TOOLS: Tool[] = [
         notes: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "One string per sticky note" },
         frame_title: { type: "string", description: "Name of the frame around the notes" },
         color: { type: "string", enum: Object.keys(COLORS), description: "Sticky note color; yellow when left out" },
+        ...atProps,
       },
       required: ["board_id", "notes"], additionalProperties: false,
     },
@@ -229,21 +241,22 @@ export const TOOLS: Tool[] = [
       const a = parse(StickyArgs, args);
       const board = await boardFor(caller, a.board_id, true);
       const els = stickyFrame(a.notes, a.frame_title || `From ${caller.client}`, COLORS[a.color ?? "yellow"], caller.user);
-      await dropOnBoard(board.id, els, caller.client);
+      const area = await dropOnBoard(board.id, els, caller.client, atOf(a));
       await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, notes: a.notes.length });
-      return `Added ${a.notes.length} sticky note${a.notes.length === 1 ? "" : "s"} to “${board.title}”, in the frame “${els[0].text}”: ${boardUrl(board.id)}`;
+      return `Added ${a.notes.length} sticky note${a.notes.length === 1 ? "" : "s"} to “${board.title}”, in the frame “${els[0].text}” [${els[0].id}]${where(area)}: ${boardUrl(board.id)}`;
     },
   },
   {
     name: "add_text",
     title: "Add a text block",
-    description: "Adds a block of text (for example a summary, a brief or meeting notes) to a Schema whiteboard, next to what is already there. Plain text; lines starting with \"- \" read as a list.",
+    description: "Adds a block of text (for example a summary, a brief or meeting notes) to a Schema whiteboard, next to what is already there (or at x, y). Plain text; lines starting with \"- \" read as a list.",
     inputSchema: {
       type: "object",
       properties: {
         board_id: { type: "string", description: "From list_boards" },
         text: { type: "string", description: "The text to add" },
         title: { type: "string", description: "A heading put above the text" },
+        ...atProps,
       },
       required: ["board_id", "text"], additionalProperties: false,
     },
@@ -254,9 +267,9 @@ export const TOOLS: Tool[] = [
       const lines = [...(a.title ? [a.title, ""] : []), ...a.text.split("\n")];
       const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0);
       const el = makeElement("text", 0, 0, { width: 460, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a", author: { id: caller.user.id, name: caller.user.name } });
-      await dropOnBoard(board.id, [el], caller.client);
+      const area = await dropOnBoard(board.id, [el], caller.client, atOf(a));
       await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, text: true });
-      return `Added the text to “${board.title}”: ${boardUrl(board.id)}`;
+      return `Added the text [${el.id}] to “${board.title}”${where(area)}: ${boardUrl(board.id)}`;
     },
   },
 ];

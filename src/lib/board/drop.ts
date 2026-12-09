@@ -6,8 +6,21 @@ type Pt = { x: number; y: number };
 /** Space left between what is already on the board and what an app adds. */
 const GAP = 200;
 
-/** Where dropElements puts what it adds: right of everything on the board, top-aligned with it. */
-export function dropOrigin(doc: Y.Doc) {
+/** Where on the board to put what's added: its top-left corner, either coordinate (or both) chosen by the app. */
+export type DropAt = { x?: number; y?: number };
+
+/** A DropAt from a request body: only finite numbers count; undefined when neither coordinate is given. */
+export function readDropAt(v: unknown): DropAt | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const { x, y } = v as Record<string, unknown>;
+  const at: DropAt = {};
+  if (typeof x === "number" && Number.isFinite(x)) at.x = x;
+  if (typeof y === "number" && Number.isFinite(y)) at.y = y;
+  return at.x === undefined && at.y === undefined ? undefined : at;
+}
+
+/** Where dropElements puts what it adds: right of everything on the board, top-aligned with it, unless `at` says where. */
+export function dropOrigin(doc: Y.Doc, at?: DropAt) {
   let maxX = -Infinity, minY = Infinity, maxZ = 0;
   doc.getMap<BoardElement>("elements").forEach((e) => {
     if (!e || typeof e.x !== "number") return;
@@ -15,17 +28,17 @@ export function dropOrigin(doc: Y.Doc) {
     minY = Math.min(minY, e.y);
     if (e.type !== "frame") maxZ = Math.max(maxZ, e.z || 0);
   });
-  return { x: Number.isFinite(maxX) ? maxX + GAP : 0, y: Number.isFinite(minY) ? minY : 0, maxZ };
+  return { x: at?.x ?? (Number.isFinite(maxX) ? maxX + GAP : 0), y: at?.y ?? (Number.isFinite(minY) ? minY : 0), maxZ };
 }
 
 /**
  * Adds elements laid out from (0, 0) to a board document, to the right of everything already on it (top-aligned with it),
  * and above it in stacking order (frames stay behind). Used for what other apps send in, such as Keystone's sheets and views.
- * Returns the area the new elements take.
+ * With `at`, their (0, 0) goes there instead. Returns the area the new elements take.
  */
-export function dropElements(doc: Y.Doc, elements: BoardElement[]) {
+export function dropElements(doc: Y.Doc, elements: BoardElement[], at?: DropAt) {
   const map = doc.getMap<BoardElement>("elements");
-  const { x: dx, y: dy, maxZ } = dropOrigin(doc);
+  const { x: dx, y: dy, maxZ } = dropOrigin(doc, at);
   const base = Math.max(maxZ, Date.now());
   let w = 0, h = 0;
   doc.transact(() => {

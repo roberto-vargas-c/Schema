@@ -4,7 +4,8 @@ import { z } from "zod";
 import { elementsMap } from "@/lib/board/doc";
 import { changeOnBoard } from "@/lib/boardDrop";
 import { audit } from "@/lib/audit";
-import { STICKY_COLORS, type BoardElement } from "@/lib/board/types";
+import { STICKY_COLORS, type BoardElement, type CalendarElement } from "@/lib/board/types";
+import { isDay, layoutDays, periodStart } from "@/lib/board/calendar";
 import type { BoardChange } from "@/lib/board/drop";
 import { COLORS, ToolError, boardFor, boardUrl, parse, type Caller, type Tool } from "./tools";
 
@@ -33,15 +34,22 @@ const UpdateArgs = z.object({
     status: z.enum(["todo", "doing", "done", "blocked"]).optional(),
     width: z.number().finite().min(20).max(20000).optional(),
     height: z.number().finite().min(20).max(20000).optional(),
+    fill: z.string().regex(/^(#[0-9a-fA-F]{6}|transparent)$/, "use #rrggbb or transparent").optional(),
+    text_color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb").optional(),
+    calendar_date: z.string().refine(isDay, "use YYYY-MM-DD").optional(),
+    calendar_view: z.enum(["month", "week"]).optional(),
   })).min(1).max(50),
 });
 const DeleteArgs = z.object({ board_id: BoardId, item_ids: z.array(id).min(1).max(100) });
+
+/** Types whose fill color can be set: shapes, frames, task cards, text and folders (sticky notes take a named color). */
+const FILL_TYPES = new Set(["rect", "ellipse", "diamond", "shape", "cloud", "frame", "card", "text", "topic", "folder", "calendar", "table", "doc"]);
 
 /** Types whose text is plain `text` on the element (others keep it elsewhere: tables in cells, documents in their own text). */
 const TEXT_TYPES = new Set(["sticky", "text", "rect", "ellipse", "diamond", "shape", "cloud", "topic", "frame", "card", "connector"]);
 
 /** The board's saved items, and a check that each id can be changed by this person. */
-async function editable(caller: Caller, boardId: string, ids: string[]) {
+export async function editable(caller: Caller, boardId: string, ids: string[], allow: { locked?: boolean } = {}) {
   const board = await boardFor(caller, boardId, true);
   const doc = new Y.Doc();
   if (board.content) Y.applyUpdate(doc, new Uint8Array(board.content));
@@ -51,7 +59,7 @@ async function editable(caller: Caller, boardId: string, ids: string[]) {
   for (const i of new Set(ids)) {
     const el = map.get(i);
     if (!el || (el.privateOwner && el.privateOwner !== caller.user.id)) missing.push(i);
-    else if (el.locked) locked.push(i);
+    else if (el.locked && !allow.locked) locked.push(i);
     else els.set(i, el);
   }
   const all = [...map.values()];
@@ -119,7 +127,7 @@ export const EDIT_TOOLS: Tool[] = [
   {
     name: "update_items",
     title: "Edit items",
-    description: "Edits items on a Schema board you can edit: the text of sticky notes, text blocks, shapes, mind map topics, frame titles, task cards and connector labels; a sticky note's color; a task card's status; any item's width and height. The board is first kept as a named version, so the edit can be undone from its version history.",
+    description: "Edits items on a Schema board you can edit: the text of sticky notes, text blocks, shapes, mind map topics, frame titles, task cards and connector labels; a sticky note's color; the fill and text color of shapes, frames and other items; a task card's status; any item's width and height; which month or week a calendar shows (the notes and cards on its days move with it). The board is first kept as a named version, so the edit can be undone from its version history.",
     inputSchema: {
       type: "object",
       properties: {
@@ -134,6 +142,10 @@ export const EDIT_TOOLS: Tool[] = [
               color: { type: "string", enum: Object.keys(COLORS), description: "Sticky notes only" },
               status: { type: "string", enum: ["todo", "doing", "done", "blocked"], description: "Task cards only" },
               width: { type: "number" }, height: { type: "number" },
+              fill: { type: "string", description: "Fill color, #rrggbb or transparent: shapes, frames, text, task cards, folders, calendars (sticky notes: use color)" },
+              text_color: { type: "string", description: "Text or line color, #rrggbb: shapes, text and connectors" },
+              calendar_date: { type: "string", description: "Calendars only: show the month or week with this day (YYYY-MM-DD)" },
+              calendar_view: { type: "string", enum: ["month", "week"], description: "Calendars only: show a month or a week" },
             },
             required: ["item_id"], additionalProperties: false,
           },
@@ -144,8 +156,9 @@ export const EDIT_TOOLS: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     run: async (caller, args) => {
       const a = parse(UpdateArgs, args);
-      const { board, els } = await editable(caller, a.board_id, a.changes.map((c) => c.item_id));
+      const { board, els, all } = await editable(caller, a.board_id, a.changes.map((c) => c.item_id));
       const update: NonNullable<BoardChange["update"]> = [];
+      const follow: NonNullable<BoardChange["update"]> = [];
       for (const c of a.changes) {
         const el = els.get(c.item_id)!;
         const patch: Partial<BoardElement> & { status?: string } = {};
@@ -166,10 +179,30 @@ export const EDIT_TOOLS: Tool[] = [
           if (c.width !== undefined) patch.width = c.width;
           if (c.height !== undefined) patch.height = c.height;
         }
+        if (c.fill !== undefined) {
+          if (!FILL_TYPES.has(el.type)) throw new ToolError(`${c.item_id} is a ${el.type}; its fill can't be set${el.type === "sticky" ? " (give a sticky note a color instead)" : ""}.`);
+          patch.fill = c.fill;
+        }
+        if (c.text_color !== undefined) {
+          if (el.type === "connector") patch.stroke = c.text_color;
+          else if (el.type === "text") patch.stroke = c.text_color;
+          else if (["rect", "ellipse", "diamond", "shape", "cloud"].includes(el.type)) patch.textColor = c.text_color;
+          else throw new ToolError(`${c.item_id} is a ${el.type}; only shapes, text and connectors take a text color.`);
+        }
+        if (c.calendar_date !== undefined || c.calendar_view !== undefined) {
+          if (el.type !== "calendar") throw new ToolError(`${c.item_id} is a ${el.type}; calendar_date and calendar_view are for calendars.`);
+          const cal = el as CalendarElement;
+          const view = c.calendar_view ?? cal.view;
+          const next = { ...cal, ...patch, view, start: periodStart(view, c.calendar_date ?? cal.start, cal.weekStart ?? 1) } as CalendarElement;
+          Object.assign(patch, { view: next.view, start: next.start });
+          // The notes and cards on its days go to where their days now are (those of other months or weeks stay put away).
+          follow.push(...layoutDays(next, all));
+        }
         if (Object.keys(patch).length) update.push({ id: el.id, patch });
       }
-      if (!update.length) return "Nothing to change: give text, color, status, width or height.";
-      const changed = update.map((u) => els.get(u.id)!);
+      if (!update.length) return "Nothing to change: give text, color, status, width, height, fill, text_color or a calendar's date or view.";
+      update.push(...follow.filter((f) => !update.some((u) => u.id === f.id)));
+      const changed = update.map((u) => els.get(u.id)).filter((e): e is BoardElement => !!e);
       const r = await changeOnBoard(board.id, { update }, `Before ${caller.client} edited ${kind(changed)}`, caller.client);
       await audit(board.workspaceId, caller.user, "board.items_edited", { type: "board", id: board.id, name: board.title }, { via: caller.client, items: r.updated.length });
       return `Edited ${plural(r.updated.length, "item")} on “${board.title}”. To undo, restore the version “Before ${caller.client} edited ${kind(changed)}” from the board's history: ${boardUrl(board.id)}`;
