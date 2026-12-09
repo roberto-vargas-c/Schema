@@ -6,6 +6,10 @@ import { DurableObject } from "cloudflare:workers";
 import { makePrisma } from "../src/lib/prismaClient";
 import { INTERNAL_HEADER, internalKey, sameString, verifyRealtime } from "../src/lib/token";
 import type { BoardElement } from "../src/lib/board/types";
+import type { BoardChange } from "../src/lib/board/drop";
+
+/** The name an app works under on the board (e.g. "Claude"), shown on its cursor. */
+const agentName = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 40) : undefined);
 import { Room, prismaStore, type Peer } from "../server/room";
 
 export type Env = {
@@ -36,18 +40,30 @@ export class BoardRoom extends DurableObject<Env> {
   /** Elements from another app (POST /drop/<boardId> from the web app, never from the outside: the Worker only routes /realtime/). */
   private async drop(req: Request, boardId: string) {
     if (!sameString(req.headers.get(INTERNAL_HEADER) ?? "", await internalKey())) return new Response("Not allowed", { status: 403 });
-    const body = (await req.json().catch(() => null)) as { elements?: BoardElement[] } | null;
+    const body = (await req.json().catch(() => null)) as { elements?: BoardElement[]; agent?: unknown } | null;
     if (!Array.isArray(body?.elements)) return new Response("Bad request", { status: 400 });
     const room = await this.getRoom(boardId);
-    const area = await room.drop(body.elements);
+    const area = await room.drop(body.elements, agentName(body.agent));
     // Nobody has the board open: the room was only loaded for this, so let it go.
     if (this.peers.size === 0) { room.destroy(); this.room = null; }
     return Response.json(area);
   }
 
+  /** Edits, moves and deletions from another app (POST /change/<boardId> from the web app, like /drop/). */
+  private async change(req: Request, boardId: string) {
+    if (!sameString(req.headers.get(INTERNAL_HEADER) ?? "", await internalKey())) return new Response("Not allowed", { status: 403 });
+    const body = (await req.json().catch(() => null)) as { change?: BoardChange; label?: unknown; agent?: unknown } | null;
+    if (!body?.change || typeof body.change !== "object") return new Response("Bad request", { status: 400 });
+    const room = await this.getRoom(boardId);
+    const result = await room.change(body.change, typeof body.label === "string" ? body.label.slice(0, 120) : undefined, agentName(body.agent));
+    if (this.peers.size === 0) { room.destroy(); this.room = null; }
+    return Response.json(result);
+  }
+
   async fetch(req: Request) {
     const path = new URL(req.url).pathname;
     if (req.method === "POST" && path.startsWith("/drop/")) return this.drop(req, decodeURIComponent(path.slice(6)));
+    if (req.method === "POST" && path.startsWith("/change/")) return this.change(req, decodeURIComponent(path.slice(8)));
     if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
     const url = new URL(req.url);
     const boardId = decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() ?? "");

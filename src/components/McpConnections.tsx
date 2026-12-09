@@ -120,7 +120,7 @@ function AssistantsSection({ serverUrl, grants }: { serverUrl: string; grants: M
         <p className="mt-1 text-sm text-slate-500">
           Add Schema to Claude, ChatGPT, Codex, Cursor, VS Code or any AI tool that supports MCP. It can search and read
           the boards you can see, make boards (blank or from a template), add sticky notes, text, flowcharts, mind maps, tables, task cards,
-          links and pictures to boards you can edit, and read and write comments. It never deletes or changes what&apos;s there.
+          links and pictures to boards you can edit, move, edit and delete items there, and read and write comments. You see it work on the board like a collaborator, with its own cursor, and its edits and deletions can be undone from the board&apos;s version history.
         </p>
       </div>
       <div className="flex gap-2">

@@ -10,7 +10,7 @@ import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import type { RealtimeClaims } from "../src/lib/token";
 import type { BoardElement } from "../src/lib/board/types";
-import { dropElements } from "../src/lib/board/drop";
+import { changeElements, dropElements, dropOrigin, type BoardChange } from "../src/lib/board/drop";
 import { previewOfDoc } from "../src/lib/board/preview";
 
 const MSG_SYNC = 0;
@@ -35,7 +35,8 @@ export type RoomStore = {
   load(boardId: string): Promise<{ content: Uint8Array | null; lastVersionAt: number }>;
   /** `preview` is the board's preview as JSON (src/lib/board/preview.ts), saved with it. */
   save(boardId: string, content: Uint8Array, preview: string): Promise<void>;
-  snapshot(boardId: string, content: Uint8Array, elementCount: number): Promise<void>;
+  /** A version of the board; named ones (with a label) are kept, automatic ones pruned to MAX_AUTO_VERSIONS. */
+  snapshot(boardId: string, content: Uint8Array, elementCount: number, label?: string): Promise<void>;
 };
 
 type Conn = { peer: Peer; claims: RealtimeClaims; awarenessIds: Set<number> };
@@ -103,11 +104,80 @@ export class Room {
     }
   }
 
-  /** Elements another app sends in (laid out from 0, 0): placed next to the board's contents and saved at once. */
-  async drop(elements: BoardElement[]) {
+  /**
+   * Elements another app sends in (laid out from 0, 0): placed next to the board's contents and saved at once. With an
+   * agent name (such as "Claude" through MCP), people with the board open see it as a collaborator putting them there.
+   */
+  async drop(elements: BoardElement[], agent?: string) {
+    if (agent && elements.length) {
+      const o = dropOrigin(this.doc);
+      await this.agentGoTo(agent, { x: o.x + 40, y: o.y + 40 }, []);
+    }
     const area = dropElements(this.doc, elements);
+    if (agent) this.agentLinger(agent, elements.filter((e) => e.type !== "frame").map((e) => e.id).slice(0, 50));
     await this.save();
     return area;
+  }
+
+  // ── An app working on the board, shown like a person: a named cursor and avatar ──
+
+  private agentAt: { x: number; y: number } | null = null;
+  private agentTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Glides the agent's cursor to `to` (about half a second), with `selection` highlighted. */
+  private async agentGoTo(name: string, to: { x: number; y: number }, selection: string[]) {
+    if (this.conns.size === 0) return;
+    if (this.agentTimer) { clearTimeout(this.agentTimer); this.agentTimer = null; }
+    const from = this.agentAt ?? { x: to.x - 240, y: to.y - 160 };
+    const user = { id: `agent:${name}`, name, color: "#7c3aed", agent: true };
+    const STEPS = 8;
+    for (let i = 1; i <= STEPS; i++) {
+      const t = i / STEPS, e = 1 - (1 - t) ** 3;
+      const cursor = { x: Math.round(from.x + (to.x - from.x) * e), y: Math.round(from.y + (to.y - from.y) * e) };
+      this.awareness.setLocalState({ user, cursor, selection: i === STEPS ? selection : [] });
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    this.agentAt = to;
+  }
+
+  /** Keeps the agent on the board with `selection` highlighted for a few seconds, then lets it leave. */
+  private agentLinger(name: string, selection: string[]) {
+    if (this.conns.size === 0) return;
+    const at = this.agentAt;
+    this.awareness.setLocalState({ user: { id: `agent:${name}`, name, color: "#7c3aed", agent: true }, cursor: at, selection });
+    if (this.agentTimer) clearTimeout(this.agentTimer);
+    this.agentTimer = setTimeout(() => { this.agentTimer = null; this.agentAt = null; this.awareness.setLocalState(null); }, 8000);
+  }
+
+  /** Where the agent points at for a change: the first item it touches. */
+  private changeTarget(change: BoardChange) {
+    const map = this.doc.getMap<BoardElement>("elements");
+    const id = change.move?.[0]?.id ?? change.update?.[0]?.id ?? change.remove?.[0];
+    const el = id ? map.get(id) : undefined;
+    return el && typeof el.x === "number" ? { x: el.x + Math.min(el.width || 0, 160) / 2, y: el.y + Math.min(el.height || 0, 120) / 2 } : null;
+  }
+
+  /**
+   * Changes another app asks for (edits, moves, deletions), saved at once. With a label, the board is first kept as a named
+   * version, so the change can be undone from the board's version history.
+   */
+  async change(change: BoardChange, label?: string, agent?: string) {
+    if (label) {
+      await this.save();
+      await this.store.snapshot(this.boardId, Y.encodeStateAsUpdate(this.doc), this.doc.getMap("elements").size, label);
+    }
+    const touched = [...(change.move ?? []).map((m) => m.id), ...(change.update ?? []).map((u) => u.id), ...(change.remove ?? [])].slice(0, 50);
+    const target = agent ? this.changeTarget(change) : null;
+    if (agent && target) await this.agentGoTo(agent, target, touched);
+    const result = changeElements(this.doc, change);
+    if (agent) {
+      // After a move the cursor rests where the first item went.
+      const m = change.move?.[0];
+      if (m && this.agentAt) this.agentAt = { x: this.agentAt.x + m.dx, y: this.agentAt.y + m.dy };
+      this.agentLinger(agent, [...result.moved, ...result.updated]);
+    }
+    await this.save();
+    return result;
   }
 
   /** Add a client: greet it with our state vector and the current awareness, then replay what it already sent. */
@@ -189,6 +259,7 @@ export class Room {
 
   destroy() {
     if (this.saveTimer) clearTimeout(this.saveTimer);
+    if (this.agentTimer) clearTimeout(this.agentTimer);
     this.awareness.destroy();
     this.doc.destroy();
   }
@@ -209,8 +280,9 @@ export function prismaStore(withDb: <T>(fn: (db: import("@prisma/client").Prisma
     save: (boardId, content, preview) => withDb(async (db) => {
       await db.board.update({ where: { id: boardId }, data: { content: new Uint8Array(content), preview } });
     }),
-    snapshot: (boardId, content, elementCount) => withDb(async (db) => {
-      await db.boardVersion.create({ data: { boardId, content: new Uint8Array(content), auto: true, elementCount } });
+    snapshot: (boardId, content, elementCount, label) => withDb(async (db) => {
+      await db.boardVersion.create({ data: { boardId, content: new Uint8Array(content), auto: !label, label: label ?? null, elementCount } });
+      if (label) return;
       const stale = await db.boardVersion.findMany({
         where: { boardId, auto: true }, orderBy: { createdAt: "desc" }, skip: MAX_AUTO_VERSIONS, select: { id: true },
       });
