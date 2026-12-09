@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
@@ -15,6 +15,7 @@ import { CARD_STATUS } from "./ElementNode";
 import type { BoardApi } from "./useBoard";
 import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
 import { tr } from "@/lib/i18n";
+import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
   selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, members = [], tableCell,
@@ -53,6 +54,71 @@ export function PropertiesBar({
     window.addEventListener("keydown", esc, true);
     return () => { document.removeEventListener("pointerdown", close, true); window.removeEventListener("keydown", esc, true); };
   }, [open]);
+  // The bar sits next to the selection and follows it as the board pans and zooms.
+  const placeRef = useRef<() => void>(() => {});
+  placeRef.current = () => {
+    const bar = barRef.current, root = bar?.offsetParent as HTMLElement | null;
+    const canvas = root?.querySelector<HTMLElement>("[data-board-canvas]");
+    const box = selectionBox(selected);
+    if (!bar || !root || !canvas || !box) return;
+    const cam = { x: parseFloat(canvas.style.getPropertyValue("--cam-x")) || 0, y: parseFloat(canvas.style.getPropertyValue("--cam-y")) || 0,
+      scale: parseFloat(canvas.style.getPropertyValue("--cam-s")) || 1 };
+    const rr = root.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+    const phone = !window.matchMedia("(min-width: 640px)").matches;
+    const safeTop = phone ? safeAreaTop() : 0;
+    // A lone connector has no rotate handle above it; everything else does.
+    const handle = !(selected.length === 1 && selected[0].type === "connector");
+    const at = placeSelectionBar({
+      sel: { x: cr.left - rr.left + box.x * cam.scale + cam.x, y: cr.top - rr.top + box.y * cam.scale + cam.y, width: box.width * cam.scale, height: box.height * cam.scale },
+      bar: { width: bar.offsetWidth, height: bar.offsetHeight },
+      view: { width: root.clientWidth, height: root.clientHeight },
+      // Clear of the board header at the top, the zoom and plan bars at the bottom and, on a computer, the tool rail on the left.
+      top: phone ? Math.max(12, safeTop) + 56 : 64, bottom: phone ? 124 : 68, left: phone ? 12 : 76,
+      gapAbove: handle ? 64 : 14, gapBelow: selected.length === 1 ? 34 : 14, fullWidth: phone,
+    });
+    bar.style.left = `${at.left}px`;
+    bar.style.right = phone ? `${at.left}px` : "auto";
+    bar.style.top = `${at.top}px`;
+    bar.dataset.up = String(at.up);
+    // How tall the bar's panels can be on the side they open to.
+    bar.style.setProperty("--bar-room", `${Math.max(160, (at.up ? at.top : root.clientHeight - at.top - bar.offsetHeight) - 16)}px`);
+    if (!dragging.current) bar.style.visibility = "";
+  };
+  const dragging = useRef(false);
+  useLayoutEffect(() => placeRef.current());
+  const shown = selected.length > 0;
+  useEffect(() => {
+    const bar = barRef.current, root = bar?.offsetParent as HTMLElement | null;
+    const canvas = root?.querySelector<HTMLElement>("[data-board-canvas]");
+    if (!shown || !bar || !root || !canvas) return;
+    let frame = 0;
+    const place = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; placeRef.current(); }); };
+    // The canvas moves the camera through its style variables, also in the middle of a pinch or a wheel zoom.
+    const mo = new MutationObserver(place);
+    mo.observe(canvas, { attributes: true, attributeFilter: ["style"] });
+    const ro = new ResizeObserver(place);
+    ro.observe(bar); ro.observe(root);
+    // While a drag on the board moves the items (or the view), the bar steps aside and comes back where they land.
+    let start: { x: number; y: number } | null = null;
+    const down = (e: PointerEvent) => { if (e.target instanceof HTMLCanvasElement) start = { x: e.clientX, y: e.clientY }; };
+    const move = (e: PointerEvent) => {
+      if (!start || dragging.current || Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return;
+      dragging.current = true; bar.style.visibility = "hidden";
+    };
+    const up = () => { start = null; if (dragging.current) { dragging.current = false; place(); } };
+    canvas.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      cancelAnimationFrame(frame); mo.disconnect(); ro.disconnect();
+      canvas.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      dragging.current = false;
+    };
+  }, [shown]);
   if (!selected.length) return null;
   const types = new Set(selected.map((s) => s.type));
   const only = (t: BoardElement["type"]) => types.size === 1 && types.has(t);
@@ -143,7 +209,7 @@ export function PropertiesBar({
   </>);
 
   return (
-    <div ref={barRef} className="absolute left-3 right-3 top-[4.25rem] z-10 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-lg sm:left-1/2 sm:right-auto sm:top-16 sm:flex-nowrap sm:-translate-x-1/2">
+    <div ref={barRef} className="group absolute left-3 top-16 z-10 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-lg sm:flex-nowrap">
       {onSelect && types.size > 1 && (
         <>
           <Drop id="filter" open={open} setOpen={setOpen} title={tr("Filter the selection by type")}
@@ -452,6 +518,19 @@ export function PropertiesBar({
   );
 }
 
+let safeTopPx: number | null = null;
+/** The notch's height on a phone (env(safe-area-inset-top)), read once. */
+function safeAreaTop() {
+  if (safeTopPx === null) {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top,0px)";
+    document.body.appendChild(probe);
+    safeTopPx = parseFloat(getComputedStyle(probe).paddingTop) || 0;
+    probe.remove();
+  }
+  return safeTopPx;
+}
+
 const TYPE_NAMES: Partial<Record<BoardElement["type"], string>> = {
   sticky: "Sticky notes", rect: "Rectangles", ellipse: "Ellipses", diamond: "Diamonds", shape: "Shapes", text: "Text", connector: "Connectors",
   pen: "Drawings", image: "Images", frame: "Frames", dimension: "Measurements", area: "Areas", wall: "Walls", cloud: "Revision clouds",
@@ -466,14 +545,25 @@ function Drop({ id, open, setOpen, title, trigger, children }: {
   id: string; open: string | null; setOpen: (v: string | null) => void; title: string; trigger: React.ReactNode; children: React.ReactNode;
 }) {
   const isOpen = open === id;
+  // On a computer the panel opens from its button; one that would run off the right edge of the screen moves back in.
+  const panelRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el || !isOpen || !window.matchMedia("(min-width: 640px)").matches) return;
+    el.style.left = "";
+    const over = el.getBoundingClientRect().right - (window.innerWidth - 8);
+    if (over > 0) el.style.left = `${-over}px`;
+  }, [isOpen]);
   return (
-    <div className="relative">
+    <div className="sm:relative">
       <button title={title} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : id)}
         className={`flex h-8 items-center gap-0.5 rounded-md px-1.5 ${isOpen ? "bg-slate-100" : "hover:bg-slate-100"}`}>
         {trigger}<ChevronDown size={12} className="text-slate-400" />
       </button>
       {isOpen && (
-        <div className="card fixed left-1/2 top-[7.5rem] z-30 max-h-[70vh] -translate-x-1/2 overflow-y-auto p-0 sm:absolute sm:left-0 sm:top-10 sm:translate-x-0">
+        <div ref={panelRef} className="card absolute left-1/2 top-full z-30 mt-1 max-h-[min(70vh,var(--bar-room,70vh))] -translate-x-1/2 overflow-y-auto p-0
+          group-data-[up=true]:top-auto group-data-[up=true]:bottom-full group-data-[up=true]:mb-1 group-data-[up=true]:mt-0
+          sm:left-0 sm:top-10 sm:mt-0 sm:translate-x-0 sm:group-data-[up=true]:top-auto sm:group-data-[up=true]:bottom-10 sm:group-data-[up=true]:mb-0">
           {children}
         </div>
       )}
