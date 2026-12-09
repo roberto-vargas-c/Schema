@@ -28,7 +28,7 @@ export function PropertiesBar({
   pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
   members?: { id: string; name: string; color: string }[];
   /** A calendar is selected: step through months or weeks, go back to today, switch view, open its agenda. */
-  calendar?: { view: "month" | "week"; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
+  calendar?: { view: "month" | "week"; label: string; showsToday: boolean; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
 }) {
   const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
   const [open, setOpenRaw] = useState<string | null>(null);
@@ -313,8 +313,10 @@ export function PropertiesBar({
       )}
       {calendar && (<>
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? "Previous week" : "Previous month"} aria-label="Previous" onClick={() => calendar.step(-1)}><ChevronLeft size={16} /></button>
-        <button className="rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={calendar.goToday}>Today</button>
+        <span className="min-w-[7.5rem] whitespace-nowrap px-1 text-center text-sm font-medium text-slate-800" aria-live="polite">{calendar.label}</span>
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? "Next week" : "Next month"} aria-label="Next" onClick={() => calendar.step(1)}><ChevronRight size={16} /></button>
+        <button className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:border-transparent disabled:text-slate-400 disabled:hover:bg-transparent"
+          disabled={calendar.showsToday} title={calendar.showsToday ? "Showing today" : "Back to today"} onClick={calendar.goToday}>Today</button>
         <div className="flex rounded-lg bg-slate-100 p-0.5">
           {(["month", "week"] as const).map((v) => (
             <button key={v} className={`rounded-md px-2 py-1 text-xs font-medium ${calendar.view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`} onClick={() => calendar.setView(v)}>

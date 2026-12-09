@@ -256,7 +256,14 @@ export interface CalendarElement extends BaseElement {
   /** First day of the week: 1 Monday (the default) or 0 Sunday. */
   weekStart?: 0 | 1;
   title?: string;
+  /**
+   * Shows a Google calendar (linked on the server, see BoardGoogleCalendar): its name, whether the items on its days are also
+   * added to it as all-day events, and the events added so far, by item id.
+   */
+  google?: { name: string; push?: boolean; sent?: Record<string, GoogleSent> };
 }
+/** An item added to a Google calendar: the event, and the day and title it was given (sent again when they change). */
+export type GoogleSent = { event: string; date: string; title: string };
 
 export interface VideoElement extends BaseElement {
   type: "video";

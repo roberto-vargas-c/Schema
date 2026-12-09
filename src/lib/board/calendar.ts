@@ -3,7 +3,7 @@
 // month or week. Task cards dropped on a day take it as their due date, and cards due elsewhere on the board are listed
 // on their day as small chips.
 
-import type { BoardElement, CalendarElement, CardElement, CardStatus } from "./types";
+import type { BoardElement, CalendarElement, CardElement, CardStatus, GoogleSent } from "./types";
 
 /** A date as yyyy-mm-dd (no time, no time zone). */
 export type Day = string;
@@ -236,4 +236,64 @@ export function onCalendarDays(els: BoardElement[], existing: Iterable<BoardElem
     const patch = dayPatch(e, cals);
     return patch ? ({ ...e, ...patch } as BoardElement) : e;
   });
+}
+
+/** What an item on a day says, in one line (its event's title in Google Calendar). */
+export function itemLabel(e: BoardElement): string {
+  const t = (e.text ?? "").replace(/\s+/g, " ").trim();
+  if (t) return t.slice(0, 300);
+  const o = e as { title?: string; url?: string };
+  switch (e.type) {
+    case "image": return "Picture";
+    case "doc": return o.title || "Document";
+    case "folder": return o.title || "Folder";
+    case "embed": return o.title || o.url || "Link";
+    case "sticker": return "Sticker";
+    case "video": return "Video";
+    case "card": return "Untitled task";
+    default: return "Note";
+  }
+}
+
+/** An event from the Google calendar a board calendar shows. */
+export type GoogleEvent = { id: string; title: string; start: Day; end: Day; allDay: boolean; time?: string; link?: string; item?: string };
+
+/** Google events by day (an event over several days is on each), leaving out those added from items on this board. */
+export function eventsByDay(events: GoogleEvent[] | undefined, onBoard: (id: string) => boolean): Map<Day, GoogleEvent[]> {
+  const out = new Map<Day, GoogleEvent[]>();
+  for (const e of events ?? []) {
+    if (e.item && onBoard(e.item)) continue;
+    for (let d = e.start, n = 0; d <= e.end && n < 62; d = addDays(d, 1), n++) {
+      const list = out.get(d) ?? [];
+      list.push(e);
+      out.set(d, list);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.time ?? "").localeCompare(b.time ?? ""));
+  return out;
+}
+
+/** The first and last day a calendar's grid shows. */
+export function gridRange(c: Pick<CalendarElement, "view" | "start" | "weekStart">): { from: Day; to: Day } {
+  const rows = gridDays(c);
+  return { from: rows[0][0], to: rows[rows.length - 1][6] };
+}
+
+/**
+ * What adding a calendar's items to Google Calendar has left to do: items on its days that aren't there yet or whose day or
+ * title changed, and events whose items left its days or were deleted.
+ */
+export function pendingGoogle(c: CalendarElement, els: BoardElement[]) {
+  const sent = c.google?.sent ?? {};
+  const put: { id: string; title: string; date: Day; eventId?: string }[] = [];
+  const onDays = new Set<string>();
+  for (const e of els) {
+    const d = e.meta?.day;
+    if (!d || d.cal !== c.id) continue;
+    onDays.add(e.id);
+    const title = itemLabel(e), was: GoogleSent | undefined = sent[e.id];
+    if (!was || was.date !== d.date || was.title !== title) put.push({ id: e.id, title, date: d.date, ...(was ? { eventId: was.event } : {}) });
+  }
+  const remove = Object.entries(sent).filter(([id]) => !onDays.has(id)).map(([id, s]) => ({ id, eventId: s.event }));
+  return { put, remove };
 }
