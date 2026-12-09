@@ -6,7 +6,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 ## Features (MVP)
 
 **Canvas**
-- Infinite canvas with pan (two-finger scroll, space+drag, hand tool, middle mouse) and zoom (mouse wheel, pinch on trackpads and iPad, zoom controls, fit to content). The wheel button next to the zoom controls switches the scroll wheel between auto, always zoom and always pan
+- Infinite canvas with pan (two-finger scroll, space+drag, hand tool, middle mouse) and zoom (mouse wheel, pinch on trackpads and iPad, zoom controls, fit to content, Ctrl/Cmd with + and −, Ctrl/Cmd+0 for 100%, Shift+1 for the whole board). Wheel, key and button zooms glide to their target; a pinch follows the fingers. The wheel button next to the zoom controls switches the scroll wheel between auto, always zoom and always pan
 - Sticky notes, rectangles, ellipses, diamonds, free text, frames
 - Freehand pen and highlighter with 8 / 4 thicknesses, color swatches, a color wheel and an eyedropper (picks from anywhere on screen in Chrome and Edge, from the board elsewhere). Hold Shift for a straight line
 - Drop, paste or upload many files at once: images, animated GIFs (they play on the board), PDFs (one image per page), videos (MP4, WebM, MOV; play in place or full screen) and any other file (a card that downloads it), up to 25 MB each

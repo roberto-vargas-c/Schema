@@ -24,7 +24,7 @@ export type PerfProfile = {
 
 export const PERF_PROFILES: Record<PerfLevel, PerfProfile> = {
   high: { zoomRedrawMs: 0, settleMs: 80, maxPixelRatio: Infinity, margin: 0.5, previewStretch: 1 },
-  balanced: { zoomRedrawMs: 220, settleMs: 120, maxPixelRatio: Infinity, margin: 0.5, previewStretch: 1 },
+  balanced: { zoomRedrawMs: 100, settleMs: 120, maxPixelRatio: Infinity, margin: 0.5, previewStretch: 1 },
   light: { zoomRedrawMs: 600, settleMs: 140, maxPixelRatio: 1.5, margin: 0.25, previewStretch: 1.5 },
   lowest: { zoomRedrawMs: Infinity, settleMs: 160, maxPixelRatio: 1, margin: 0.1, previewStretch: 2 },
 };

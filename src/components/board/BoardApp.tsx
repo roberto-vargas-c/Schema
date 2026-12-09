@@ -243,6 +243,8 @@ export function BoardApp(p: BoardAppProps) {
   cameraRef.current = camera;
   const anim = useRef<number | null>(null);
   const flyTo = useCallback((target: Camera, ms = 450) => {
+    // The canvas glides there itself, without re-rendering this page on every frame.
+    if (canvasRef.current) { canvasRef.current.animateTo(target, prefsRef.current.reduceMotion ? 0 : ms); return; }
     if (anim.current) cancelAnimationFrame(anim.current);
     if (prefsRef.current.reduceMotion) { anim.current = null; setCamera(target); return; }
     const from = cameraRef.current;
@@ -257,6 +259,12 @@ export function BoardApp(p: BoardAppProps) {
       else anim.current = null;
     };
     anim.current = requestAnimationFrame(step);
+  }, []);
+  // The zoom readout follows a pinch or a glide as it happens; the board itself is only re-rendered once it stops.
+  const zoomLabelRef = useRef<HTMLSpanElement>(null);
+  const showZoom = useCallback((c: Camera) => {
+    const el = zoomLabelRef.current, text = `${Math.round(c.scale * 100)}%`;
+    if (el && el.textContent !== text) el.textContent = text;
   }, []);
   const screenSize = () => canvasRef.current?.size() ?? { width: window.innerWidth, height: window.innerHeight };
   const cameraForViewport = useCallback((vp: Viewport): Camera => {
@@ -1743,6 +1751,8 @@ export function BoardApp(p: BoardAppProps) {
         connectorStyle={connectorStyle}
         wheelMode={wheelMode}
         panGlide={prefs.panGlide && !prefs.reduceMotion}
+        smoothZoom={!prefs.reduceMotion}
+        onLiveCamera={showZoom}
         onOpenVideo={(el) => setPlayingVideo(el)}
         onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); setOpenCalendar(null); }}
         onOpenFolder={(id) => setOpenFolder(id)}
@@ -2059,10 +2069,10 @@ export function BoardApp(p: BoardAppProps) {
       <div className={`absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.75rem)] left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-lg sm:bottom-3 ${archOpen || stickersOpen ? "max-sm:hidden" : ""}`}>
         <button className="btn-ghost p-1.5" title={tr("Zoom out")} onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}><Minus size={16} /></button>
         <button className="w-14 text-center text-xs tabular-nums" title={tr("Reset to 100%")} onClick={() => canvasRef.current?.zoomTo(1)}>
-          {Math.round(camera.scale * 100)}%
+          <span ref={zoomLabelRef}>{Math.round(camera.scale * 100)}%</span>
         </button>
         <button className="btn-ghost p-1.5" title={tr("Zoom in")} onClick={() => canvasRef.current?.zoomBy(1.2)}><Plus size={16} /></button>
-        <button className="btn-ghost p-1.5" title={tr("Fit to content")} onClick={() => canvasRef.current?.fitContent()}><Maximize size={16} /></button>
+        <button className="btn-ghost p-1.5" title={tr("Fit to content")} onClick={() => canvasRef.current?.fitContent(true)}><Maximize size={16} /></button>
         <button className="btn-ghost hidden p-1.5 sm:inline-flex" onClick={cycleWheelMode}
           title={tr("Scroll wheel: {v0}. Click to change. Pinch always zooms.", { v0: tr(WHEEL_LABEL[wheelMode]) })}>
           {wheelMode === "pan" ? <Move size={16} /> : wheelMode === "zoom" ? <ZoomIn size={16} /> : <Mouse size={16} />}

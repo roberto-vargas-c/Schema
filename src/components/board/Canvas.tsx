@@ -72,6 +72,8 @@ import {
   type Rect as R,
 } from "./geometry";
 import { tr } from "@/lib/i18n";
+import { createWheelClassifier, zoomEase } from "@/lib/board/wheel";
+import { installCulling, withFullDetail, type CullBox } from "./boardDraw";
 
 export type Tool =
   | "select" | "hand" | "sticky" | "text" | "rect" | "ellipse" | "diamond" | "connector" | "pen" | "frame" | "comment"
@@ -85,7 +87,10 @@ export type Tool =
 export type CanvasHandle = {
   zoomBy: (factor: number) => void;
   zoomTo: (scale: number) => void;
-  fitContent: () => void;
+  /** Shows the whole board; `animate` glides there instead of jumping. */
+  fitContent: (animate?: boolean) => void;
+  /** Glides the camera to `target` without re-rendering the board on the way. */
+  animateTo: (target: Camera, ms?: number) => void;
   /** Camera that fits a world rect on screen (used for presenting frames). */
   cameraFor: (r: R, pad?: number) => Camera;
   size: () => { width: number; height: number };
@@ -163,6 +168,10 @@ type Props = {
   writeDoc?: (id: string, body: DocNode[]) => void;
   /** What the scroll wheel does: auto (mouse zooms, trackpad pans), always zoom, or always pan. */
   wheelMode?: WheelMode;
+  /** Wheel, key and button zooms glide to their target; off for people who asked for less motion. */
+  smoothZoom?: boolean;
+  /** The camera on every step of a live pan or zoom, before the board is re-rendered at it (for the zoom readout). */
+  onLiveCamera?: (c: Camera) => void;
   /** A fast drag pan keeps gliding after it is let go and slows down to a stop (on unless turned off). */
   panGlide?: boolean;
   /** Connector style for new connectors. */
@@ -399,7 +408,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
+    const ro = new ResizeObserver(() => { boxRectAt.current = null; setSize({ width: el.clientWidth, height: el.clientHeight }); });
     ro.observe(el);
     setSize({ width: el.clientWidth, height: el.clientHeight });
     return () => ro.disconnect();
@@ -431,20 +440,6 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   // ── Camera controls ───────────────────────────────────────────────────────
-  // Wheel, pinch and drag-to-pan events can arrive faster than the screen refreshes: apply them once per frame.
-  const camQueue = useRef<((c: Camera) => Camera)[]>([]);
-  const camFrame = useRef(0);
-  const queueCamera = useCallback((u: Camera | ((c: Camera) => Camera)) => {
-    camQueue.current.push(typeof u === "function" ? u : () => u);
-    if (camFrame.current) return;
-    camFrame.current = requestAnimationFrame(() => {
-      camFrame.current = 0;
-      const q = camQueue.current;
-      camQueue.current = [];
-      setCamera((c) => q.reduce((acc, f) => f(acc), c));
-    });
-  }, [setCamera]);
-  useEffect(() => () => cancelAnimationFrame(camFrame.current), []);
 
   // Zooming with the wheel, a trackpad pinch or two fingers doesn't redraw the board on every step: the canvas already drawn is
   // scaled on screen right away (like Miro does), and the board is redrawn sharp while zooming as often as the performance
@@ -452,12 +447,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const perf = props.perf ?? PERF_PROFILES.balanced;
   const perfRef = useRef(perf);
   perfRef.current = perf;
+  const onLiveCameraRef = useRef(props.onLiveCamera);
+  onLiveCameraRef.current = props.onLiveCamera;
   const live = useRef<{ cam: Camera; idle: number; frame: number; lastDraw: number; ending: boolean } | null>(null);
   /** The camera the canvas pixels were last drawn at (they lag React's camera until Konva's next frame). */
   const drawnCam = useRef<Camera>(camera);
   /** The board layer skips its hit graph (what Konva reads to find the item under the pointer) while zooming; drawn once at the end. */
   const hitStale = useRef(false);
   const mainLayerRef = useRef<Konva.Layer>(null);
+  /** Where each drawn item is, for leaving the ones outside the canvas out of a redraw (see boardDraw). */
+  const cullBoxes = useRef<Map<string, CullBox> | null>(null);
+  const textBoxes = useRef(new WeakMap<BoardElement, CullBox>());
   const showLive = useCallback(() => {
     const l = live.current, el = stageRef.current?.container(), box = containerRef.current;
     if (!el) return;
@@ -485,11 +485,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }, []);
   const flushHit = useCallback(() => {
     if (!hitStale.current) return;
-    window.setTimeout(() => {
+    // What Konva reads to find the item under the pointer is drawn when the browser has a free moment, so it doesn't land
+    // on the frames right after a gesture (soon enough that a click straight after still hits the right item).
+    const run = () => {
       if (live.current || !hitStale.current) return;
       hitStale.current = false;
       mainLayerRef.current?.drawHit();
-    }, 30);
+    };
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: 120 });
+    else window.setTimeout(run, 30);
   }, []);
   /** The zoom gesture is over and the board is drawn at its camera: back to the plain canvas. */
   const endLive = useCallback(() => {
@@ -502,38 +506,41 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     flushHit();
   }, [showLive, flushHit]);
   /**
-   * Panning (two-finger scroll, the hand tool, dragging with the middle or right button) doesn't re-render the board
-   * either. The board was re-rendered on every frame of a pan, the whole page with it, so panning a heavy board was far
-   * slower than zooming it. Now the canvas already drawn moves on screen at once, and the board layer is moved and drawn
-   * again by Konva itself, without React, as often as it can keep up. React catches up when the pan nears the edge of
-   * what is drawn around the view, and once the pan stops.
+   * Panning and zooming don't re-render the board in React. The board was re-rendered on every frame of a pan, the whole
+   * page with it, and on every sharp redraw of a zoom. Now the canvas already drawn is moved and scaled on screen at once,
+   * and Konva itself moves the stage and draws the board layer again, as often as it can keep up. React catches up when
+   * the view nears the edge of the items it keeps around the view, when the zoom has changed a lot (pictures swap between
+   * their preview and the full file, hairlines are sized for the zoom), and once the gesture stops.
    */
-  const panDraw = useRef({ frame: 0, next: 0 });
-  const drawPanned = useCallback(() => {
-    if (panDraw.current.frame) return;
-    panDraw.current.frame = requestAnimationFrame(() => {
-      const pd = panDraw.current;
-      pd.frame = 0;
+  const liveDraw = useRef({ frame: 0, next: 0, lastZoom: 0 });
+  const drawLive = useCallback(() => {
+    if (liveDraw.current.frame) return;
+    liveDraw.current.frame = requestAnimationFrame(() => {
+      const ld = liveDraw.current;
+      ld.frame = 0;
       const l = live.current, st = stageRef.current;
-      // Only a pan: a zoom is redrawn by React, which sizes lines and text for the new scale.
-      if (!l || !st || st.scaleX() !== l.cam.scale) return;
-      const now = performance.now();
-      if (now < pd.next) { drawPanned(); return; }
-      if (st.x() === l.cam.x && st.y() === l.cam.y) return;
+      if (!l || !st) return;
+      const p = perfRef.current, now = performance.now();
+      const zoomed = st.scaleX() !== l.cam.scale, moved = zoomed || st.x() !== l.cam.x || st.y() !== l.cam.y;
+      // The lightest level draws a zoom sharp only once it stops; the others at their own pace.
+      const wait = now < ld.next || (zoomed && now - ld.lastZoom < p.zoomRedrawMs);
+      if (!moved || (zoomed && p.zoomRedrawMs === Infinity)) { showLive(); return; }
+      if (wait) { showLive(); drawLive(); return; }
       // Drawn right here, not on Konva's next frame as moving the stage would ask for.
       const auto = Konva.autoDrawEnabled;
       Konva.autoDrawEnabled = false;
-      st.position({ x: l.cam.x, y: l.cam.y });
-      Konva.autoDrawEnabled = auto;
+      try { st.setAttrs({ x: l.cam.x, y: l.cam.y, scaleX: l.cam.scale, scaleY: l.cam.scale }); } finally { Konva.autoDrawEnabled = auto; }
       const t0 = performance.now();
+      // Each draw ends in showLive (see the layer's draw event), so the canvas is placed for the camera it now shows.
       for (const layer of st.getLayers()) layer.draw();
       // A board that takes long to draw is drawn less often (drawing at most a fifth of the time), so the moved canvas keeps
       // up with the fingers and only the edges coming into view fill in a moment later.
       const took = performance.now() - t0;
-      pd.next = took > 4 ? t0 + took * 5 : 0;
+      ld.next = took > 6 ? t0 + took * 5 : 0;
+      if (zoomed) ld.lastZoom = t0;
     });
-  }, []);
-  useEffect(() => () => cancelAnimationFrame(panDraw.current.frame), []);
+  }, [showLive]);
+  useEffect(() => () => cancelAnimationFrame(liveDraw.current.frame), []);
   const sizeRef = useRef(size);
   sizeRef.current = size;
   const liveCamera = useCallback((u: (c: Camera) => Camera) => {
@@ -542,7 +549,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!l) l = live.current = { cam, idle: 0, frame: 0, lastDraw: performance.now(), ending: false };
     l.cam = cam;
     l.ending = false;
-    showLive();
+    onLiveCameraRef.current?.(cam);
     window.clearTimeout(l.idle);
     const draw = (end: boolean) => {
       const c = live.current;
@@ -555,30 +562,37 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     };
     const p = perfRef.current;
     l.idle = window.setTimeout(() => draw(true), p.settleMs);
-    const react = cameraRef.current;
+    // The canvas is placed, and drawn again if there's time, once per screen refresh, however many events came in.
+    drawLive();
+    const react = cameraRef.current, sz = sizeRef.current;
     if (cam.scale === react.scale) {
-      // A pan: Konva draws the board at the new place. React only has to put in the items coming into view, before the
-      // pan goes past the items already drawn around it.
-      drawPanned();
-      const sz = sizeRef.current, ahead = Math.max(sz.width, sz.height) * p.margin * 0.5;
+      // A pan: React only has to put in the items coming into view, before the pan goes past the ones already there.
+      const ahead = Math.max(sz.width, sz.height) * p.margin * 0.5;
       if (Math.abs(cam.x - react.x) > ahead || Math.abs(cam.y - react.y) > ahead) draw(false);
       return;
     }
-    if (p.zoomRedrawMs !== Infinity && !l.frame) {
-      const mine = l;
-      l.frame = requestAnimationFrame(() => {
-        mine.frame = 0;
-        if (live.current === mine && performance.now() - mine.lastDraw >= p.zoomRedrawMs) draw(false);
-      });
-    }
-  }, [setCamera, showLive, endLive, drawPanned]);
+    if (p.zoomRedrawMs === Infinity || performance.now() - l.lastDraw < Math.max(120, p.zoomRedrawMs)) return;
+    // A zoom: React is needed when the view reaches past the items it keeps around its own view, or the zoom doubled or halved.
+    const k = cam.scale / react.scale, m = (Math.max(sz.width, sz.height) / react.scale) * p.margin * 0.75;
+    const out = -cam.x / cam.scale < -react.x / react.scale - m || -cam.y / cam.scale < -react.y / react.scale - m
+      || (sz.width - cam.x) / cam.scale > (sz.width - react.x) / react.scale + m || (sz.height - cam.y) / cam.scale > (sz.height - react.y) / react.scale + m;
+    if (out || k > 2 || k < 0.5) draw(false);
+  }, [setCamera, endLive, drawLive]);
   // ── Glide: a pan let go of while moving fast keeps going and slows down, like a puck on an air hockey table ──
   const panGlideRef = useRef(props.panGlide ?? true);
   panGlideRef.current = props.panGlide ?? true;
   /** Where the pointer (or the middle of two fingers) was lately while panning, in the board's box. */
   const panTrail = useRef<{ t: number; x: number; y: number; s?: number }[]>([]);
   const glide = useRef(0);
-  const stopGlide = useCallback(() => { cancelAnimationFrame(glide.current); glide.current = 0; }, []);
+  /** A zoom on its way to where the wheel, a key or a button sent it, and a camera move in progress (animateTo). */
+  const zoomAnim = useRef<{ frame: number; target: number; sx: number; sy: number; last: number } | null>(null);
+  const camAnim = useRef(0);
+  const stopZoomAnim = useCallback(() => { if (zoomAnim.current) { cancelAnimationFrame(zoomAnim.current.frame); zoomAnim.current = null; } }, []);
+  const stopGlide = useCallback(() => {
+    cancelAnimationFrame(glide.current); glide.current = 0;
+    cancelAnimationFrame(camAnim.current); camAnim.current = 0;
+  }, []);
+  useEffect(() => stopZoomAnim, [stopZoomAnim]);
   useEffect(() => stopGlide, [stopGlide]);
   const trackPan = (x: number, y: number, scale?: number) => {
     const t = performance.now(), trail = panTrail.current;
@@ -638,6 +652,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => {
     const layer = mainLayerRef.current;
     if (!layer) return;
+    // Items around the view stay mounted, ready to scroll in, but only the ones on the canvas are drawn.
+    const uncull = installCulling(layer, () => (DD.isDragging || trRef.current?.isTransforming() ? null : cullBoxes.current));
+    if (stageRef.current) stageRef.current.attrs.lod = true;
     const origHit = layer.drawHit;
     layer.drawHit = function (this: Konva.Layer, ...a: Parameters<Konva.Layer["drawHit"]>) {
       if (live.current) { hitStale.current = true; return this; }
@@ -653,7 +670,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       else showLive();
     };
     layer.on("draw.live", onDraw);
-    return () => { layer.off("draw.live"); layer.drawHit = origHit; };
+    return () => { layer.off("draw.live"); layer.drawHit = origHit; uncull(); };
   }, [showLive, endLive]);
   useEffect(() => () => { if (live.current) { window.clearTimeout(live.current.idle); cancelAnimationFrame(live.current.frame); } }, []);
   // Canvas resolution: the device's own, or fewer pixels on lighter levels (a 2× tablet screen at 1× needs a quarter of the
@@ -669,6 +686,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       layer.batchDraw();
     }
   }, [pixelRatio]);
+  /**
+   * Where the board's box is on the page. Measured once per gesture: asking the browser on every wheel or finger event,
+   * right after the last one moved the canvas, makes it lay the page out again each time.
+   */
+  const boxRectAt = useRef<DOMRect | null>(null);
+  const boxRect = useCallback(() => {
+    if (live.current && boxRectAt.current) return boxRectAt.current;
+    return (boxRectAt.current = containerRef.current?.getBoundingClientRect() ?? null);
+  }, []);
   const zoomLiveAround = useCallback((factor: number, sx: number, sy: number) => {
     liveCamera((c) => {
       const scale = clampScale(c.scale * factor);
@@ -676,21 +702,61 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return { scale, x: sx - wx * scale, y: sy - wy * scale };
     });
   }, [liveCamera]);
-  const zoomAround = useCallback(
-    (factor: number, sx: number, sy: number) => {
-      stopGlide();
-      queueCamera((c) => {
-        const scale = clampScale(c.scale * factor);
-        const wx = (sx - c.x) / c.scale, wy = (sy - c.y) / c.scale;
-        return { scale, x: sx - wx * scale, y: sy - wy * scale };
-      });
-    },
-    [queueCamera, stopGlide],
-  );
+  // ── Smooth zoom: a wheel notch, a zoom key or a zoom button names where the zoom should end up, and the board glides
+  // there in a few frames (like Figma and Miro) instead of jumping a whole step at once. More notches while it is still
+  // moving push the target further. A trackpad pinch is not smoothed: it follows the fingers.
+  const smoothRef = useRef(props.smoothZoom ?? true);
+  smoothRef.current = props.smoothZoom ?? true;
+  const zoomToward = useCallback((scale: number | ((target: number) => number), sx: number, sy: number) => {
+    stopGlide();
+    let z = zoomAnim.current;
+    const cur = (live.current?.cam ?? cameraRef.current).scale;
+    const from = z ? Math.exp(z.target) : cur;
+    const to = clampScale(typeof scale === "function" ? scale(from) : scale);
+    if (!smoothRef.current) { stopZoomAnim(); zoomLiveAround(to / cur, sx, sy); return; }
+    if (!z) z = zoomAnim.current = { frame: 0, target: 0, sx, sy, last: -1 };
+    z.target = Math.log(to); z.sx = sx; z.sy = sy;
+    if (z.frame) return;
+    const step = (t: number) => {
+      const a = zoomAnim.current;
+      if (!a) return;
+      const ms = a.last < 0 ? 16 : Math.min(64, t - a.last);
+      a.last = t;
+      const left = a.target - Math.log((live.current?.cam ?? cameraRef.current).scale);
+      const done = Math.abs(left) < 0.002;
+      zoomLiveAround(Math.exp(done ? left : left * zoomEase(ms)), a.sx, a.sy);
+      if (done) zoomAnim.current = null; else a.frame = requestAnimationFrame(step);
+    };
+    z.frame = requestAnimationFrame(step);
+  }, [stopGlide, stopZoomAnim, zoomLiveAround]);
+  const zoomAround = useCallback((factor: number, sx: number, sy: number) => zoomToward((t) => t * factor, sx, sy), [zoomToward]);
+  /**
+   * Moves the camera to `target` over `ms`, easing out, without re-rendering the board on the way (see liveCamera). The
+   * point in the middle of the view travels in a straight line while the zoom changes evenly, so a move that also zooms
+   * doesn't swing sideways.
+   */
+  const animateTo = useCallback((target: Camera, ms = 300) => {
+    stopGlide(); stopZoomAnim();
+    const from = live.current?.cam ?? cameraRef.current;
+    if (!smoothRef.current || ms <= 0 || sameCam(from, target)) { if (live.current) liveCamera(() => target); else setCamera(target); return; }
+    const sz = sizeRef.current, hw = sz.width / 2, hh = sz.height / 2;
+    const c0 = { x: (hw - from.x) / from.scale, y: (hh - from.y) / from.scale }, c1 = { x: (hw - target.x) / target.scale, y: (hh - target.y) / target.scale };
+    const l0 = Math.log(from.scale), l1 = Math.log(target.scale);
+    let t0 = -1;
+    const step = (t: number) => {
+      if (t0 < 0) t0 = t - 16;
+      const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+      const scale = k === 1 ? target.scale : Math.exp(l0 + (l1 - l0) * e);
+      const cam = k === 1 ? target : { scale, x: hw - (c0.x + (c1.x - c0.x) * e) * scale, y: hh - (c0.y + (c1.y - c0.y) * e) * scale };
+      liveCamera(() => cam);
+      camAnim.current = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    camAnim.current = requestAnimationFrame(step);
+  }, [liveCamera, setCamera, stopGlide, stopZoomAnim]);
 
   /** A pointer's place in the board's box (which, unlike the canvas, never moves on screen mid-gesture). */
   const boxPoint = (ev: { clientX: number; clientY: number }) => {
-    const r = containerRef.current?.getBoundingClientRect();
+    const r = boxRect();
     return { x: ev.clientX - (r?.left ?? 0), y: ev.clientY - (r?.top ?? 0) };
   };
 
@@ -700,19 +766,26 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return el && el.clientWidth ? { width: el.clientWidth, height: el.clientHeight } : size;
   };
 
+  /** Shows the whole board. `animate` glides there (the button and the shortcut); opening a board jumps. */
+  const fitContent = (animate = false) => {
+    const size = liveSize();
+    const go = (c: Camera) => (animate ? animateTo(c, 320) : setCamera(c));
+    const b = unionRect(elements.map(bounds));
+    if (!b) return go({ x: size.width / 2, y: size.height / 2, scale: 1 });
+    // Leave room for the toolbar (left) and top bar, and for frame titles drawn above frames.
+    const padX = 90, padTop = 100, padBottom = 70;
+    const bb = { ...b, y: b.y - 30, height: b.height + 30 };
+    const scale = clampScale(Math.min((size.width - padX * 2) / Math.max(bb.width, 1), (size.height - padTop - padBottom) / Math.max(bb.height, 1), 1.5));
+    go({ scale, x: size.width / 2 - (bb.x + bb.width / 2) * scale, y: padTop + (size.height - padTop - padBottom) / 2 - (bb.y + bb.height / 2) * scale });
+  };
+  const viewKeys = useRef({ zoomAround, zoomToward, fitContent });
+  viewKeys.current = { zoomAround, zoomToward, fitContent };
+
   useImperativeHandle(ref, () => ({
     zoomBy: (f) => zoomAround(f, size.width / 2, size.height / 2),
-    zoomTo: (s) => zoomAround(s / camera.scale, size.width / 2, size.height / 2),
-    fitContent: () => {
-      const size = liveSize();
-      const b = unionRect(elements.map(bounds));
-      if (!b) return setCamera({ x: size.width / 2, y: size.height / 2, scale: 1 });
-      // Leave room for the toolbar (left) and top bar, and for frame titles drawn above frames.
-      const padX = 90, padTop = 100, padBottom = 70;
-      const bb = { ...b, y: b.y - 30, height: b.height + 30 };
-      const scale = clampScale(Math.min((size.width - padX * 2) / Math.max(bb.width, 1), (size.height - padTop - padBottom) / Math.max(bb.height, 1), 1.5));
-      setCamera({ scale, x: size.width / 2 - (bb.x + bb.width / 2) * scale, y: padTop + (size.height - padTop - padBottom) / 2 - (bb.y + bb.height / 2) * scale });
-    },
+    zoomTo: (s) => zoomToward(s, size.width / 2, size.height / 2),
+    fitContent,
+    animateTo,
     cameraFor: (r, pad = 60) => {
       const size = liveSize();
       const scale = clampScale(Math.min((size.width - pad * 2) / Math.max(r.width, 1), (size.height - pad * 2) / Math.max(r.height, 1)));
@@ -742,10 +815,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       ppu = Math.min(ppu, MAX_EXPORT_SIDE / rect.width, MAX_EXPORT_SIDE / rect.height, Math.sqrt(MAX_EXPORT_AREA / (rect.width * rect.height)));
       const s = camera.scale;
       try {
-        const url = stage.toDataURL({
+        const url = withFullDetail(() => stage.toDataURL({
           x: rect.x * s + camera.x, y: rect.y * s + camera.y, width: rect.width * s, height: rect.height * s,
           pixelRatio: ppu / s, mimeType: opts?.type ?? "image/png", quality: 0.92,
-        });
+        }));
         return { url, rect };
       } finally {
         trRef.current?.nodes(prevNodes);
@@ -766,27 +839,33 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     },
     endExport: () => setExportRects(null),
-  }), [zoomAround, size, camera, elements, setCamera, toWorld, byId]);
+  }), [zoomAround, zoomToward, animateTo, size, camera, elements, setCamera, toWorld, byId]);
 
   const onWheel = (e: KonvaEventObject<WheelEvent>) => wheel(e.evt);
+  const wheelKind = useRef(createWheelClassifier()).current;
   const wheel = (ev: WheelEvent) => {
     ev.preventDefault();
     // The point under the pointer on screen (the canvas may be scaled on screen mid-zoom, so not Konva's pointer position).
-    const box = containerRef.current?.getBoundingClientRect();
+    const box = boxRect();
     if (!box) return;
-    stopGlide();
     onManualCamera?.();
     const sx = ev.clientX - box.left, sy = ev.clientY - box.top;
-    // Pinch on a trackpad arrives as ctrl+wheel. Otherwise the setting decides: "auto" zooms with a
-    // mouse wheel and pans with two fingers on a trackpad, which is told apart by its small, smooth deltas.
-    const mouseWheel = ev.deltaMode === 1 || (ev.deltaX === 0 && Math.abs(ev.deltaY) >= 40 && Number.isInteger(ev.deltaY));
+    // Pinch on a trackpad arrives as ctrl+wheel. Otherwise the setting decides: "auto" zooms with a mouse wheel and pans
+    // with two fingers on a trackpad. The device is worked out once per run of events (see lib/board/wheel), so a fast
+    // swipe never turns into a zoom halfway.
+    const mouseWheel = wheelKind({ deltaX: ev.deltaX, deltaY: ev.deltaY, deltaMode: ev.deltaMode, wheelDeltaY: (ev as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY, timeStamp: ev.timeStamp }) === "mouse";
     const zoom = ev.ctrlKey || ev.metaKey || (!ev.shiftKey && (wheelMode === "zoom" || (wheelMode === "auto" && mouseWheel)));
     if (zoom) {
       const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * 400 : ev.deltaY;
-      // A wheel notch (100) zooms about 1.4×; a pinch zooms about twice as far as the fingers move.
-      const k = ev.ctrlKey && !mouseWheel ? 0.02 : 0.0034;
-      zoomLiveAround(Math.exp(-Math.max(-300, Math.min(300, dy)) * k), sx, sy);
+      // A pinch zooms about twice as far as the fingers move, and follows them exactly.
+      if (ev.ctrlKey && !mouseWheel) { stopGlide(); stopZoomAnim(); zoomLiveAround(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.02), sx, sy); return; }
+      // A wheel notch zooms about 1.4×, whatever the system reports for it (100 on Windows, a few pixels that grow with
+      // speed on a Mac), and glides there.
+      const notch = mouseWheel && ev.deltaMode === 0 && Math.abs(dy) < 100 ? Math.sign(dy) * Math.max(Math.abs(dy), 50) : dy;
+      const f = Math.exp(-Math.max(-300, Math.min(300, notch)) * 0.0034);
+      if (mouseWheel) zoomToward((t) => t * f, sx, sy); else { stopGlide(); stopZoomAnim(); zoomLiveAround(f, sx, sy); }
     } else {
+      stopGlide(); stopZoomAnim();
       // Lines (Firefox's mouse wheel) and pages in pixels, as for zooming. Shift turns a mouse wheel's scroll sideways.
       const px = ev.deltaMode === 1 ? 33 : ev.deltaMode === 2 ? 400 : 1;
       let dx = ev.deltaX * px, dy = ev.deltaY * px;
@@ -811,18 +890,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const local = (e: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const local = (e: PointerEvent) => { const r = boxRect() ?? el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const begin = () => {
       const [a, b] = [...pinch.current.pts.values()];
       pinch.current.start = { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cam: live.current?.cam ?? cameraRef.current };
       setGesture(null);
       cancelItemGestures.current();
       onManualCamera?.();
-      stopGlideRef.current();
+      stopGlideRef.current(); stopZoomAnim();
       panTrail.current = [];
     };
     const down = (e: PointerEvent) => {
-      stopGlideRef.current();
+      stopGlideRef.current(); stopZoomAnim();
+      // A press right after a gesture, before the idle moment that redraws what Konva picks items from: draw it now.
+      if (!live.current && hitStale.current) { hitStale.current = false; mainLayerRef.current?.drawHit(); }
       if (e.pointerType !== "touch") return;
       pinch.current.pts.set(e.pointerId, local(e));
       if (pinch.current.pts.size === 2) begin();
@@ -857,11 +938,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     };
     // Safari on a Mac sends trackpad pinches as gesture events instead of ctrl+wheel.
     let gScale = 1;
-    const gStart = (e: Event) => { e.preventDefault(); gScale = 1; };
+    const gStart = (e: Event) => { e.preventDefault(); gScale = 1; stopGlideRef.current(); stopZoomAnim(); };
     const gChange = (e: Event) => {
       e.preventDefault();
       const ge = e as Event & { scale: number; clientX: number; clientY: number };
-      const r = el.getBoundingClientRect();
+      const r = boxRect() ?? el.getBoundingClientRect();
       zoomLiveAround(Math.pow(ge.scale / gScale, 2), ge.clientX - r.left, ge.clientY - r.top); // twice the fingers, like a trackpad pinch
       gScale = ge.scale;
     };
@@ -879,7 +960,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       el.removeEventListener("gesturestart", gStart);
       el.removeEventListener("gesturechange", gChange);
     };
-  }, [liveCamera, zoomLiveAround, onManualCamera]);
+  }, [liveCamera, zoomLiveAround, onManualCamera, boxRect, stopZoomAnim]);
   const pinchEnded = useRef(0);
   /** Set while a pinch cancels an item drag or resize: the drag/transform end handlers put the items back instead of saving. */
   const cancellingItems = useRef(false);
@@ -915,6 +996,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (isTyping()) return;
       const mod = e.metaKey || e.ctrlKey;
       if (e.code === "Space") { setSpaceDown(true); e.preventDefault(); return; }
+      // Zoom from the keyboard: Ctrl/Cmd with + and −, Ctrl/Cmd+0 for 100%, Shift+1 to see the whole board.
+      const vk = viewKeys.current, mid = sizeRef.current;
+      if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); vk.zoomAround(1.25, mid.width / 2, mid.height / 2); return; }
+      if (mod && !e.altKey && (e.key === "-" || e.key === "_")) { e.preventDefault(); vk.zoomAround(1 / 1.25, mid.width / 2, mid.height / 2); return; }
+      if (mod && !e.altKey && e.key === "0") { e.preventDefault(); vk.zoomToward(1, mid.width / 2, mid.height / 2); return; }
+      if (e.shiftKey && !mod && !e.altKey && e.code === "Digit1") { e.preventDefault(); vk.fitContent(true); return; }
       if (e.key === "Escape") { props.onCancelPlace?.(); setGesture(null); setSelection([]); setTool("select"); return; }
       if (e.key === "Enter" && finishAreaRef.current()) return;
       if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); setSelection(elements.map((x) => x.id)); return; }
@@ -1909,6 +1996,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     pinned?.forEach((id) => keep.add(id));
     return elements.filter((e) => e.type === "video" || keep.has(e.id) || rects.some((r) => intersects(r, worldBox(e, byId))));
   }, [elements, byId, view, exportRects, selection, editingId, pinned]);
+  cullBoxes.current = useMemo(() => {
+    if (exportRects) return null;
+    const m = new Map<string, CullBox>();
+    for (const e of drawn) {
+      if (e.type === "text") {
+        // Text can run on below its box: its box is measured from the node once and kept for as long as the item is unchanged.
+        let b = textBoxes.current.get(e);
+        if (!b) textBoxes.current.set(e, (b = { ...worldBox(e, byId), nx: e.x, ny: e.y, measure: true }));
+        m.set(e.id, b);
+        continue;
+      }
+      const b = worldBox(e, byId);
+      // A curved or angled connector swings outside the box around its two ends.
+      const grow = e.type === "connector" ? Math.max(b.width, b.height) * 0.3 + 80 : 0;
+      m.set(e.id, { x: b.x - grow, y: b.y - grow, width: b.width + grow * 2, height: b.height + grow * 2, nx: e.x, ny: e.y });
+    }
+    return m;
+  }, [drawn, byId, exportRects]);
   // Pictures drawn at no more than their preview's size use the preview (never in an export, which wants every pixel).
   // Lighter levels stretch the preview further before loading the full picture.
   const isSmall = (el: BoardElement) => {

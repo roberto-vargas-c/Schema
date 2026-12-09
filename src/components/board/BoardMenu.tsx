@@ -314,7 +314,7 @@ function useEscape(onClose: () => void) {
 }
 
 export const SHORTCUTS: [string, string][] = [
-  ["V", "Select"], ["H", "Hand (pan)"], ["Space + drag", "Pan"], ["N", "Sticky note"], ["T", "Text"], ["D", "Task card"],
+  ["V", "Select"], ["H", "Hand (pan)"], ["Space + drag", "Pan"], ["Ctrl/⌘ + +, −", "Zoom in and out"], ["Ctrl/⌘ + 0", "Reset to 100%"], ["Shift + 1", "Fit to content"], ["N", "Sticky note"], ["T", "Text"], ["D", "Task card"],
   ["R", "Rectangle"], ["O", "Ellipse"], ["F", "Frame"], ["L", "Connector"], ["P", "Pen"], ["I", "Highlighter"], ["E", "Eraser"],
   ["G", "Mind map"], ["C", "Comment"], ["M", "Measure"], ["A", "Area"], ["W", "Wall"], ["K", "Set scale"], ["Q", "Revision cloud"],
   ["Ctrl/⌘ + Z", "Undo"], ["Ctrl/⌘ + Shift + Z, Ctrl + Y", "Redo"], ["Ctrl/⌘ + A", "Select all"], ["Ctrl/⌘ + D", "Duplicate"],

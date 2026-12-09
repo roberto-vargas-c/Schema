@@ -40,6 +40,8 @@ export const CATALOG: Catalog = {
   "Hand (pan)": ["Hand (verschieben)", "Mano (desplazar)"],
   "Space + drag": ["Leertaste + ziehen", "Espacio + arrastrar"],
   "Pan": ["Verschieben", "Desplazar"],
+  "Zoom in and out": ["Vergrößern und verkleinern", "Acercar y alejar"],
+  "Shift + 1": ["Umschalt + 1", "Mayús + 1"],
   "Sticky note": ["Haftnotiz", "Nota adhesiva"],
   "Task card": ["Aufgabenkarte", "Tarjeta de tarea"],
   "Rectangle": ["Rechteck", "Rectángulo"],
