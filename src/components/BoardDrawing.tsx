@@ -12,6 +12,7 @@ import {
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
+import { tr } from "@/lib/i18n";
 
 /**
  * A small drawing of board elements as SVG, for the template gallery and the cards in the boards list. It draws each kind of

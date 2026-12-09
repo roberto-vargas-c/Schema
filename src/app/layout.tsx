@@ -4,6 +4,8 @@ import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 import { RegisterSW } from "@/components/RegisterSW";
 import { THEME_SCRIPT } from "@/components/ThemeToggle";
 import { SHARE_DEFAULTS } from "@/lib/shareMeta";
+import { LocaleProvider } from "@/lib/i18n";
+import { initI18n } from "@/lib/i18n/server";
 
 export const metadata: Metadata = {
   // Link previews need absolute image URLs; APP_URL is not always set at build time.
@@ -25,12 +27,13 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#0d6b5e", viewportFit: "cover" };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const locale = await initI18n();
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
       <body className="antialiased">
-        {children}
+        <LocaleProvider locale={locale}>{children}</LocaleProvider>
         <RegisterSW />
       </body>
     </html>

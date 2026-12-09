@@ -3,8 +3,12 @@ import { atLeast } from "@/lib/permissions";
 import { loadWorkspace } from "@/lib/workspace";
 import { addedPlugins } from "@/components/board/plugins/registry";
 import { PluginMarketplace, type AppStatus } from "@/components/PluginMarketplace";
+import { getT, tr } from "@/lib/i18n/server";
 
-export const metadata = { title: "Plug-ins" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("Plug-ins") };
+}
 
 /** The plug-in marketplace: every plug-in on shelves by category, added to or taken out of this workspace's boards. */
 export default async function PluginsPage({ params }: { params: Promise<{ wid: string }> }) {
@@ -19,23 +23,23 @@ export default async function PluginsPage({ params }: { params: Promise<{ wid: s
   const apps: AppStatus[] = [
     {
       id: "keystone", name: "Keystone", connected: !!keystone, detail: keystone?.accountName ?? null,
-      description: "The 3D design companion. Send bubble diagrams to it as a program, show its live models on boards, and get its sheets back.",
-      howTo: "Add a Keystone model from Embed on any board, or send to it from the Bubble diagram plug-in.",
+      description: tr("The 3D design companion. Send bubble diagrams to it as a program, show its live models on boards, and get its sheets back."),
+      howTo: tr("Add a Keystone model from Embed on any board, or send to it from the Bubble diagram plug-in."),
     },
     {
-      id: "magnific", name: "Magnific", connected: !!magnific, detail: magnific ? `Key ending ${magnific.keyHint}` : null,
-      description: "AI renders, repaints and 2× upscales on your own Magnific credits.",
-      howTo: "Connect it at the top of the AI render plug-in.",
+      id: "magnific", name: "Magnific", connected: !!magnific, detail: magnific ? tr("Key ending {keyHint}", { keyHint: magnific.keyHint }) : null,
+      description: tr("AI renders, repaints and 2× upscales on your own Magnific credits."),
+      howTo: tr("Connect it at the top of the AI render plug-in."),
     },
     {
       id: "miro", name: "Miro", connected: !!miro, detail: miro?.teamName ?? null,
-      description: "Import whole Miro boards, and paste pictures and files copied in Miro.",
-      howTo: "Use Migrate from Miro on Home, or paste on a board.",
+      description: tr("Import whole Miro boards, and paste pictures and files copied in Miro."),
+      howTo: tr("Use Migrate from Miro on Home, or paste on a board."),
     },
     {
-      id: "tmdb", name: "TMDB", connected: !!movies, detail: movies ? `Key ending ${movies.tmdbHint}` : null,
-      description: "Movie search, posters and details for the Movies plug-in, with your own free TMDB key.",
-      howTo: "Connect it at the top of the Movies plug-in.",
+      id: "tmdb", name: "TMDB", connected: !!movies, detail: movies ? tr("Key ending {tmdbHint}", { tmdbHint: movies.tmdbHint }) : null,
+      description: tr("Movie search, posters and details for the Movies plug-in, with your own free TMDB key."),
+      howTo: tr("Connect it at the top of the Movies plug-in."),
     },
   ];
   return (

@@ -37,13 +37,34 @@ export function stepPeriod(c: Pick<CalendarElement, "view" | "start" | "weekStar
   return c.view === "week" ? addDays(weekOf(c.start, c.weekStart ?? 1), 7 * dir) : addMonths(c.start, dir);
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const MONTHS_SHORT = MONTHS.map((m) => m.slice(0, 3));
-export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const EN_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const EN_WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** Month and weekday names in the page's language (<html lang>) in the browser; English on the server (MCP tools). */
+function names(): { months: string[]; monthsShort: string[]; weekdays: string[] } {
+  const lang = (globalThis as { document?: { documentElement: { lang: string } } }).document?.documentElement.lang ?? "en";
+  if (!lang || lang === "en") return { months: EN_MONTHS, monthsShort: EN_MONTHS.map((m) => m.slice(0, 3)), weekdays: EN_WEEKDAYS };
+  if (!namesCache || namesCache.lang !== lang) {
+    const fmt = (o: Intl.DateTimeFormatOptions) => (d: Date) => new Intl.DateTimeFormat(lang, { ...o, timeZone: "UTC" }).format(d);
+    const month = fmt({ month: "long" }), monthShort = fmt({ month: "short" }), wd = fmt({ weekday: "long" });
+    namesCache = {
+      lang,
+      months: EN_MONTHS.map((_, i) => month(new Date(Date.UTC(2026, i, 1)))),
+      monthsShort: EN_MONTHS.map((_, i) => monthShort(new Date(Date.UTC(2026, i, 1))).replace(/\.$/, "")),
+      // 4 January 2026 was a Sunday.
+      weekdays: EN_WEEKDAYS.map((_, i) => wd(new Date(Date.UTC(2026, 0, 4 + i)))),
+    };
+  }
+  return namesCache;
+}
+let namesCache: { lang: string; months: string[]; monthsShort: string[]; weekdays: string[] } | null = null;
+/** Weekday names, Sunday first, in the page's language. */
+export const weekdayNames = () => names().weekdays;
 const dayParts = (d: Day) => d.split("-").map(Number) as [number, number, number];
 
 /** The calendar's heading: "December 2026", or "7 – 13 Dec 2026" for a week. */
 export function periodLabel(c: Pick<CalendarElement, "view" | "start" | "weekStart">): string {
+  const { months: MONTHS, monthsShort: MONTHS_SHORT } = names();
   if (c.view !== "week") { const [y, m] = dayParts(c.start); return `${MONTHS[m - 1]} ${y}`; }
   const a = weekOf(c.start, c.weekStart ?? 1), b = addDays(a, 6);
   const [ya, ma, da] = dayParts(a), [yb, mb, db] = dayParts(b);
@@ -54,7 +75,8 @@ export function periodLabel(c: Pick<CalendarElement, "view" | "start" | "weekSta
 /** "Tue 8 Dec". */
 export function shortDay(d: Day): string {
   const [, m, dd] = dayParts(d);
-  return `${WEEKDAYS[weekday(d)].slice(0, 3)} ${dd} ${MONTHS_SHORT[m - 1]}`;
+  const { weekdays, monthsShort } = names();
+  return `${weekdays[weekday(d)].slice(0, 3)} ${dd} ${monthsShort[m - 1]}`;
 }
 
 /** The days a calendar shows, row by row (a month shows the whole weeks it touches: 4 to 6 rows). */

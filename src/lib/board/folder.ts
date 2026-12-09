@@ -1,4 +1,5 @@
 import type { FolderElement, FolderFile } from "./types";
+import { tr, trn } from "@/lib/i18n";
 
 /** What a file in a folder is, for its icon and whether it can be previewed. */
 export type FileKind = "image" | "video" | "pdf" | "doc" | "sheet" | "slides" | "cad" | "model" | "archive" | "audio" | "text" | "file";
@@ -46,9 +47,9 @@ export function formatBytes(n: number) {
 /** "3 files · 12.4 MB", or "Empty". */
 export function folderSummary(el: Pick<FolderElement, "files">) {
   const files = el.files ?? [];
-  if (!files.length) return "Empty";
+  if (!files.length) return tr("Empty");
   const total = files.reduce((a, f) => a + (f.size || 0), 0);
-  return `${files.length} file${files.length > 1 ? "s" : ""} · ${formatBytes(total)}`;
+  return `${trn(files.length, "{n} file", "{n} files")} · ${formatBytes(total)}`;
 }
 
 function rgb(hex: string): [number, number, number] {

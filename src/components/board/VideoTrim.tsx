@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import type { VideoElement } from "@/lib/board/types";
+import { tr } from "@/lib/i18n";
 
 export type Trim = NonNullable<VideoElement["trim"]>;
 /** Shortest part of a video that can be kept, in seconds. */
@@ -56,15 +57,15 @@ export function TrimBar({ duration, start, end, time, onChange, onSeek }: {
         <div className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded-full bg-slate-200" />
         <div className="absolute top-1/2 h-2 -translate-y-1/2 bg-brand-500" style={{ left: pct(start), width: pct(end - start) }} />
         <div className="pointer-events-none absolute top-0 h-full w-0.5 -translate-x-1/2 bg-slate-800" style={{ left: pct(time) }} />
-        <div role="slider" aria-label="Start" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={start} title="Drag to set where the video starts"
+        <div role="slider" aria-label={tr("Start")} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={start} title={tr("Drag to set where the video starts")}
           className={handle} style={{ left: pct(start) }} onPointerDown={down("start")} />
-        <div role="slider" aria-label="End" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={end} title="Drag to set where the video ends"
+        <div role="slider" aria-label={tr("End")} aria-valuemin={0} aria-valuemax={duration} aria-valuenow={end} title={tr("Drag to set where the video ends")}
           className={handle} style={{ left: pct(end) }} onPointerDown={down("end")} />
       </div>
       <div className="flex justify-between text-xs tabular-nums text-slate-500">
-        <span>Start {formatTenths(start)}</span>
-        <span>{formatTenths(end - start)} kept</span>
-        <span>End {formatTenths(end)}</span>
+        <span>{tr("Start {v0}", { v0: formatTenths(start) })}</span>
+        <span>{tr("{v0} kept", { v0: formatTenths(end - start) })}</span>
+        <span>{tr("End {v0}", { v0: formatTenths(end) })}</span>
       </div>
     </div>
   );

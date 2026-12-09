@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, LayoutGrid, Maximize2, Minimize2, X } from "lucide-react";
+import { tr } from "@/lib/i18n";
 
 /**
  * Full-screen reader for a PDF: one page at a time, with the pages along the bottom. Pages come from `pageSrc` when they're
@@ -69,14 +70,14 @@ export function PdfViewer({ title, sizes, start = 1, pageSrc, render, note, onCl
   const src = srcOf(page);
   const size = sizes[page - 1];
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-white" role="dialog" aria-label={`${title}, page ${page} of ${count}`}
+    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950 text-white" role="dialog" aria-label={tr("{title}, page {page} of {count}", { title, page, count })}
       onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="flex items-center gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{title}</div>
-          <div className="text-xs text-white/60">Page {page} of {count}{note ? ` · ${note}` : ""}</div>
+          <div className="text-xs text-white/60">{tr("Page {page} of {count}", { page, count })}{note ? ` · ${note}` : ""}</div>
         </div>
-        <button className="rounded-md p-1.5 hover:bg-white/10" title={wide ? "Fit the page (F)" : "Fit the width (F)"} onClick={() => setWide((w) => !w)}>
+        <button className="rounded-md p-1.5 hover:bg-white/10" title={wide ? tr("Fit the page (F)") : tr("Fit the width (F)")} onClick={() => setWide((w) => !w)}>
           {wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
         {onExpand && (
@@ -84,39 +85,39 @@ export function PdfViewer({ title, sizes, start = 1, pageSrc, render, note, onCl
             <LayoutGrid size={16} /><span className="hidden sm:inline">{expandLabel}</span>
           </button>
         )}
-        {onDownload && <button className="rounded-md p-1.5 hover:bg-white/10" title="Download the PDF" onClick={onDownload}><Download size={16} /></button>}
-        <button className="rounded-md p-1.5 hover:bg-white/10" title="Close (Esc)" onClick={onClose}><X size={18} /></button>
+        {onDownload && <button className="rounded-md p-1.5 hover:bg-white/10" title={tr("Download the PDF")} onClick={onDownload}><Download size={16} /></button>}
+        <button className="rounded-md p-1.5 hover:bg-white/10" title={tr("Close (Esc)")} onClick={onClose}><X size={18} /></button>
       </div>
 
       <div className={`relative flex min-h-0 flex-1 justify-center px-3 sm:px-14 ${wide ? "overflow-auto" : "items-center overflow-hidden"}`}>
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img key={page} src={src} alt={`Page ${page}`} draggable={false}
+          <img key={page} src={src} alt={tr("Page {page}", { page })} draggable={false}
             className={`select-none rounded bg-white shadow-2xl ${wide ? "h-auto w-full max-w-[1400px] self-start" : "max-h-full max-w-full object-contain"}`} />
         ) : (
           <div className="grid max-h-full max-w-full place-items-center rounded bg-white/5 text-sm text-white/70"
             style={{ aspectRatio: `${size.w} / ${size.h}`, height: wide ? undefined : "100%", width: wide ? "100%" : undefined }}>
             {failed[page] || !render ? (
-              <span className="px-6 text-center">{render ? "This page couldn't be shown." : "This page isn't ready yet. It appears once an editor opens or expands the PDF."}</span>
+              <span className="px-6 text-center">{render ? tr("This page couldn't be shown.") : tr("This page isn't ready yet. It appears once an editor opens or expands the PDF.")}</span>
             ) : (
-              <span className="flex items-center gap-2"><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Page {page}…</span>
+              <span className="flex items-center gap-2"><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />{" "}{tr("Page {page}…", { page })}</span>
             )}
           </div>
         )}
         {count > 1 && <>
-          <button className="fixed left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2 hover:bg-white/20 disabled:opacity-30" title="Previous page (←)"
+          <button className="fixed left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2 hover:bg-white/20 disabled:opacity-30" title={tr("Previous page (←)")}
             disabled={page <= 1} onClick={() => go(page - 1)}><ChevronLeft size={22} /></button>
-          <button className="fixed right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2 hover:bg-white/20 disabled:opacity-30" title="Next page (→)"
+          <button className="fixed right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2 hover:bg-white/20 disabled:opacity-30" title={tr("Next page (→)")}
             disabled={page >= count} onClick={() => go(page + 1)}><ChevronRight size={22} /></button>
         </>}
       </div>
 
       {count > 1 && (
-        <div ref={strip} className="flex gap-2 overflow-x-auto px-3 py-2" aria-label="Pages">
+        <div ref={strip} className="flex gap-2 overflow-x-auto px-3 py-2" aria-label={tr("Pages")}>
           {sizes.map((s, i) => {
             const n = i + 1, t = srcOf(n);
             return (
-              <button key={n} data-page={n} onClick={() => go(n)} title={`Page ${n}`}
+              <button key={n} data-page={n} onClick={() => go(n)} title={tr("Page {n}", { n })}
                 className={`relative h-16 shrink-0 overflow-hidden rounded border-2 bg-white/10 ${n === page ? "border-brand-400" : "border-transparent opacity-70 hover:opacity-100"}`}
                 style={{ aspectRatio: `${s.w} / ${s.h}` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}

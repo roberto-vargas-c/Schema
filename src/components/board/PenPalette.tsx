@@ -7,6 +7,7 @@ import { PEN_TIPS, TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips"
 import { SMOOTHING_LEVELS, type Smoothing } from "@/lib/board/smoothing";
 import { darkInk } from "@/lib/board/darkMode";
 import { useDarkMode } from "@/components/ThemeToggle";
+import { tr } from "@/lib/i18n";
 
 const SWATCHES = ["#111827", "#ffffff", "#0f8573", "#2563eb", "#7c3aed", "#db2777", "#dc2626", "#ea580c", "#ca8a04", "#16a34a"];
 const TIP_ICONS: Record<PenTip, LucideIcon> = { pen: PenLine, pencil: Pencil, fineliner: PenTool, marker: Brush, highlighter: Highlighter };
@@ -50,17 +51,17 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
           );
         })}
         <div className="mx-1 my-0.5 h-px bg-slate-100" />
-        <button title={eraserMode === "precise" ? "Eraser (E): wipe away the ink under the eraser" : "Eraser (E): wipe over strokes to remove them"} aria-label="Eraser" aria-pressed={erasing} onClick={() => setTip("eraser")}
+        <button title={eraserMode === "precise" ? tr("Eraser (E): wipe away the ink under the eraser") : tr("Eraser (E): wipe over strokes to remove them")} aria-label={tr("Eraser")} aria-pressed={erasing} onClick={() => setTip("eraser")}
           className={`flex h-9 w-9 items-center justify-center rounded-lg ${erasing ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`}>
           <Eraser size={18} />
         </button>
         {setSmoothing && !erasing && <>
           <div className="mx-1 my-0.5 h-px bg-slate-100" />
-          <div className="text-center text-[10px] font-medium leading-none text-slate-500">Smooth</div>
-          <div className="flex flex-col gap-0.5" role="radiogroup" aria-label="Smoothing">
+          <div className="text-center text-[10px] font-medium leading-none text-slate-500">{tr("Smooth")}</div>
+          <div className="flex flex-col gap-0.5" role="radiogroup" aria-label={tr("Smoothing")}>
             {SMOOTHING_LEVELS.map((l) => (
-              <button key={l.id} role="radio" aria-checked={smoothing === l.id} aria-label={`Smoothing: ${l.label}`}
-                title={l.id === "off" ? "Smoothing off: the line follows your hand exactly" : `Smoothing: ${l.label}. Softens the curves you draw`}
+              <button key={l.id} role="radio" aria-checked={smoothing === l.id} aria-label={tr("Smoothing: {label}", { label: l.label })}
+                title={l.id === "off" ? tr("Smoothing off: the line follows your hand exactly") : tr("Smoothing: {label}. Softens the curves you draw", { label: l.label })}
                 onClick={() => setSmoothing(l.id)}
                 className={`flex h-7 w-9 items-center justify-center rounded-md ${smoothing === l.id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "text-slate-600 hover:bg-slate-100"}`}>
                 <svg width="20" height="13" viewBox="0 0 18 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -72,8 +73,8 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
         </>}
         {setPressure && !erasing && def.pressure && <>
           <div className="mx-1 my-0.5 h-px bg-slate-100" />
-          <button role="switch" aria-checked={pressure} aria-label="Pen pressure"
-            title={pressure ? "Pressure on: with a stylus, pressing harder draws a thicker line" : "Pressure off: the line keeps an even width"}
+          <button role="switch" aria-checked={pressure} aria-label={tr("Pen pressure")}
+            title={pressure ? tr("Pressure on: with a stylus, pressing harder draws a thicker line") : tr("Pressure off: the line keeps an even width")}
             onClick={() => setPressure(!pressure)}
             className={`flex h-9 w-9 flex-col items-center justify-center gap-0.5 rounded-md ${pressure ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "text-slate-500 hover:bg-slate-100"}`}>
             <svg width="20" height="10" viewBox="0 0 20 10" fill="currentColor" aria-hidden>
@@ -81,17 +82,17 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
                 ? <path d="M1 6.5 C5 6.3 8 2.5 12 2.6 C15.5 2.7 17.5 4.6 19 5.2 C17.5 5.8 15.5 7.6 12 7.6 C8 7.5 5 6.9 1 6.5 Z" />
                 : <rect x="1" y="4" width="18" height="2.2" rx="1.1" />}
             </svg>
-            <span className="text-[8px] font-medium leading-none tracking-tight">Pressure</span>
+            <span className="text-[8px] font-medium leading-none tracking-tight">{tr("Pressure")}</span>
           </button>
         </>}
       </div>
       {erasing && setEraserMode && (
         <div className="flex flex-col gap-1 self-start rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:self-center"
-          role="radiogroup" aria-label="Eraser">
+          role="radiogroup" aria-label={tr("Eraser")}>
           {ERASER_MODES.map((m) => (
-            <button key={m.id} role="radio" aria-checked={eraserMode === m.id} title={m.title} onClick={() => setEraserMode(m.id)}
+            <button key={m.id} role="radio" aria-checked={eraserMode === m.id} title={tr(m.title)} onClick={() => setEraserMode(m.id)}
               className={`rounded-lg px-2.5 py-1.5 text-left text-xs font-medium ${eraserMode === m.id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "text-slate-700 hover:bg-slate-100"}`}>
-              {m.label}
+              {tr(m.label)}
             </button>
           ))}
         </div>
@@ -102,12 +103,12 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
             <button key={c} title={c} onClick={() => setColor(c)}
               className={`h-6 w-6 rounded-full border border-slate-200 ${color.toLowerCase() === c ? "ring-2 ring-brand-500 ring-offset-1" : ""}`} style={{ background: c }} />
           ))}
-          {extra.length > 0 && <div className="col-span-2 my-0.5 h-px bg-slate-100" title="Board colors" />}
+          {extra.length > 0 && <div className="col-span-2 my-0.5 h-px bg-slate-100" title={tr("Board colors")} />}
           {extra.map((c) => (
-            <button key={c} title={`Board color ${c.toUpperCase()}`} onClick={() => setColor(c)}
+            <button key={c} title={tr("Board color {v0}", { v0: c.toUpperCase() })} onClick={() => setColor(c)}
               className={`h-6 w-6 rounded-md border border-slate-200 ${color.toLowerCase() === c ? "ring-2 ring-brand-500 ring-offset-1" : ""}`} style={{ background: c }} />
           ))}
-          <button title="More colors" onClick={() => setWheel((w) => !w)}
+          <button title={tr("More colors")} onClick={() => setWheel((w) => !w)}
             className={`col-span-2 mx-auto h-6 w-6 rounded-full ${custom || wheel ? "ring-2 ring-brand-500 ring-offset-1" : ""}`}
             style={{ background: custom ? color : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }} />
         </div>
@@ -115,7 +116,7 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
         {def.widths.map((w) => {
           const d = Math.min(22, Math.max(2, w * k));
           return (
-            <button key={w} title={`${w} px`} onClick={() => setWidth(w)}
+            <button key={w} title={tr("{w} px", { w })} onClick={() => setWidth(w)}
               className={`flex h-7 w-full items-center justify-center rounded-md ${width === w ? "bg-brand-50 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
               <span className="block rounded-full" style={{
                 width: d, height: d, background: ink === "#ffffff" && !dark ? "#cbd5e1" : ink, opacity: Math.max(0.5, def.opacity),
@@ -157,7 +158,7 @@ export function PenMenuButton({ tip, color, onOpen }: { tip: PenTip | "eraser"; 
   const ink = tip === "eraser" ? null : dark ? darkInk(tipColor(tip, color)) : tipColor(tip, color);
   return (
     <div className={PLACE} onPointerDown={(e) => e.stopPropagation()}>
-      <button title="Pen options" aria-label="Pen options" onClick={onOpen}
+      <button title={tr("Pen options")} aria-label={tr("Pen options")} onClick={onOpen}
         className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-lg hover:bg-slate-100">
         <Icon size={18} />
         {ink && <span className="absolute bottom-1.5 right-1.5 h-2.5 w-2.5 rounded-full border border-white" style={{ background: ink }} />}

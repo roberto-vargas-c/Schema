@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowRightLeft, Check, CircleAlert, Loader2, X } from "lucide-react";
 import { MiroAccount, copyMiroDocuments, copyMiroImages, describeSkipped, useMiroConnections } from "@/components/board/MiroImport";
 import type { BoardElement } from "@/lib/board/types";
+import { tr, trn } from "@/lib/i18n";
 
 type MiroBoard = { id: string; name: string; teamId: string; teamName: string | null; modifiedAt?: string; owner?: string };
 type Status = { state: "waiting" | "running" | "done" | "failed"; note?: string; boardId?: string };
@@ -15,7 +16,7 @@ export function MigrateFromMiro({ workspaceId, folderId = "" }: { workspaceId: s
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="btn-ghost ring-1 ring-slate-200" onClick={() => setOpen(true)}><ArrowRightLeft size={16} /> Migrate from Miro</button>
+      <button className="btn-ghost ring-1 ring-slate-200" onClick={() => setOpen(true)}><ArrowRightLeft size={16} />{" "}{tr("Migrate from Miro")}</button>
       {open && <MigrateDialog workspaceId={workspaceId} folderId={folderId} onClose={() => setOpen(false)} />}
     </>
   );
@@ -42,10 +43,10 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
     fetch("/api/miro/boards", { cache: "no-store" }).then(async (res) => {
       const j = await res.json().catch(() => ({}));
       if (!live) return;
-      if (!res.ok) { setLoadError(j.error ?? "Couldn't list your Miro boards"); if (j.needsConnect) miro.refresh(); return; }
+      if (!res.ok) { setLoadError((j.error && tr(j.error)) ?? tr("Couldn't list your Miro boards")); if (j.needsConnect) miro.refresh(); return; }
       setBoards(j.boards); setFailedTeams(j.failedTeams ?? []);
       setPicked(new Set((j.boards as MiroBoard[]).map((b) => b.id)));
-    }).catch(() => live && setLoadError("Couldn't reach Miro. Try again"));
+    }).catch(() => live && setLoadError(tr("Couldn't reach Miro. Try again")));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected, teamKey]);
@@ -76,28 +77,28 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
       let st: Status;
       const api = (body: object) => fetch(`/api/workspaces/${workspaceId}/import/miro`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-      }).then(async (res) => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error ?? `failed (${res.status})`); return j; });
+      }).then(async (res) => { const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error((j.error && tr(j.error)) ?? tr("failed ({status})", { status: res.status })); return j; });
       let created: string | null = null;
       try {
         const j = await api({ step: "start", miroBoardId: b.id, folderId: folderId || undefined });
         created = j.boardId;
         const images = (j.images ?? []) as { elementId: string; miroUrl: string }[];
         const copied = await copyMiroImages(j.boardId, b.id, j.elements as BoardElement[], images, {
-          onProgress: (d, n) => { if (n) setStatus((s) => ({ ...s, [b.id]: { state: "running", note: `Copying pictures ${Math.min(d + 1, n)} of ${n}` } })); },
+          onProgress: (d, n) => { if (n) setStatus((s) => ({ ...s, [b.id]: { state: "running", note: tr("Copying pictures {v0} of {n}", { v0: Math.min(d + 1, n), n }) } })); },
         });
         const docs = await copyMiroDocuments(j.boardId, b.id, copied.elements, j.documents ?? [], {
           onProgress: (msg) => setStatus((s) => ({ ...s, [b.id]: { state: "running", note: msg.replace(/…$/, "") } })),
         });
-        if (!docs.elements.length) throw new Error(images.length ? `Couldn't copy the pictures: ${copied.firstError}` : "Miro didn't return anything Schema can import from this board");
-        setStatus((s) => ({ ...s, [b.id]: { state: "running", note: "Saving" } }));
+        if (!docs.elements.length) throw new Error(images.length ? tr("Couldn't copy the pictures: {firstError}", { firstError: copied.firstError }) : tr("Miro didn't return anything Schema can import from this board"));
+        setStatus((s) => ({ ...s, [b.id]: { state: "running", note: tr("Saving") } }));
         await api({ step: "finish", boardId: j.boardId, elements: docs.elements });
         const skipped = describeSkipped(j.skipped);
         const notes = [
-          `${docs.elements.length} item${docs.elements.length === 1 ? "" : "s"}`,
-          skipped ? `skipped ${skipped}${j.skipped?.paint ? " (Miro doesn't share freehand drawings with apps)" : ""}` : "",
-          describeSkipped(j.placeholders) ? `${describeSkipped(j.placeholders)} kept as labelled boxes` : "",
-          copied.failed ? `${copied.failed} picture${copied.failed === 1 ? "" : "s"} couldn't be copied (${copied.firstError})` : "",
-          docs.failed ? `${docs.failed} document${docs.failed === 1 ? "" : "s"} couldn't be copied (${docs.firstError})` : "",
+          trn(docs.elements.length, "{n} item", "{n} items"),
+          skipped ? tr("skipped {skipped}", { skipped }) + (j.skipped?.paint ? " " + tr("(Miro doesn't share freehand drawings with apps)") : "") : "",
+          describeSkipped(j.placeholders) ? tr("{v0} kept as labelled boxes", { v0: describeSkipped(j.placeholders) }) : "",
+          copied.failed ? trn(copied.failed, "{n} picture couldn't be copied ({firstError})", "{n} pictures couldn't be copied ({firstError})", { firstError: copied.firstError }) : "",
+          docs.failed ? trn(docs.failed, "{n} document couldn't be copied ({firstError})", "{n} documents couldn't be copied ({firstError})", { firstError: docs.firstError }) : "",
           j.truncated ? "first 3000 items only" : "",
         ].filter(Boolean).join(", ");
         st = { state: "done", boardId: j.boardId, note: notes };
@@ -121,37 +122,36 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => { if (!running) onClose(); }}>
       <div className="card flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Migrate from Miro</h2>
+          <h2 className="text-lg font-semibold">{tr("Migrate from Miro")}</h2>
           <button type="button" className="btn-ghost p-1" onClick={onClose} disabled={running}><X size={18} /></button>
         </div>
         <p className="text-sm text-slate-600">
-          Copies your Miro boards into this workspace{folderId ? " (in this folder)" : ""} as new boards. Each keeps its sticky notes, shapes,
-          text, frames, cards, images, PDFs and other files, links and connectors. Your Miro boards aren&apos;t changed.
+          {tr("Copies your Miro boards into this workspace")}{folderId ? " " + tr("(in this folder)") : ""}{" "}{tr("as new boards. Each keeps its sticky notes, shapes, text, frames, cards, images, PDFs and other files, links and connectors. Your Miro boards aren't changed.")}
         </p>
 
-        {miro.available === false && <p className="text-sm text-rose-600">Connect Miro isn&apos;t set up on this server yet (MIRO_CLIENT_ID and MIRO_CLIENT_SECRET).</p>}
+        {miro.available === false && <p className="text-sm text-rose-600">{tr("Connect Miro isn't set up on this server yet (MIRO_CLIENT_ID and MIRO_CLIENT_SECRET).")}</p>}
         {miro.available && !running && <MiroAccount miro={miro} />}
 
-        {connected && !boards && !loadError && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" /> Getting your Miro boards…</p>}
+        {connected && !boards && !loadError && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" />{" "}{tr("Getting your Miro boards…")}</p>}
         {loadError && <p className="text-sm text-rose-600">{loadError}</p>}
-        {failedTeams.length > 0 && <p className="text-sm text-amber-700">Couldn&apos;t list the boards in {failedTeams.join(", ")}. Try connecting {failedTeams.length === 1 ? "that team" : "those teams"} again.</p>}
+        {failedTeams.length > 0 && <p className="text-sm text-amber-700">{failedTeams.length === 1 ? tr("Couldn't list the boards in {teams}. Try connecting that team again.", { teams: failedTeams.join(", ") }) : tr("Couldn't list the boards in {teams}. Try connecting those teams again.", { teams: failedTeams.join(", ") })}</p>}
 
-        {boards && boards.length === 0 && <p className="text-sm text-slate-500">No boards found in your connected Miro {miro.connections.length === 1 ? "team" : "teams"}.</p>}
+        {boards && boards.length === 0 && <p className="text-sm text-slate-500">{miro.connections.length === 1 ? tr("No boards found in your connected Miro team.") : tr("No boards found in your connected Miro teams.")}</p>}
         {boards && boards.length > 0 && (
           <>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" checked={allShownPicked} onChange={toggleShown} disabled={running} />
-                {filter ? "Select all shown" : `Select all ${boards.length}`}
+                {filter ? tr("Select all shown") : tr("Select all {length}", { length: boards.length })}
               </label>
-              <input className="input ml-auto w-48" placeholder="Filter boards" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <input className="input ml-auto w-48" placeholder={tr("Filter boards")} value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
             <ul className="-mx-1 min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">
               {shown.map((b) => {
                 const s = status[b.id];
                 return (
                   <li key={b.id} className="flex items-center gap-3 px-1 py-2 text-sm">
-                    <input type="checkbox" checked={picked.has(b.id)} onChange={() => toggle(b.id)} disabled={running || s?.state === "done"} aria-label={`Import ${b.name}`} />
+                    <input type="checkbox" checked={picked.has(b.id)} onChange={() => toggle(b.id)} disabled={running || s?.state === "done"} aria-label={tr("Import {name}", { name: b.name })} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium text-slate-800">{b.name}</div>
                       <div className="truncate text-xs text-slate-500">
@@ -160,10 +160,10 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
                       {s?.note && <div className={`text-xs ${s.state === "failed" ? "text-rose-600" : "text-slate-500"}`}>{s.note}</div>}
                     </div>
                     <span className="shrink-0">
-                      {s?.state === "waiting" && <span className="text-xs text-slate-400">Waiting</span>}
+                      {s?.state === "waiting" && <span className="text-xs text-slate-400">{tr("Waiting")}</span>}
                       {s?.state === "running" && <Loader2 size={16} className="animate-spin text-slate-500" />}
-                      {s?.state === "done" && <Link href={`/board/${s.boardId}`} className="flex items-center gap-1 text-xs font-medium text-teal-700 hover:underline"><Check size={14} /> Open</Link>}
-                      {s?.state === "failed" && <span className="flex items-center gap-1 text-xs text-rose-600"><CircleAlert size={14} /> Failed</span>}
+                      {s?.state === "done" && <Link href={`/board/${s.boardId}`} className="flex items-center gap-1 text-xs font-medium text-teal-700 hover:underline"><Check size={14} />{" "}{tr("Open")}</Link>}
+                      {s?.state === "failed" && <span className="flex items-center gap-1 text-xs text-rose-600"><CircleAlert size={14} />{" "}{tr("Failed")}</span>}
                     </span>
                   </li>
                 );
@@ -175,19 +175,19 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
         <div className="flex flex-wrap items-center justify-end gap-2">
           {started && (
             <p className="mr-auto text-sm text-slate-600">
-              {counts.done ?? 0} imported{counts.failed ? `, ${counts.failed} failed` : ""}
-              {running ? `, ${(counts.waiting ?? 0) + (counts.running ?? 0)} to go` : ""}
+              {tr("{v0} imported", { v0: counts.done ?? 0 })}{counts.failed ? tr(", {failed} failed", { failed: counts.failed }) : ""}
+              {running ? tr(", {v0} to go", { v0: (counts.waiting ?? 0) + (counts.running ?? 0) }) : ""}
             </p>
           )}
           {running
-            ? <button type="button" className="btn-ghost" onClick={() => { stop.current = true; }}>Stop after this board</button>
-            : <button type="button" className="btn-ghost" onClick={onClose}>{started ? "Close" : "Cancel"}</button>}
+            ? <button type="button" className="btn-ghost" onClick={() => { stop.current = true; }}>{tr("Stop after this board")}</button>
+            : <button type="button" className="btn-ghost" onClick={onClose}>{started ? tr("Close") : tr("Cancel")}</button>}
           {boards && boards.length > 0 && !running && (
             <button type="button" className="btn-primary" disabled={!todo} onClick={run}>
-              {counts.failed && todo === counts.failed ? `Retry ${todo} failed` : `Import ${todo === boards.length ? "all " : ""}${todo} board${todo === 1 ? "" : "s"}`}
+              {counts.failed && todo === counts.failed ? tr("Retry {todo} failed", { todo }) : (todo === boards.length ? trn(todo, "Import the board", "Import all {n} boards") : trn(todo, "Import {n} board", "Import {n} boards"))}
             </button>
           )}
-          {running && <button type="button" className="btn-primary" disabled><Loader2 size={16} className="animate-spin" /> Importing…</button>}
+          {running && <button type="button" className="btn-primary" disabled><Loader2 size={16} className="animate-spin" />{" "}{tr("Importing…")}</button>}
         </div>
       </div>
     </div>

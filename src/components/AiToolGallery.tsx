@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, Copy, ExternalLink, X } from "lucide-react";
 import { MCP_CLIENT_GUIDES, type ClientStep, type McpClientGuide } from "@/lib/mcpServer/clients";
+import { tr } from "@/lib/i18n";
 
 /** Cards for the AI tools that can connect to Schema's MCP server; a card opens that tool's setup steps. */
 export function AiToolGallery({ serverUrl }: { serverUrl: string }) {
@@ -62,10 +63,10 @@ function GuideDialog({ g, serverUrl, onClose }: { g: McpClientGuide; serverUrl: 
         <div className="flex items-start gap-3">
           <Mark g={g} big />
           <div className="min-w-0 flex-1">
-            <h2 id="ai-tool-title" className="text-lg font-semibold">Connect {g.name}</h2>
+            <h2 id="ai-tool-title" className="text-lg font-semibold">{tr("Connect {name}", { name: g.name })}</h2>
             <p className="text-xs text-slate-500">{g.by}</p>
           </div>
-          <button type="button" className="btn-ghost p-1" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="btn-ghost p-1" onClick={onClose} aria-label={tr("Close")}><X size={18} /></button>
         </div>
         <p className="mt-4 text-sm text-slate-700">{g.blurb}</p>
         <ol className="mt-4 space-y-3">
@@ -80,11 +81,11 @@ function GuideDialog({ g, serverUrl, onClose }: { g: McpClientGuide; serverUrl: 
           ))}
         </ol>
         <p className="mt-4 text-xs text-slate-500">
-          It acts as you, so it reaches the same boards you do. You can disconnect it below at any time.
+          {tr("It acts as you, so it reaches the same boards you do. You can disconnect it below at any time.")}
         </p>
         {g.docs && (
           <a href={g.docs} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-sm text-brand-700 hover:underline">
-            {g.name} help <ExternalLink size={13} />
+            {tr("{name} help", { name: g.name })}{" "}<ExternalLink size={13} />
           </a>
         )}
       </div>
@@ -102,7 +103,7 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
       <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1 text-xs text-slate-500">
         <span className="font-mono">{label ?? ""}</span>
         <button type="button" className="flex items-center gap-1 hover:text-slate-800" onClick={copy}>
-          {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
+          {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? tr("Copied") : tr("Copy")}
         </button>
       </div>
       <pre className="overflow-x-auto px-3 py-2 font-mono text-xs text-slate-800"><code>{code}</code></pre>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import styles from "./landing.module.css";
+import { tr } from "@/lib/i18n";
 
 /**
  * A short, muted screen recording of the app that loops while it is on screen. Nothing downloads until it scrolls
@@ -37,7 +38,7 @@ export function Clip({ src, poster, alt, priority }: { src: string; poster: stri
         <source src={`${src}.mp4`} type="video/mp4" />
       </video>
       {still && (
-        <button type="button" className={styles.clipPlay} onClick={toggle} aria-label={playing ? "Pause the demo" : "Play the demo"}>
+        <button type="button" className={styles.clipPlay} onClick={toggle} aria-label={playing ? tr("Pause the demo") : tr("Play the demo")}>
           <span aria-hidden>{playing ? "❚❚" : "▶"}</span>
         </button>
       )}

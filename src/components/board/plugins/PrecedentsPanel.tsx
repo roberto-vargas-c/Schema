@@ -5,11 +5,12 @@ import { Columns3, ImagePlus, Library } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement, type Precedent } from "@/lib/board/types";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 import { htmlImageSources } from "@/lib/board/miro";
+import { tr, trn } from "@/lib/i18n";
 
 const caption = (p: Precedent) => [
   [p.title, p.year].filter(Boolean).join(", "),
   p.architect,
-  [p.credit && `Photo: ${p.credit}`, p.source].filter(Boolean).join(" · "),
+  [p.credit && tr("Photo: {credit}", { credit: p.credit }), p.source].filter(Boolean).join(" · "),
   p.tags.length ? p.tags.map((t) => `#${t}`).join(" ") : "",
 ].filter(Boolean).join("\n");
 
@@ -78,7 +79,7 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
       try {
         const f = await fetchImage(srcs[0]);
         if (f) setFile(pastedName(f));
-        else ctx.toast("Couldn't download the pasted picture. Try saving it and choosing the file");
+        else ctx.toast(tr("Couldn't download the pasted picture. Try saving it and choosing the file"));
       } finally { setFetching(false); }
     };
     window.addEventListener("paste", onPaste, true);
@@ -114,9 +115,9 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
       ctx.focus([pic, cap]);
       setFile(null);
       setP({ ...p, title: "", architect: "", year: "", source: "", credit: "" });
-      ctx.toast(`${meta.title} added to the precedents.`);
+      ctx.toast(tr("{title} added to the precedents.", { title: meta.title }));
     } catch (e) {
-      ctx.toast(e instanceof Error ? e.message : "Couldn't add the picture");
+      ctx.toast(e instanceof Error ? e.message : tr("Couldn't add the picture"));
     } finally { setBusy(false); }
   };
 
@@ -145,29 +146,29 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
     ctx.api.add(heads);
     const moved = new Map(patches.map((q) => [q.id, q.patch]));
     ctx.focus([...heads, ...precedents.map((e) => ({ ...e, ...moved.get(e.id) }) as BoardElement)]);
-    ctx.toast(`Arranged in ${cols.length} column${cols.length > 1 ? "s" : ""} by tag.`);
+    ctx.toast(trn(cols.length, "Arranged in {n} column by tag.", "Arranged in {n} columns by tag."));
   };
 
   const input = (k: keyof typeof p, label: string) => (
     <input className="input py-1.5" placeholder={label} aria-label={label} value={p[k]} onChange={(e) => setP({ ...p, [k]: e.target.value })} />
   );
   return (
-    <PluginPanel icon={Library} title="Precedents" onClose={onClose}>
-      <Section title="Clip a precedent" hint="A picture with where it's from and who took it, so the credit travels with it. Paste one, or choose a file.">
+    <PluginPanel icon={Library} title={tr("Precedents")} onClose={onClose}>
+      <Section title={tr("Clip a precedent")} hint={tr("A picture with where it's from and who took it, so the credit travels with it. Paste one, or choose a file.")}>
         {preview && <img src={preview} alt="" className="max-h-40 w-full rounded-md border border-slate-200 bg-slate-50 object-contain" />}
         <button ref={pickRef} className={`btn-outline w-full ${file ? "border-rose-400" : ""}`} disabled={fetching} onClick={() => fileRef.current?.click()}>
-          <ImagePlus size={15} /> <span className="truncate">{fetching ? "Getting the pasted picture…" : file ? file.name : "Choose or paste a picture"}</span>
+          <ImagePlus size={15} /> <span className="truncate">{fetching ? tr("Getting the pasted picture…") : file ? file.name : tr("Choose or paste a picture")}</span>
         </button>
         <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
-        {input("title", "Project")}
-        <div className="flex gap-1">{input("architect", "Architect")}<div className="w-24 shrink-0">{input("year", "Year")}</div></div>
-        {input("source", "Source link")}
-        {input("credit", "Photo credit")}
-        {input("tags", "Tags: courtyard, timber, facade")}
-        <button className="btn-primary w-full" disabled={!file || busy || fetching} onClick={add}>{busy ? "Uploading…" : "Add to the board"}</button>
+        {input("title", tr("Project"))}
+        <div className="flex gap-1">{input("architect", tr("Architect"))}<div className="w-24 shrink-0">{input("year", tr("Year"))}</div></div>
+        {input("source", tr("Source link"))}
+        {input("credit", tr("Photo credit"))}
+        {input("tags", tr("Tags: courtyard, timber, facade"))}
+        <button className="btn-primary w-full" disabled={!file || busy || fetching} onClick={add}>{busy ? tr("Uploading…") : tr("Add to the board")}</button>
       </Section>
 
-      <Section title="On this board" divided hint={precedents.length ? `${precedents.length} precedent${precedents.length > 1 ? "s" : ""}.` : "None yet."}>
+      <Section title={tr("On this board")} divided hint={precedents.length ? trn(precedents.length, "{n} precedent.", "{n} precedents.") : tr("None yet.")}>
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {tags.map((t) => (
@@ -185,7 +186,7 @@ export function PrecedentsPanel({ ctx, onClose }: { ctx: PluginContext; onClose:
             </li>
           ))}
         </ul>
-        <button className="btn-outline w-full" disabled={!precedents.length} onClick={arrange}><Columns3 size={15} /> Arrange in columns by tag</button>
+        <button className="btn-outline w-full" disabled={!precedents.length} onClick={arrange}><Columns3 size={15} />{" "}{tr("Arrange in columns by tag")}</button>
       </Section>
     </PluginPanel>
   );

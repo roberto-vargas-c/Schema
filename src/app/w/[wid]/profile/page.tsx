@@ -4,10 +4,12 @@ import { db } from "@/lib/db";
 import { APPS } from "@/lib/apps";
 import { ProfileForm } from "@/components/ProfileForm";
 import { disconnectApp, disconnectKeystone, disconnectMagnific, disconnectMovieKeys } from "@/app/actions/apps";
+import { initI18n, tr, trj } from "@/lib/i18n/server";
 
 const day = (d: Date) => d.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" });
 
 export default async function ProfilePage() {
+  await initI18n();
   const user = await requireUser();
   const [tokens, keystone, magnific, movies] = await Promise.all([
     db.appToken.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
@@ -17,50 +19,54 @@ export default async function ProfilePage() {
   ]);
   return (
     <div className="max-w-xl">
-      <h1 className="mb-1 text-2xl font-semibold">Your profile</h1>
-      <p className="mb-6 text-sm text-slate-500">Your name and picture show on boards, comments and sticky notes you write.</p>
+      <h1 className="mb-1 text-2xl font-semibold">{tr("Your profile")}</h1>
+      <p className="mb-6 text-sm text-slate-500">{tr("Your name and picture show on boards, comments and sticky notes you write.")}</p>
       <ProfileForm user={{ name: user.name, email: user.email, color: user.color, avatar: avatarUrl(user) ?? null }} />
 
-      <h2 className="mb-1 mt-10 text-lg font-semibold">Connected apps</h2>
-      <p className="mb-3 text-sm text-slate-500">Apps you allowed to add to your boards, and accounts your boards read from.</p>
+      <h2 className="mb-1 mt-10 text-lg font-semibold">{tr("Connected apps")}</h2>
+      <p className="mb-3 text-sm text-slate-500">{tr("Apps you allowed to add to your boards, and accounts your boards read from.")}</p>
       {tokens.length === 0 && !keystone && !magnific && !movies ? (
-        <p className="text-sm text-slate-500">None yet. Keystone can send its sheets and views here (Send to Schema), the embed dialog on a board adds Keystone 3D models, the AI render plug-in connects your Magnific account, and the Movies plug-in your TMDB key.</p>
+        <p className="text-sm text-slate-500">{tr("None yet. Keystone can send its sheets and views here (Send to Schema), the embed dialog on a board adds Keystone 3D models, the AI render plug-in connects your Magnific account, and the Movies plug-in your TMDB key.")}</p>
       ) : (
         <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
           {tokens.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
               <span>
-                <b>{APPS[t.app]?.name ?? t.app}</b> can add to your boards
-                <span className="block text-xs text-slate-500">Connected {day(t.createdAt)}{t.lastUsedAt ? ` · last used ${day(t.lastUsedAt)}` : ""}</span>
+                {trj("{app} can add to your boards", { app: <b>{APPS[t.app]?.name ?? t.app}</b> })}
+                <span className="block text-xs text-slate-500">{tr("Connected {v0}", { v0: day(t.createdAt) })}{t.lastUsedAt ? " " + tr("· last used {v0}", { v0: day(t.lastUsedAt) }) : ""}</span>
               </span>
-              <form action={disconnectApp.bind(null, t.id)}><button className="btn-ghost border border-slate-200">Disconnect</button></form>
+              <form action={disconnectApp.bind(null, t.id)}><button className="btn-ghost border border-slate-200">{tr("Disconnect")}</button></form>
             </li>
           ))}
           {keystone && (
             <li className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
               <span>
-                Boards show 3D models from <b>Keystone</b>{keystone.accountName ? ` as ${keystone.accountName}` : ""}
-                <span className="block text-xs text-slate-500">Connected {day(keystone.createdAt)}{keystone.accountEmail ? ` · ${keystone.accountEmail}` : ""}</span>
+                {keystone.accountName
+                  ? trj("Boards show 3D models from {app} as {accountName}", { app: <b>Keystone</b>, accountName: keystone.accountName })
+                  : trj("Boards show 3D models from {app}", { app: <b>Keystone</b> })}
+                <span className="block text-xs text-slate-500">{tr("Connected {v0}", { v0: day(keystone.createdAt) })}{keystone.accountEmail ? ` · ${keystone.accountEmail}` : ""}</span>
               </span>
-              <form action={disconnectKeystone}><button className="btn-ghost border border-slate-200">Disconnect</button></form>
+              <form action={disconnectKeystone}><button className="btn-ghost border border-slate-200">{tr("Disconnect")}</button></form>
             </li>
           )}
           {magnific && (
             <li className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
               <span>
-                AI renders use your <b>Magnific</b> credits
-                <span className="block text-xs text-slate-500">Connected {day(magnific.createdAt)} · key ending {magnific.keyHint}</span>
+                {trj("AI renders use your {app} credits", { app: <b>Magnific</b> })}
+                <span className="block text-xs text-slate-500">{tr("Connected {v0} · key ending {keyHint}", { v0: day(magnific.createdAt), keyHint: magnific.keyHint })}</span>
               </span>
-              <form action={disconnectMagnific}><button className="btn-ghost border border-slate-200">Disconnect</button></form>
+              <form action={disconnectMagnific}><button className="btn-ghost border border-slate-200">{tr("Disconnect")}</button></form>
             </li>
           )}
           {movies && (
             <li className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
               <span>
-                The Movies plug-in searches <b>TMDB</b> with your key{movies.omdbHint ? <> and <b>OMDb</b> with yours</> : null}
-                <span className="block text-xs text-slate-500">Connected {day(movies.createdAt)} · TMDB key ending {movies.tmdbHint}{movies.omdbHint ? ` · OMDb key ending ${movies.omdbHint}` : ""}</span>
+                {movies.omdbHint
+                  ? trj("The Movies plug-in searches {tmdb} with your key and {omdb} with yours", { tmdb: <b>TMDB</b>, omdb: <b>OMDb</b> })
+                  : trj("The Movies plug-in searches {tmdb} with your key", { tmdb: <b>TMDB</b> })}
+                <span className="block text-xs text-slate-500">{tr("Connected {v0} · TMDB key ending {tmdbHint}", { v0: day(movies.createdAt), tmdbHint: movies.tmdbHint })}{movies.omdbHint ? " " + tr("· OMDb key ending {omdbHint}", { omdbHint: movies.omdbHint }) : ""}</span>
               </span>
-              <form action={disconnectMovieKeys}><button className="btn-ghost border border-slate-200">Disconnect</button></form>
+              <form action={disconnectMovieKeys}><button className="btn-ghost border border-slate-200">{tr("Disconnect")}</button></form>
             </li>
           )}
         </ul>

@@ -5,6 +5,7 @@ import { Shapes } from "lucide-react";
 import { useDarkMode } from "@/components/ThemeToggle";
 import { BoardDrawing } from "@/components/BoardDrawing";
 import type { BoardPreview } from "@/lib/board/preview";
+import { tr } from "@/lib/i18n";
 
 /** Previews already fetched on this page, by board and version (going back to the list doesn't fetch them again). */
 const seen = new Map<string, BoardPreview | null>();
@@ -60,7 +61,7 @@ function BoardDrawingThumb({ boardId, version, className }: { boardId: string; v
       {empty && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-slate-400">
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-sm ring-1 ring-slate-200"><Shapes size={18} /></span>
-          <span className="text-xs">Empty board</span>
+          <span className="text-xs">{tr("Empty board")}</span>
         </div>
       )}
     </div>

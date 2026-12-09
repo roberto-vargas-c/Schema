@@ -14,6 +14,7 @@ import { QUALITIES, type Quality } from "./imageQuality";
 import { CARD_STATUS } from "./ElementNode";
 import type { BoardApi } from "./useBoard";
 import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
+import { tr } from "@/lib/i18n";
 
 export function PropertiesBar({
   selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, members = [], tableCell,
@@ -78,7 +79,7 @@ export function PropertiesBar({
     const v = first[key];
     const isCustom = v.startsWith("#") && !list.includes(v);
     return (
-      <button title="More colors" onClick={() => setWheelFor((w) => (w === key ? null : key))}
+      <button title={tr("More colors")} onClick={() => setWheelFor((w) => (w === key ? null : key))}
         className={`h-6 w-6 rounded-full border ${isCustom || wheelFor === key ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}
         style={{ background: isCustom ? v : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }} />
     );
@@ -124,10 +125,10 @@ export function PropertiesBar({
     api.updateMany(lines.map((e) => ({ id: e.id, patch: (e.type === "pen" ? { strokeWidth: w(e) } : { weight: w(e) }) as Partial<BoardElement> })));
   const step = (k: number) => setWidths((e) => Math.min(40, Math.max(0.5, Math.round(widthOf(e) * k * 4) / 4)));
   const thickness = (steps: boolean) => (<>
-    {label("Thickness")}
+    {label(tr("Thickness"))}
     <div className="flex gap-1 px-2">
       {LINE_WEIGHTS.map(({ weight, label: l }) => (
-        <button key={weight} title={`${l} line`} aria-label={`${l} line`} onClick={() => setWidths(() => weight)}
+        <button key={weight} title={tr("{l} line", { l: tr(l) })} aria-label={tr("{l} line", { l: tr(l) })} onClick={() => setWidths(() => weight)}
           className={`flex h-9 w-9 items-center justify-center rounded-md ${lines.every((e) => widthOf(e) === weight) ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
           <svg width="24" height="20" viewBox="0 0 24 20"><path d="M5 10 H19" stroke="currentColor" strokeWidth={Math.min(weight, 8) * 0.8 + 0.6} strokeLinecap="round" /></svg>
         </button>
@@ -135,8 +136,8 @@ export function PropertiesBar({
     </div>
     {steps && (
       <div className="flex gap-1 px-1 pt-1">
-        <button className={item} title="Make every selected line a little thinner" onClick={() => step(0.75)}><Minus size={15} /> Thinner</button>
-        <button className={item} title="Make every selected line a little thicker" onClick={() => step(4 / 3)}><Plus size={15} /> Thicker</button>
+        <button className={item} title={tr("Make every selected line a little thinner")} onClick={() => step(0.75)}><Minus size={15} />{" "}{tr("Thinner")}</button>
+        <button className={item} title={tr("Make every selected line a little thicker")} onClick={() => step(4 / 3)}><Plus size={15} />{" "}{tr("Thicker")}</button>
       </div>
     )}
   </>);
@@ -145,13 +146,13 @@ export function PropertiesBar({
     <div ref={barRef} className="absolute left-3 right-3 top-[4.25rem] z-10 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-lg sm:left-1/2 sm:right-auto sm:top-16 sm:flex-nowrap sm:-translate-x-1/2">
       {onSelect && types.size > 1 && (
         <>
-          <Drop id="filter" open={open} setOpen={setOpen} title="Filter the selection by type"
+          <Drop id="filter" open={open} setOpen={setOpen} title={tr("Filter the selection by type")}
             trigger={<span className="flex items-center gap-1 text-sm"><Filter size={15} /><span className="tabular-nums">{selected.length}</span></span>}>
             <div className="w-56 p-1">
-              {label("Keep only")}
+              {label(tr("Keep only"))}
               {[...types].map((t) => ({ t, n: selected.filter((e) => e.type === t).length })).sort((a, b) => b.n - a.n).map(({ t, n }) => (
                 <button key={t} className={item} onClick={() => { setOpen(null); onSelect(selected.filter((e) => e.type === t).map((e) => e.id)); }}>
-                  <span className="flex-1">{TYPE_NAMES[t] ?? t}</span><span className="tabular-nums text-slate-400">{n}</span>
+                  <span className="flex-1">{tr(TYPE_NAMES[t] ?? t)}</span><span className="tabular-nums text-slate-400">{n}</span>
                 </button>
               ))}
             </div>
@@ -166,10 +167,10 @@ export function PropertiesBar({
             const text = values.join("\n");
             return (
               <button key={k} className="flex max-w-[11rem] items-center gap-1.5 rounded-md px-2 py-1 font-mono text-xs hover:bg-slate-100"
-                title={`Copy ${values.length > 1 ? `${values.length} ${k.toUpperCase()} values` : text}`}
+                title={tr("Copy {v0}", { v0: values.length > 1 ? tr("{n} {k} values", { n: values.length, k: k.toUpperCase() }) : text })}
                 onClick={async () => { if (await copyText(text)) { setCopied(k); setTimeout(() => setCopied((c) => (c === k ? null : c)), 1500); } }}>
                 {copied === k ? <Check size={13} className="shrink-0 text-brand-600" /> : <Copy size={13} className="shrink-0 text-slate-400" />}
-                <span className="truncate">{copied === k ? "Copied" : values.length > 1 ? `${values.length} × ${k.toUpperCase()}` : values[0]}</span>
+                <span className="truncate">{copied === k ? tr("Copied") : values.length > 1 ? `${values.length} × ${k.toUpperCase()}` : values[0]}</span>
               </button>
             );
           })}
@@ -177,15 +178,15 @@ export function PropertiesBar({
         </>
       )}
       {(showFill || showStroke || !only("connector")) && (
-        <Drop id="color" open={open} setOpen={setOpen} title="Color and transparency"
+        <Drop id="color" open={open} setOpen={setOpen} title={tr("Color and transparency")}
           trigger={<span className="relative block h-5 w-5 rounded-full border border-slate-300" style={{ background: showFill ? first.fill : "transparent", boxShadow: showStroke ? `inset 0 0 0 3px ${first.stroke}` : undefined }} />}>
           <div className="w-64 space-y-1 p-1">
-            {showFill && (<>{label("Fill")}<div className="flex flex-wrap items-center gap-1.5 px-2">{fillColors.map((c) => sw(c, first.fill === c, () => setAll({ fill: c })))}{custom("fill", fillColors)}</div></>)}
-            {showStroke && (<>{label(only("text") ? "Text color" : "Line color")}<div className="flex flex-wrap items-center gap-1.5 px-2">{STROKES.map((c) => sw(c, first.stroke === c, () => setAll({ stroke: c })))}{custom("stroke", STROKES)}</div></>)}
-            {boardColors.length > 0 && (showFill || showStroke) && (<>{label("Board colors")}
+            {showFill && (<>{label(tr("Fill"))}<div className="flex flex-wrap items-center gap-1.5 px-2">{fillColors.map((c) => sw(c, first.fill === c, () => setAll({ fill: c })))}{custom("fill", fillColors)}</div></>)}
+            {showStroke && (<>{label(only("text") ? tr("Text color") : tr("Line color"))}<div className="flex flex-wrap items-center gap-1.5 px-2">{STROKES.map((c) => sw(c, first.stroke === c, () => setAll({ stroke: c })))}{custom("stroke", STROKES)}</div></>)}
+            {boardColors.length > 0 && (showFill || showStroke) && (<>{label(tr("Board colors"))}
               <div className="flex flex-wrap items-center gap-1.5 px-2">
                 {boardColors.map((c) => (
-                  <button key={c} title={`${hexText(c)}: ${showFill ? "fill" : "line color"}${showFill && showStroke ? " (Shift: line color)" : ""}`}
+                  <button key={c} title={`${hexText(c)}: ${showFill ? "fill" : "line color"}${showFill && showStroke ? (" " + tr("(Shift: line color)")) : ""}`}
                     onClick={(e) => setAll(showFill && !(e.shiftKey && showStroke) ? { fill: c } : { stroke: c })}
                     className={`h-6 w-6 rounded-md border ${(showFill ? first.fill : first.stroke).toLowerCase() === c ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}
                     style={{ background: c }} />
@@ -193,7 +194,7 @@ export function PropertiesBar({
               </div></>)}
             {wheelFor && <div className="px-2 pt-2"><ColorWheel value={first[wheelFor].startsWith("#") ? first[wheelFor] : "#111827"} onChange={(c) => setAll({ [wheelFor]: c })} /></div>}
             {drawingsOnly && thickness(true)}
-            {!only("connector") && (<>{label("Transparency")}
+            {!only("connector") && (<>{label(tr("Transparency"))}
               <label className="flex items-center gap-2 px-2 pb-1 text-xs text-slate-500">
                 <input type="range" min={5} max={100} step={5} className="flex-1" value={Math.round((first.opacity ?? 1) * 100)}
                   onChange={(e) => setAll({ opacity: Number(e.target.value) / 100 })} />
@@ -203,20 +204,20 @@ export function PropertiesBar({
         </Drop>
       )}
       {hasText && (
-        <Drop id="text" open={open} setOpen={setOpen} title="Text: font, size and alignment"
-          trigger={<span className="flex items-center gap-1 text-sm"><span style={{ fontFamily: fontFamily(first.font) }} className="font-semibold">Aa</span><span className="tabular-nums text-slate-500">{first.fontSize ?? 16}</span></span>}>
+        <Drop id="text" open={open} setOpen={setOpen} title={tr("Text: font, size and alignment")}
+          trigger={<span className="flex items-center gap-1 text-sm"><span style={{ fontFamily: fontFamily(first.font) }} className="font-semibold">{tr("Aa")}</span><span className="tabular-nums text-slate-500">{first.fontSize ?? 16}</span></span>}>
           <div className="w-56 space-y-2 p-2">
-            <select className="input py-1 text-sm" value={first.font ?? "sans"} title="Font" onChange={(e) => setAll({ font: e.target.value })}>
-              {FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.family }}>{f.name}</option>)}
+            <select className="input py-1 text-sm" value={first.font ?? "sans"} title={tr("Font")} onChange={(e) => setAll({ font: e.target.value })}>
+              {FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.family }}>{tr(f.name)}</option>)}
             </select>
             <div className="flex items-center gap-2">
-              <select className="input w-20 py-1 text-sm" value={first.fontSize ?? 16} onChange={(e) => setAll({ fontSize: Number(e.target.value) })} title="Font size">
+              <select className="input w-20 py-1 text-sm" value={first.fontSize ?? 16} onChange={(e) => setAll({ fontSize: Number(e.target.value) })} title={tr("Font size")}>
                 {/* Resizing a sticky note or text scales its size, so list that size too when it isn't one of the presets. */}
                 {[...new Set([12, 14, 16, 18, 24, 32, 48, 64, first.fontSize ?? 16])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
               <div className="flex items-center gap-0.5">
                 {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([a, Icon]) => (
-                  <button key={a} title={`Align text ${a}`} onClick={() => setAll({ align: a })}
+                  <button key={a} title={tr("Align text {a}", { a: tr(a) })} onClick={() => setAll({ align: a })}
                     className={`rounded-md p-1.5 ${(first.align ?? (first.type === "text" ? "left" : "center")) === a ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
                     <Icon size={15} />
                   </button>
@@ -227,21 +228,21 @@ export function PropertiesBar({
         </Drop>
       )}
       {only("connector") && (
-        <Drop id="line" open={open} setOpen={setOpen} title="Line style"
+        <Drop id="line" open={open} setOpen={setOpen} title={tr("Line style")}
           trigger={<svg width="22" height="18" viewBox="0 0 22 22"><path d={CONNECTOR_PATHS[(first as ConnectorElement).style ?? "straight"]} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}>
           <div className="w-56 p-1">
-            {label("Shape")}
+            {label(tr("Shape"))}
             <div className="flex gap-1 px-2">
-              {([["straight", "Straight"], ["curved", "Curved"], ["elbow", "Angled"]] as [ConnectorStyle, string][]).map(([id, l]) => (
-                <button key={id} title={`${l} connector`} onClick={() => setAll({ style: id } as Partial<BoardElement>)}
+              {([["straight", tr("Straight")], ["curved", tr("Curved")], ["elbow", tr("Angled")]] as [ConnectorStyle, string][]).map(([id, l]) => (
+                <button key={id} title={tr("{l} connector", { l })} onClick={() => setAll({ style: id } as Partial<BoardElement>)}
                   className={`rounded-md p-1 ${((first as ConnectorElement).style ?? "straight") === id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
                   <svg width="20" height="20" viewBox="0 0 22 22"><path d={CONNECTOR_PATHS[id]} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>
               ))}
             </div>
-            {label("Pattern")}
+            {label(tr("Pattern"))}
             <div className="flex gap-1 px-2">
-              {([["solid", "Solid line", undefined], ["dashed", "Dashed line", "5 4"], ["dotted", "Dotted line", "0.1 4"]] as const).map(([id, l, dash]) => (
+              {([["solid", tr("Solid line"), undefined], ["dashed", tr("Dashed line"), "5 4"], ["dotted", tr("Dotted line"), "0.1 4"]] as const).map(([id, l, dash]) => (
                 <button key={id} title={l} onClick={() => setAll({ pattern: id } as Partial<BoardElement>)}
                   className={`rounded-md p-1 ${((first as ConnectorElement).pattern ?? "solid") === id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
                   <svg width="22" height="18" viewBox="0 0 22 18"><path d="M3 9 H19" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeDasharray={dash} /></svg>
@@ -250,26 +251,26 @@ export function PropertiesBar({
             </div>
             {thickness(false)}
             <div className="mt-1 border-t border-slate-100 pt-1">
-              <button className={item} title="Arrow direction" onClick={() => {
+              <button className={item} title={tr("Arrow direction")} onClick={() => {
                 const c = first as ConnectorElement;
                 const next = c.arrowEnd && !c.arrowStart ? { arrowStart: true, arrowEnd: true } : c.arrowStart && c.arrowEnd ? { arrowStart: false, arrowEnd: false } : { arrowStart: false, arrowEnd: true };
                 setAll(next as Partial<BoardElement>);
-              }}><ArrowLeftRight size={15} /> Change arrowheads</button>
+              }}><ArrowLeftRight size={15} />{" "}{tr("Change arrowheads")}</button>
             </div>
           </div>
         </Drop>
       )}
       {images.length > 0 && images.length === selected.length && (
-        <Drop id="image" open={open} setOpen={setOpen} title="Image: mirror, crop and quality" trigger={<ImageIcon size={16} />}>
+        <Drop id="image" open={open} setOpen={setOpen} title={tr("Image: mirror, crop and quality")} trigger={<ImageIcon size={16} />}>
           <div className="w-56 p-1">
-            <button className={item} title="Mirror horizontally" onClick={() => api.updateMany(images.map((i) => ({ id: i.id, patch: { flipX: !i.flipX } as Partial<BoardElement> })))}><FlipHorizontal2 size={15} /> Mirror horizontally</button>
-            <button className={item} title="Mirror vertically" onClick={() => api.updateMany(images.map((i) => ({ id: i.id, patch: { flipY: !i.flipY } as Partial<BoardElement> })))}><FlipVertical2 size={15} /> Mirror vertically</button>
-            {images.length === 1 && onCrop && <button className={item} title="Crop" onClick={() => { setOpen(null); onCrop(images[0]); }}><Crop size={15} /> Crop…</button>}
-            {onQuality && (<>{label("Quality (makes pictures lighter)")}
-              <select className="input mx-2 w-[calc(100%-1rem)] py-1 text-sm" title="Image quality: makes the selected pictures smaller; new uploads use it too"
+            <button className={item} title={tr("Mirror horizontally")} onClick={() => api.updateMany(images.map((i) => ({ id: i.id, patch: { flipX: !i.flipX } as Partial<BoardElement> })))}><FlipHorizontal2 size={15} />{" "}{tr("Mirror horizontally")}</button>
+            <button className={item} title={tr("Mirror vertically")} onClick={() => api.updateMany(images.map((i) => ({ id: i.id, patch: { flipY: !i.flipY } as Partial<BoardElement> })))}><FlipVertical2 size={15} />{" "}{tr("Mirror vertically")}</button>
+            {images.length === 1 && onCrop && <button className={item} title={tr("Crop")} onClick={() => { setOpen(null); onCrop(images[0]); }}><Crop size={15} />{" "}{tr("Crop…")}</button>}
+            {onQuality && (<>{label(tr("Quality (makes pictures lighter)"))}
+              <select className="input mx-2 w-[calc(100%-1rem)] py-1 text-sm" title={tr("Image quality: makes the selected pictures smaller; new uploads use it too")}
                 value="" onChange={(e) => { if (e.target.value) { onQuality(e.target.value as Quality); setOpen(null); } }}>
-                <option value="">Choose…</option>
-                {QUALITIES.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
+                <option value="">{tr("Choose…")}</option>
+                {QUALITIES.map((q) => <option key={q.id} value={q.id}>{tr(q.label)}</option>)}
               </select></>)}
           </div>
         </Drop>
@@ -277,21 +278,21 @@ export function PropertiesBar({
       {only("card") && selected.length === 1 && (() => {
         const c = first as CardElement;
         return (
-          <Drop id="card" open={open} setOpen={setOpen} title="Task: status, assignee and due date"
-            trigger={<span className="text-sm">{CARD_STATUS[c.status]?.label ?? "Task"}</span>}>
+          <Drop id="card" open={open} setOpen={setOpen} title={tr("Task: status, assignee and due date")}
+            trigger={<span className="text-sm">{CARD_STATUS[c.status] ? tr(CARD_STATUS[c.status].label) : tr("Task")}</span>}>
             <div className="w-60 space-y-2 p-2">
-              <select className="input py-1 text-sm" value={c.status} title="Status" onChange={(e) => api.update(c.id, { status: e.target.value } as Partial<BoardElement>)}>
-                {Object.entries(CARD_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              <select className="input py-1 text-sm" value={c.status} title={tr("Status")} onChange={(e) => api.update(c.id, { status: e.target.value } as Partial<BoardElement>)}>
+                {Object.entries(CARD_STATUS).map(([k, v]) => <option key={k} value={k}>{tr(v.label)}</option>)}
               </select>
-              <select className="input py-1 text-sm" value={c.assignee?.id ?? ""} title="Assignee"
+              <select className="input py-1 text-sm" value={c.assignee?.id ?? ""} title={tr("Assignee")}
                 onChange={(e) => {
                   const m = members.find((x) => x.id === e.target.value);
                   api.update(c.id, { assignee: m ? { id: m.id, name: m.name, color: m.color } : null } as Partial<BoardElement>);
                 }}>
-                <option value="">Unassigned</option>
+                <option value="">{tr("Unassigned")}</option>
                 {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
-              <input type="date" className="input py-1 text-sm" value={c.due ?? ""} title="Due date" onChange={(e) => api.update(c.id, { due: e.target.value || null } as Partial<BoardElement>)} />
+              <input type="date" className="input py-1 text-sm" value={c.due ?? ""} title={tr("Due date")} onChange={(e) => api.update(c.id, { due: e.target.value || null } as Partial<BoardElement>)} />
             </div>
           </Drop>
         );
@@ -301,14 +302,14 @@ export function PropertiesBar({
         const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
         const set = (cells: string[][], extra: Partial<TableElement> = {}) => api.update(t.id, { cells, ...extra } as Partial<BoardElement>);
         return (
-          <Drop id="table" open={open} setOpen={setOpen} title="Rows and columns" trigger={<Table2 size={16} />}>
+          <Drop id="table" open={open} setOpen={setOpen} title={tr("Rows and columns")} trigger={<Table2 size={16} />}>
             <div className="w-52 p-1">
-              <button className={item} onClick={() => { const g = addTrack(t.rowHeights, rows, t.height); set([...t.cells, Array(cols).fill("")], { height: g.length, rowHeights: g.shares }); }}>Add a row</button>
-              <button className={item} disabled={rows <= 1} onClick={() => { const g = removeLastTrack(t.rowHeights, rows, t.height); set(t.cells.slice(0, -1), { height: g.length, rowHeights: g.shares }); }}>Remove the last row</button>
-              <button className={item} onClick={() => { const g = addTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => [...r, ""]), { width: g.length, colWidths: g.shares }); }}>Add a column</button>
-              <button className={item} disabled={cols <= 1} onClick={() => { const g = removeLastTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => r.slice(0, -1)), { width: g.length, colWidths: g.shares }); }}>Remove the last column</button>
-              <button className={item} disabled={!t.colWidths && !t.rowHeights} onClick={() => api.update(t.id, { colWidths: undefined, rowHeights: undefined } as Partial<BoardElement>)}>Make rows and columns even</button>
-              <label className={item}><input type="checkbox" checked={t.header} onChange={(e) => api.update(t.id, { header: e.target.checked } as Partial<BoardElement>)} /> Header row</label>
+              <button className={item} onClick={() => { const g = addTrack(t.rowHeights, rows, t.height); set([...t.cells, Array(cols).fill("")], { height: g.length, rowHeights: g.shares }); }}>{tr("Add a row")}</button>
+              <button className={item} disabled={rows <= 1} onClick={() => { const g = removeLastTrack(t.rowHeights, rows, t.height); set(t.cells.slice(0, -1), { height: g.length, rowHeights: g.shares }); }}>{tr("Remove the last row")}</button>
+              <button className={item} onClick={() => { const g = addTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => [...r, ""]), { width: g.length, colWidths: g.shares }); }}>{tr("Add a column")}</button>
+              <button className={item} disabled={cols <= 1} onClick={() => { const g = removeLastTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => r.slice(0, -1)), { width: g.length, colWidths: g.shares }); }}>{tr("Remove the last column")}</button>
+              <button className={item} disabled={!t.colWidths && !t.rowHeights} onClick={() => api.update(t.id, { colWidths: undefined, rowHeights: undefined } as Partial<BoardElement>)}>{tr("Make rows and columns even")}</button>
+              <label className={item}><input type="checkbox" checked={t.header} onChange={(e) => api.update(t.id, { header: e.target.checked } as Partial<BoardElement>)} />{" "}{tr("Header row")}</label>
             </div>
           </Drop>
         );
@@ -327,25 +328,25 @@ export function PropertiesBar({
             <span className="absolute left-1/2 top-[-2px] h-[28px] w-[1.5px] -translate-x-1/2 rotate-45 bg-red-500" />
           </button>
         );
-        const tabs = [["header", "Header"], ["row", cell ? `Row ${cell.r + 1}` : "Row"], ["col", cell ? `Column ${cell.c + 1}` : "Column"], ["cell", "Cell"]] as const;
+        const tabs = [["header", tr("Header")], ["row", cell ? tr("Row {v0}", { v0: cell.r + 1 }) : tr("Row")], ["col", cell ? tr("Column {v0}", { v0: cell.c + 1 }) : tr("Column")], ["cell", tr("Cell")]] as const;
         return (
-          <Drop id="table-colors" open={open} setOpen={setOpen} title="Table colors" trigger={<PaintBucket size={16} />}>
+          <Drop id="table-colors" open={open} setOpen={setOpen} title={tr("Table colors")} trigger={<PaintBucket size={16} />}>
             <div className="w-72 p-1">
-              {label("Style")}
+              {label(tr("Style"))}
               <div className="grid grid-cols-4 gap-1 px-1 pb-1">
                 {TABLE_STYLES.map((st) => {
                   const active = (t.style ?? "plain") === st.id;
                   return (
-                    <button key={st.id} title={st.label} onClick={() => api.update(t.id, { style: st.id === "plain" ? undefined : st.id } as Partial<BoardElement>)}
+                    <button key={st.id} title={tr(st.label)} onClick={() => api.update(t.id, { style: st.id === "plain" ? undefined : st.id } as Partial<BoardElement>)}
                       className={`overflow-hidden rounded border text-[10px] ${active ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}>
                       <div className="h-2.5" style={{ background: st.header.fill ?? "#f1f5f9" }} />
                       <div className="h-1.5 bg-white" /><div className="h-1.5" style={{ background: st.band ?? "#ffffff" }} />
-                      <div className="py-0.5 text-slate-600">{st.label}</div>
+                      <div className="py-0.5 text-slate-600">{tr(st.label)}</div>
                     </button>
                   );
                 })}
               </div>
-              {label("Color")}
+              {label(tr("Color"))}
               <div className="mx-1 mb-1 grid grid-cols-4 gap-0.5 rounded-md bg-slate-100 p-0.5 text-xs">
                 {tabs.map(([k, l]) => (
                   <button key={k} disabled={k === "header" ? !t.header : !cell} onClick={() => setPaintTarget(k)}
@@ -353,100 +354,100 @@ export function PropertiesBar({
                 ))}
               </div>
               {!where ? (
-                <p className="px-2 py-1 text-xs text-slate-500">{paintTarget === "header" ? "Turn on the header row to color it." : "Click a cell in the table to pick its row, column or cell."}</p>
+                <p className="px-2 py-1 text-xs text-slate-500">{paintTarget === "header" ? tr("Turn on the header row to color it.") : tr("Click a cell in the table to pick its row, column or cell.")}</p>
               ) : (<>
-                <div className="px-2 pt-1 text-xs text-slate-500">Fill</div>
+                <div className="px-2 pt-1 text-xs text-slate-500">{tr("Fill")}</div>
                 <div className="flex flex-wrap gap-1.5 px-2 py-1">
-                  {none(!current?.fill, () => paint({ fill: undefined }), "No fill")}
+                  {none(!current?.fill, () => paint({ fill: undefined }), tr("No fill"))}
                   {TABLE_FILLS.map((c) => sw(c, current?.fill === c, () => paint({ fill: c })))}
                 </div>
-                <div className="px-2 pt-1 text-xs text-slate-500">Text</div>
+                <div className="px-2 pt-1 text-xs text-slate-500">{tr("Text")}</div>
                 <div className="flex flex-wrap gap-1.5 px-2 py-1">
-                  {none(!current?.ink, () => paint({ ink: undefined }), "Automatic text color")}
+                  {none(!current?.ink, () => paint({ ink: undefined }), tr("Automatic text color"))}
                   {TABLE_INKS.map((c) => sw(c, current?.ink === c, () => paint({ ink: c })))}
                 </div>
               </>)}
-              <button className={item} disabled={!t.colors && !t.style} onClick={() => api.update(t.id, { colors: null, style: undefined } as unknown as Partial<BoardElement>)}>Clear all colors</button>
+              <button className={item} disabled={!t.colors && !t.style} onClick={() => api.update(t.id, { colors: null, style: undefined } as unknown as Partial<BoardElement>)}>{tr("Clear all colors")}</button>
             </div>
           </Drop>
         );
       })()}
       {onSetScale && (
-        <button className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-slate-100" title="Set this plan's real-world scale" onClick={onSetScale}>
-          <Scale size={16} /> Scale
+        <button className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-slate-100" title={tr("Set this plan's real-world scale")} onClick={onSetScale}>
+          <Scale size={16} />{" "}{tr("Scale")}
         </button>
       )}
       {sep}
-      <Drop id="arrange" open={open} setOpen={setOpen} title="Arrange: align, distribute and layer order" trigger={<LayoutPanelLeft size={16} />}>
+      <Drop id="arrange" open={open} setOpen={setOpen} title={tr("Arrange: align, distribute and layer order")} trigger={<LayoutPanelLeft size={16} />}>
         <div className="w-56 p-1">
           {movable.length >= 2 && (<>
-            {label("Align")}
+            {label(tr("Align"))}
             <div className="grid grid-cols-6 gap-0.5 px-1">
-              {([["left", AlignStartVertical, "Align left"], ["hcenter", AlignCenterVertical, "Align centers horizontally"], ["right", AlignEndVertical, "Align right"],
-                ["top", AlignStartHorizontal, "Align top"], ["vcenter", AlignCenterHorizontal, "Align middles vertically"], ["bottom", AlignEndHorizontal, "Align bottom"]] as const).map(([m, Icon, l]) => (
+              {([["left", AlignStartVertical, tr("Align left")], ["hcenter", AlignCenterVertical, tr("Align centers horizontally")], ["right", AlignEndVertical, tr("Align right")],
+                ["top", AlignStartHorizontal, tr("Align top")], ["vcenter", AlignCenterHorizontal, tr("Align middles vertically")], ["bottom", AlignEndHorizontal, tr("Align bottom")]] as const).map(([m, Icon, l]) => (
                 <button key={m} title={l} onClick={() => align(m)} className="flex justify-center rounded-md p-1.5 hover:bg-slate-100"><Icon size={16} /></button>
               ))}
             </div>
             {movable.length >= 3 && (<>
-              <button className={item} title="Distribute horizontally" onClick={() => distribute("x")}><AlignHorizontalDistributeCenter size={15} /> Space evenly across</button>
-              <button className={item} title="Distribute vertically" onClick={() => distribute("y")}><AlignVerticalDistributeCenter size={15} /> Space evenly down</button>
+              <button className={item} title={tr("Distribute horizontally")} onClick={() => distribute("x")}><AlignHorizontalDistributeCenter size={15} />{" "}{tr("Space evenly across")}</button>
+              <button className={item} title={tr("Distribute vertically")} onClick={() => distribute("y")}><AlignVerticalDistributeCenter size={15} />{" "}{tr("Space evenly down")}</button>
             </>)}
             <div className="my-1 border-t border-slate-100" />
           </>)}
-          <button className={item} title="Bring to front" onClick={front}><ArrowUpToLine size={15} /> Bring to front</button>
-          <button className={item} title="Send to back" onClick={back}><ArrowDownToLine size={15} /> Send to back</button>
+          <button className={item} title={tr("Bring to front")} onClick={front}><ArrowUpToLine size={15} />{" "}{tr("Bring to front")}</button>
+          <button className={item} title={tr("Send to back")} onClick={back}><ArrowDownToLine size={15} />{" "}{tr("Send to back")}</button>
         </div>
       </Drop>
       {movable.length >= 2 && (
-        <Drop id="cluster" open={open} setOpen={setOpen} title="Cluster: tidy up the selection" trigger={<LayoutGrid size={16} />}>
+        <Drop id="cluster" open={open} setOpen={setOpen} title={tr("Cluster: tidy up the selection")} trigger={<LayoutGrid size={16} />}>
           <div className="w-60 p-1">
-            <button className={item} onClick={() => { api.updateMany(tidyGrid(movable)); setOpen(null); }}><Grid3x3 size={15} /> Tidy into a grid</button>
-            <button className={item} onClick={() => { api.updateMany(clusterByColor(movable)); setOpen(null); }}><Palette size={15} /> Cluster by color</button>
+            <button className={item} onClick={() => { api.updateMany(tidyGrid(movable)); setOpen(null); }}><Grid3x3 size={15} />{" "}{tr("Tidy into a grid")}</button>
+            <button className={item} onClick={() => { api.updateMany(clusterByColor(movable)); setOpen(null); }}><Palette size={15} />{" "}{tr("Cluster by color")}</button>
             {onAiCluster && (
-              <button className={item} disabled={textual.length < 2} title={textual.length < 2 ? "Select at least two items with text" : undefined}
-                onClick={() => { setOpen(null); onAiCluster(); }}><Sparkles size={15} className="text-violet-600" /> Cluster by theme (AI)</button>
+              <button className={item} disabled={textual.length < 2} title={textual.length < 2 ? tr("Select at least two items with text") : undefined}
+                onClick={() => { setOpen(null); onAiCluster(); }}><Sparkles size={15} className="text-violet-600" />{" "}{tr("Cluster by theme (AI)")}</button>
             )}
           </div>
         </Drop>
       )}
       {calendar && (<>
-        <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? "Previous week" : "Previous month"} aria-label="Previous" onClick={() => calendar.step(-1)}><ChevronLeft size={16} /></button>
+        <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? tr("Previous week") : tr("Previous month")} aria-label={tr("Previous")} onClick={() => calendar.step(-1)}><ChevronLeft size={16} /></button>
         <span className="min-w-[7.5rem] whitespace-nowrap px-1 text-center text-sm font-medium text-slate-800" aria-live="polite">{calendar.label}</span>
-        <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? "Next week" : "Next month"} aria-label="Next" onClick={() => calendar.step(1)}><ChevronRight size={16} /></button>
+        <button className="rounded-md p-1.5 hover:bg-slate-100" title={calendar.view === "week" ? tr("Next week") : tr("Next month")} aria-label={tr("Next")} onClick={() => calendar.step(1)}><ChevronRight size={16} /></button>
         <button className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:border-transparent disabled:text-slate-400 disabled:hover:bg-transparent"
-          disabled={calendar.showsToday} title={calendar.showsToday ? "Showing today" : "Back to today"} onClick={calendar.goToday}>Today</button>
+          disabled={calendar.showsToday} title={calendar.showsToday ? tr("Showing today") : tr("Back to today")} onClick={calendar.goToday}>{tr("Today")}</button>
         <div className="flex rounded-lg bg-slate-100 p-0.5">
           {(["month", "week"] as const).map((v) => (
             <button key={v} className={`rounded-md px-2 py-1 text-xs font-medium ${calendar.view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`} onClick={() => calendar.setView(v)}>
-              {v === "month" ? "Month" : "Week"}
+              {v === "month" ? tr("Month") : tr("Week")}
             </button>
           ))}
         </div>
-        <button className="rounded-md p-1.5 hover:bg-slate-100" title="Agenda: what's on each day (double-click)" aria-label="Agenda" onClick={calendar.onOpen}><ListChecks size={16} /></button>
+        <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Agenda: what's on each day (double-click)")} aria-label={tr("Agenda")} onClick={calendar.onOpen}><ListChecks size={16} /></button>
         {sep}
       </>)}
       {pdf && (<>
         <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
-          title={pdf.expanded ? "Gather the pages back into one item" : pdf.pages ? `Lay out all ${pdf.pages} pages on the board` : "Keep this PDF as one item that expands"}>
+          title={pdf.expanded ? tr("Gather the pages back into one item") : pdf.pages ? tr("Lay out all {pages} pages on the board", { pages: pdf.pages }) : tr("Keep this PDF as one item that expands")}>
           {pdf.expanded ? <Layers size={16} /> : <LayoutGrid size={16} />}
-          <span>{pdf.expanded ? "Collapse" : pdf.pages ? `Expand ${pdf.pages} pages` : "Collapse"}</span>
+          <span>{pdf.expanded ? tr("Collapse") : pdf.pages ? tr("Expand {pages} pages", { pages: pdf.pages }) : tr("Collapse")}</span>
         </button>
-        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Read full screen (double-click)" aria-label="Read full screen" onClick={pdf.onRead}><BookOpen size={16} /></button>}
+        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Read full screen (double-click)")} aria-label={tr("Read full screen")} onClick={pdf.onRead}><BookOpen size={16} /></button>}
         {sep}
       </>)}
       {(selected.length >= 2 || hasGroups) && (
         isGroup || (hasGroups && selected.length === 1)
-          ? <button className="rounded-md p-1.5 hover:bg-slate-100" title="Ungroup (Ctrl+Shift+G)" onClick={ungroup}><Ungroup size={16} /></button>
-          : <button className="rounded-md p-1.5 hover:bg-slate-100" title="Group (Ctrl+G)" onClick={group}><GroupIcon size={16} /></button>
+          ? <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Ungroup (Ctrl+Shift+G)")} onClick={ungroup}><Ungroup size={16} /></button>
+          : <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Group (Ctrl+G)")} onClick={group}><GroupIcon size={16} /></button>
       )}
       {sep}
-      <button className="rounded-md p-1.5 hover:bg-slate-100" title={locked ? "Unlock" : "Lock"} onClick={() => setAll({ locked: !locked })}>
+      <button className="rounded-md p-1.5 hover:bg-slate-100" title={locked ? tr("Unlock") : tr("Lock")} onClick={() => setAll({ locked: !locked })}>
         {locked ? <Unlock size={16} /> : <Lock size={16} />}
       </button>
-      {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Crop and trim video" aria-label="Crop and trim video" onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
-      {onDownload && <button className="rounded-md p-1.5 hover:bg-slate-100" title="Download" aria-label="Download" onClick={onDownload}><Download size={16} /></button>}
-      <button className="rounded-md p-1.5 hover:bg-slate-100" title="Duplicate (Ctrl+D)" onClick={onDuplicate}><Copy size={16} /></button>
-      <button className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50" title="Delete" onClick={onDelete}><Trash2 size={16} /></button>
+      {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Crop and trim video")} aria-label={tr("Crop and trim video")} onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
+      {onDownload && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Download")} aria-label={tr("Download")} onClick={onDownload}><Download size={16} /></button>}
+      <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Duplicate (Ctrl+D)")} onClick={onDuplicate}><Copy size={16} /></button>
+      <button className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50" title={tr("Delete")} onClick={onDelete}><Trash2 size={16} /></button>
     </div>
   );
 }

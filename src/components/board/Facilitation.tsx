@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pause, Play, Square, Timer as TimerIcon, Vote, X, EyeOff, Eye, Plus, Trophy } from "lucide-react";
 import type { BoardElement } from "@/lib/board/types";
 import type { TimerState, VoteSession, PrivateMode } from "./useBoard";
+import { tr, trj } from "@/lib/i18n";
 
 // ── Timer ───────────────────────────────────────────────────────────────────
 
@@ -65,18 +66,18 @@ export function TimerWidget({
     if (!canEdit) return null;
     return (
       <div className="relative">
-        <button className="btn-ghost p-1.5" title="Timer" onClick={() => setSetupOpen((o) => !o)}><TimerIcon size={18} /></button>
+        <button className="btn-ghost p-1.5" title={tr("Timer")} onClick={() => setSetupOpen((o) => !o)}><TimerIcon size={18} /></button>
         {setupOpen && (
           <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 space-y-2 p-3">
-            <div className="text-sm font-medium">Start a timer for everyone</div>
+            <div className="text-sm font-medium">{tr("Start a timer for everyone")}</div>
             <div className="flex flex-wrap gap-1">
               {[1, 3, 5, 10, 15].map((m) => (
-                <button key={m} className="btn-outline px-2 py-1 text-xs" onClick={() => { start(m * 60000); setSetupOpen(false); }}>{m} min</button>
+                <button key={m} className="btn-outline px-2 py-1 text-xs" onClick={() => { start(m * 60000); setSetupOpen(false); }}>{tr("{m} min", { m })}</button>
               ))}
             </div>
             <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); start(minutes * 60000); setSetupOpen(false); }}>
               <input type="number" min={1} max={180} className="input py-1" value={minutes} onChange={(e) => setMinutes(Number(e.target.value) || 1)} />
-              <button className="btn-primary py-1">Start</button>
+              <button className="btn-primary py-1">{tr("Start")}</button>
             </form>
           </div>
         )}
@@ -87,19 +88,19 @@ export function TimerWidget({
   return (
     <div className={`flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-semibold tabular-nums ${done ? "animate-pulse bg-rose-100 text-rose-700" : "bg-slate-100"}`}>
       <TimerIcon size={14} />
-      <span className="min-w-[3ch]">{done ? "Time's up" : fmt(left)}</span>
+      <span className="min-w-[3ch]">{done ? tr("Time's up") : fmt(left)}</span>
       {canEdit && (
         <>
           {!done && (timer.running ? (
-            <button title="Pause" className="rounded p-0.5 hover:bg-white" onClick={() => onChange({ ...timer, running: false, remainingMs: remainingMs(timer) })}><Pause size={14} /></button>
+            <button title={tr("Pause")} className="rounded p-0.5 hover:bg-white" onClick={() => onChange({ ...timer, running: false, remainingMs: remainingMs(timer) })}><Pause size={14} /></button>
           ) : (
-            <button title="Resume" className="rounded p-0.5 hover:bg-white" onClick={() => onChange({ ...timer, running: true, endsAt: Date.now() + timer.remainingMs })}><Play size={14} /></button>
+            <button title={tr("Resume")} className="rounded p-0.5 hover:bg-white" onClick={() => onChange({ ...timer, running: true, endsAt: Date.now() + timer.remainingMs })}><Play size={14} /></button>
           ))}
-          <button title="Add a minute" className="rounded p-0.5 hover:bg-white"
+          <button title={tr("Add a minute")} className="rounded p-0.5 hover:bg-white"
             onClick={() => onChange(timer.running ? { ...timer, endsAt: Math.max(Date.now(), timer.endsAt) + 60000 } : { ...timer, remainingMs: timer.remainingMs + 60000 })}>
             <Plus size={14} />
           </button>
-          <button title="Stop" className="rounded p-0.5 hover:bg-white" onClick={() => onChange(null)}><Square size={14} /></button>
+          <button title={tr("Stop")} className="rounded p-0.5 hover:bg-white" onClick={() => onChange(null)}><Square size={14} /></button>
         </>
       )}
     </div>
@@ -125,7 +126,7 @@ export function VotePanel({
   vote: VoteSession; votes: Map<string, string[]>; myVotes: string[]; canEdit: boolean; me: string; elements: BoardElement[];
   onStart: (v: NonNullable<VoteSession>) => void; onEnd: () => void; onClear: () => void; onFocus: (el: BoardElement) => void; onClose: () => void;
 }) {
-  const [title, setTitle] = useState("Which ideas should we pursue?");
+  const [title, setTitle] = useState(tr("Which ideas should we pursue?"));
   const [perUser, setPerUser] = useState(3);
   const [anonymous, setAnonymous] = useState(true);
   const byId = new Map(elements.map((e) => [e.id, e]));
@@ -133,49 +134,49 @@ export function VotePanel({
   return (
     <aside className="absolute right-3 top-16 z-20 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="flex items-center justify-between border-b border-slate-100 p-3">
-        <h2 className="flex items-center gap-2 font-semibold"><Vote size={16} /> Voting</h2>
+        <h2 className="flex items-center gap-2 font-semibold"><Vote size={16} />{" "}{tr("Voting")}</h2>
         <button className="btn-ghost p-1" onClick={onClose}><X size={16} /></button>
       </div>
       {!vote && (
         canEdit ? (
           <form className="space-y-3 p-3" onSubmit={(e) => {
             e.preventDefault();
-            onStart({ id: Math.random().toString(36).slice(2, 10), title: title.trim() || "Vote", votesPerUser: perUser, open: true, anonymous, by: me, startedAt: Date.now() });
+            onStart({ id: Math.random().toString(36).slice(2, 10), title: title.trim() || tr("Vote"), votesPerUser: perUser, open: true, anonymous, by: me, startedAt: Date.now() });
           }}>
             <div>
-              <label className="label">Question</label>
+              <label className="label">{tr("Question")}</label>
               <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div>
-              <label className="label">Votes per person</label>
+              <label className="label">{tr("Votes per person")}</label>
               <input type="number" min={1} max={20} className="input" value={perUser} onChange={(e) => setPerUser(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} /> Hide results until voting ends</label>
-            <button className="btn-primary w-full">Start voting</button>
-            <p className="text-xs text-slate-500">Everyone clicks items on the board to vote. Clicking again takes the vote back.</p>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />{" "}{tr("Hide results until voting ends")}</label>
+            <button className="btn-primary w-full">{tr("Start voting")}</button>
+            <p className="text-xs text-slate-500">{tr("Everyone clicks items on the board to vote. Clicking again takes the vote back.")}</p>
           </form>
-        ) : <p className="p-4 text-sm text-slate-500">No vote is running.</p>
+        ) : <p className="p-4 text-sm text-slate-500">{tr("No vote is running.")}</p>
       )}
       {vote?.open && (
         <div className="space-y-3 p-3">
           <p className="font-medium">{vote.title}</p>
           {canEdit ? (
             <p className="rounded-lg bg-brand-50 p-2 text-sm">
-              Click items on the board to vote. You have <b>{vote.votesPerUser - myVotes.length}</b> of {vote.votesPerUser} votes left.
+              {trj("Click items on the board to vote. You have {left} of {votesPerUser} votes left.", { left: <b>{vote.votesPerUser - myVotes.length}</b>, votesPerUser: vote.votesPerUser })}
             </p>
           ) : (
-            <p className="rounded-lg bg-slate-50 p-2 text-sm text-slate-600">You have view-only access, so you can watch but not vote.</p>
+            <p className="rounded-lg bg-slate-50 p-2 text-sm text-slate-600">{tr("You have view-only access, so you can watch but not vote.")}</p>
           )}
-          <p className="text-xs text-slate-500">{tallyVotes(votes, vote.id).voters} people have voted so far.</p>
+          <p className="text-xs text-slate-500">{tr("{voters} people have voted so far.", { voters: tallyVotes(votes, vote.id).voters })}</p>
           {!vote.anonymous && <Results vote={vote} votes={votes} byId={byId} onFocus={onFocus} />}
-          {canEdit && <button className="btn-outline w-full" onClick={onEnd}>End voting and show results</button>}
+          {canEdit && <button className="btn-outline w-full" onClick={onEnd}>{tr("End voting and show results")}</button>}
         </div>
       )}
       {vote && !vote.open && (
         <div className="space-y-3 p-3">
           <p className="font-medium">{vote.title}</p>
           <Results vote={vote} votes={votes} byId={byId} onFocus={onFocus} />
-          {canEdit && <button className="btn-ghost w-full text-rose-600" onClick={onClear}>Clear results</button>}
+          {canEdit && <button className="btn-ghost w-full text-rose-600" onClick={onClear}>{tr("Clear results")}</button>}
         </div>
       )}
     </aside>
@@ -187,10 +188,10 @@ function Results({ vote, votes, byId, onFocus }: {
 }) {
   const { counts, voters } = tallyVotes(votes, vote.id);
   const ranked = Array.from(counts.entries()).filter(([id]) => byId.has(id)).sort((a, b) => b[1] - a[1]);
-  if (!ranked.length) return <p className="text-sm text-slate-500">No votes yet.</p>;
+  if (!ranked.length) return <p className="text-sm text-slate-500">{tr("No votes yet.")}</p>;
   return (
     <div>
-      <p className="mb-1 text-xs text-slate-500">{voters} voters</p>
+      <p className="mb-1 text-xs text-slate-500">{tr("{voters} voters", { voters })}</p>
       <ol className="max-h-72 space-y-1 overflow-y-auto">
         {ranked.map(([id, n], i) => {
           const el = byId.get(id)!;
@@ -220,7 +221,7 @@ export function PrivateModeButton({ mode, canEdit, me, onChange }: {
   return (
     <button
       className={`btn-ghost p-1.5 ${on ? "bg-violet-100 text-violet-700" : ""}`}
-      title={on ? "Private mode is on: notes stay hidden from others until it's turned off" : "Private mode: hide everyone's new notes until you reveal them"}
+      title={on ? tr("Private mode is on: notes stay hidden from others until it's turned off") : tr("Private mode: hide everyone's new notes until you reveal them")}
       disabled={!canEdit}
       onClick={() => onChange(on ? null : { on: true, by: me })}
     >
@@ -239,7 +240,7 @@ export function ReactionPicker({ onReact }: { onReact: (emoji: string) => void }
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <button className="btn-ghost p-1.5 text-base leading-none" title="React" onClick={() => setOpen((o) => !o)}>🙂</button>
+      <button className="btn-ghost p-1.5 text-base leading-none" title={tr("React")} onClick={() => setOpen((o) => !o)}>🙂</button>
       {open && (
         <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 flex justify-center gap-1 p-1.5 sm:justify-start" onMouseLeave={() => setOpen(false)}>
           {REACTIONS.map((e) => (

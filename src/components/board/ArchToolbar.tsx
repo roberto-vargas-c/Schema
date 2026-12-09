@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createLucideIcon, FileUp, Ruler, Square as AreaIcon, BrickWall, Cloud, Highlighter, Scale, X } from "lucide-react";
 import { SYMBOLS, UNITS, type SymbolDef, type Unit } from "@/lib/board/arch";
 import type { Tool } from "./Canvas";
+import { tr } from "@/lib/i18n";
 
 export function SymbolPreview({ def, size = 40 }: { def: SymbolDef; size?: number }) {
   const [w, h] = def.vb;
@@ -50,20 +51,20 @@ export function ArchToolbar({
       {symbolsOpen && (
         <div className="card absolute bottom-14 left-0 right-0 max-h-[55vh] overflow-y-auto p-3 sm:left-1/2 sm:right-auto sm:max-h-[60vh] sm:w-[min(560px,calc(100vw-24px))] sm:-translate-x-1/2">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-sm font-semibold">Plan symbols</h3>
+            <h3 className="text-sm font-semibold">{tr("Plan symbols")}</h3>
             <button className="btn-ghost p-1" onClick={() => setSymbolsOpen(false)}><X size={14} /></button>
           </div>
-          <p className="mb-2 text-xs text-slate-500">Pick a symbol, then click on the plan. It's sized to real dimensions when the plan has a scale.</p>
+          <p className="mb-2 text-xs text-slate-500">{tr("Pick a symbol, then click on the plan. It's sized to real dimensions when the plan has a scale.")}</p>
           {groups.map((g) => (
             <div key={g} className="mb-2">
-              <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">{g}</div>
+              <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">{tr(g)}</div>
               <div className="grid grid-cols-4 gap-1 sm:grid-cols-6">
                 {SYMBOLS.filter((s) => s.group === g).map((s) => (
-                  <button key={s.id} title={`${s.name} (${s.size[0]} × ${s.size[1]} m)`}
+                  <button key={s.id} title={`${tr(s.name)} (${s.size[0]} × ${s.size[1]} m)`}
                     className={`flex flex-col items-center gap-1 rounded-lg p-1.5 text-[10px] leading-tight hover:bg-slate-100 ${placingSymbol === s.id && tool === "symbol" ? "bg-rose-50 ring-1 ring-rose-300" : ""}`}
                     onClick={() => { setPlacingSymbol(s.id); setTool("symbol"); setSymbolsOpen(false); }}>
                     <SymbolPreview def={s} size={36} />
-                    <span className="text-center text-slate-600">{s.name}</span>
+                    <span className="text-center text-slate-600">{tr(s.name)}</span>
                   </button>
                 ))}
               </div>
@@ -72,21 +73,21 @@ export function ArchToolbar({
         </div>
       )}
       <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg [scrollbar-width:none] sm:overflow-visible">
-        <button className="btn-ghost h-9 shrink-0 px-2.5 text-sm" title="Import a PDF or image plan" onClick={onImportPlan} disabled={!!importing}>
-          <FileUp size={16} /> <span className="hidden sm:inline">{importing ?? "Import plan"}</span>
+        <button className="btn-ghost h-9 shrink-0 px-2.5 text-sm" title={tr("Import a PDF or image plan")} onClick={onImportPlan} disabled={!!importing}>
+          <FileUp size={16} /> <span className="hidden sm:inline">{importing ?? tr("Import plan")}</span>
         </button>
         <div className="mx-0.5 h-6 w-px bg-slate-200" />
         {ARCH_TOOLS.map((t) => (
-          <button key={t.id} className={btn(tool === t.id)} title={`${t.label} (${t.key})`} onClick={() => setTool(t.id)}>
+          <button key={t.id} className={btn(tool === t.id)} title={`${tr(t.label)} (${t.key})`} onClick={() => setTool(t.id)}>
             <t.icon size={17} />
           </button>
         ))}
-        <button className={btn(symbolsOpen || tool === "symbol")} title="Plan symbols: doors, windows, furniture…" onClick={() => setSymbolsOpen((o) => !o)}>
+        <button className={btn(symbolsOpen || tool === "symbol")} title={tr("Plan symbols: doors, windows, furniture…")} onClick={() => setSymbolsOpen((o) => !o)}>
           <DoorSwing size={17} />
         </button>
         <div className="mx-0.5 h-6 w-px bg-slate-200" />
         <span className="hidden max-w-[16ch] truncate px-1 text-xs text-slate-500 md:inline" title={scaleText}>{scaleText}</span>
-        <select className="rounded-md border border-slate-200 px-1 py-1 text-xs" value={unit} onChange={(e) => setUnit(e.target.value as Unit)} title="Units">
+        <select className="rounded-md border border-slate-200 px-1 py-1 text-xs" value={unit} onChange={(e) => setUnit(e.target.value as Unit)} title={tr("Units")}>
           {UNITS.map((u) => <option key={u.id} value={u.id}>{u.id === "ft" ? "ft-in" : u.id}</option>)}
         </select>
       </div>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImageIcon, ImagePlus, Loader2, Shapes, Upload, X } from "lucide-react";
 import { COVER_MAX_PX, type CoverPicture } from "@/lib/board/cover";
+import { tr } from "@/lib/i18n";
 
 const q = (share?: string | null) => (share ? `?share=${encodeURIComponent(share)}` : "");
 
@@ -78,7 +79,7 @@ export function BoardCoverDialog({ boardId, title, share, pictures: given, onClo
     fetch(`/api/boards/${encodeURIComponent(boardId)}/cover${q(share)}`)
       .then((r) => (r.ok ? (r.json() as Promise<{ cover: string | null; pictures: CoverPicture[] }>) : Promise.reject(new Error())))
       .then((d) => { if (stop) return; setCover(d.cover); if (fetchPictures) setPictures(d.pictures); })
-      .catch(() => { if (stop) return; setCover(null); if (fetchPictures) setPictures([]); setError("Couldn't load this board's pictures."); });
+      .catch(() => { if (stop) return; setCover(null); if (fetchPictures) setPictures([]); setError(tr("Couldn't load this board's pictures.")); });
     return () => { stop = true; };
   }, [boardId, share, fetchPictures]);
 
@@ -97,22 +98,22 @@ export function BoardCoverDialog({ boardId, title, share, pictures: given, onClo
     } catch (e) {
       const m = e instanceof Error ? e.message : "";
       setError(m && !["load", "decode", "encode", "upload", "save"].includes(m) ? m
-        : m === "decode" ? "That picture couldn't be read. Try a JPEG, PNG or WebP."
-        : "Couldn't set the cover. Try again.");
+        : m === "decode" ? tr("That picture couldn't be read. Try a JPEG, PNG or WebP.")
+        : tr("Couldn't set the cover. Try again."));
       setBusy(null);
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => { if (!busy) onClose(); }}>
-      <div role="dialog" aria-label="Board cover" className="card flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-b-none p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-b-xl sm:p-5"
+      <div role="dialog" aria-label={tr("Board cover")} className="card flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-b-none p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-b-xl sm:p-5"
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold">Board cover</h2>
-            <p className="truncate text-sm text-slate-500">{title ? `The picture on “${title}” in the boards list` : "The picture on this board's card in the boards list"}</p>
+            <h2 className="text-lg font-semibold">{tr("Board cover")}</h2>
+            <p className="truncate text-sm text-slate-500">{title ? tr("The picture on “{title}” in the boards list", { title }) : tr("The picture on this board's card in the boards list")}</p>
           </div>
-          <button className="btn-ghost p-1" onClick={onClose} disabled={!!busy} title="Close"><X size={18} /></button>
+          <button className="btn-ghost p-1" onClick={onClose} disabled={!!busy} title={tr("Close")}><X size={18} /></button>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -122,37 +123,37 @@ export function BoardCoverDialog({ boardId, title, share, pictures: given, onClo
             if (f) void run("upload", () => saveCover(boardId, f, share));
           }} />
           <button className="btn-primary gap-2" disabled={!!busy} onClick={() => file.current?.click()}>
-            {busy === "upload" ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Upload a picture
+            {busy === "upload" ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}{" "}{tr("Upload a picture")}
           </button>
           {cover && (
             <button className="btn-ghost gap-2" disabled={!!busy} onClick={() => void run("clear", async () => { await putCover(boardId, null, share); return null; })}>
-              {busy === "clear" ? <Loader2 size={16} className="animate-spin" /> : <Shapes size={16} />} Show the board drawing
+              {busy === "clear" ? <Loader2 size={16} className="animate-spin" /> : <Shapes size={16} />}{" "}{tr("Show the board drawing")}
             </button>
           )}
           {cover && (
             <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">
-              Now
+              {tr("Now")}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={cover} alt="Current cover" className="h-9 w-16 rounded object-cover ring-1 ring-slate-200" />
+              <img src={cover} alt={tr("Current cover")} className="h-9 w-16 rounded object-cover ring-1 ring-slate-200" />
             </span>
           )}
         </div>
         {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
 
-        <h3 className="mt-5 text-sm font-medium text-slate-600">Pictures on this board</h3>
+        <h3 className="mt-5 text-sm font-medium text-slate-600">{tr("Pictures on this board")}</h3>
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
           {pictures === null ? (
             <div className="flex h-32 items-center justify-center text-slate-400"><Loader2 size={20} className="animate-spin" /></div>
           ) : pictures.length === 0 ? (
             <div className="flex h-32 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-200 text-sm text-slate-500">
               <ImageIcon size={20} className="text-slate-400" />
-              No pictures on this board yet. Upload one instead.
+              {tr("No pictures on this board yet. Upload one instead.")}
             </div>
           ) : (
             <ul className="grid grid-cols-3 gap-2 pb-1 sm:grid-cols-4">
               {pictures.map((p) => (
                 <li key={p.src}>
-                  <button title="Use as cover" disabled={!!busy}
+                  <button title={tr("Use as cover")} disabled={!!busy}
                     className="group relative block aspect-[2/1] w-full overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-200 hover:ring-2 hover:ring-brand-500 focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60"
                     onClick={() => void run(p.src, () => saveCover(boardId, p.src, share))}>
                     <Thumb src={p.src} className="h-full w-full object-cover" />
@@ -174,10 +175,10 @@ export function BoardCoverButton({ boardId, title, hasCover }: { boardId: string
   const router = useRouter();
   return (
     <>
-      <button title={hasCover ? "Change cover" : "Set a cover picture"} aria-label={`Cover of ${title}`}
+      <button title={hasCover ? tr("Change cover") : tr("Set a cover picture")} aria-label={tr("Cover of {title}", { title })}
         className="absolute right-2 top-2 z-10 flex items-center gap-1.5 rounded-lg bg-white/90 px-2 py-1 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-slate-200 backdrop-blur transition-opacity hover:bg-white focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         onClick={() => setOpen(true)}>
-        <ImagePlus size={14} /> Cover
+        <ImagePlus size={14} />{" "}{tr("Cover")}
       </button>
       {open && <BoardCoverDialog boardId={boardId} title={title} onClose={() => setOpen(false)} onSaved={() => router.refresh()} />}
     </>

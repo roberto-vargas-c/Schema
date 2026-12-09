@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { Pin, PinOff, Store, X, Cable } from "lucide-react";
-import { PLUGINS, PLUGIN_CATEGORIES, type PluginId } from "./plugins/registry";
+import { type PluginId } from "./plugins/registry";
+import { localizedCategories, localizedPlugins } from "./plugins/localized";
+import { tr } from "@/lib/i18n";
 
 /**
  * The Plug-ins menu: the person's pinned plug-ins first, then the workspace's other plug-ins on shelves by category, and a link
@@ -17,21 +19,21 @@ export function PluginMenu({ plugin, onPlugin, plugins, browseHref, onClose, pin
   /** The person's pinned plug-ins (null when they can't pin), and pinning or unpinning one. */
   pinned?: PluginId[] | null; onPin?: (id: PluginId, pin: boolean) => void;
 }) {
-  const shown = PLUGINS.filter((pl) => !plugins || plugins.includes(pl.id));
+  const shown = localizedPlugins().filter((pl) => !plugins || plugins.includes(pl.id));
   const pins = pinned ?? [];
   const pinnedItems = pins.map((id) => shown.find((pl) => pl.id === id)).filter((pl) => !!pl);
   const shelves = [
-    ...(pinnedItems.length ? [{ id: "pinned", name: "Pinned", items: pinnedItems }] : []),
-    ...PLUGIN_CATEGORIES.map((c) => ({ ...c, items: shown.filter((pl) => pl.category === c.id && !pins.includes(pl.id)) })),
+    ...(pinnedItems.length ? [{ id: "pinned", name: tr("Pinned"), items: pinnedItems }] : []),
+    ...localizedCategories().map((c) => ({ ...c, items: shown.filter((pl) => pl.category === c.id && !pins.includes(pl.id)) })),
   ].filter((c) => c.items.length > 0);
   return (
     <>
       <div className="mb-1 flex items-center justify-between px-1">
-        <h3 className="text-sm font-semibold">Plug-ins</h3>
-        <button className="btn-ghost p-1" title="Close" onClick={onClose}><X size={14} /></button>
+        <h3 className="text-sm font-semibold">{tr("Plug-ins")}</h3>
+        <button className="btn-ghost p-1" title={tr("Close")} onClick={onClose}><X size={14} /></button>
       </div>
       {shelves.length === 0 && (
-        <p className="px-2 py-3 text-xs text-slate-500">This workspace has no plug-ins added yet.</p>
+        <p className="px-2 py-3 text-xs text-slate-500">{tr("This workspace has no plug-ins added yet.")}</p>
       )}
       {shelves.map((c) => (
         <div key={c.id}>
@@ -52,8 +54,8 @@ export function PluginMenu({ plugin, onPlugin, plugins, browseHref, onClose, pin
                   return (
                     // Always shown on touch screens; with a mouse it shows on hover, and stays once pinned.
                     <button className={`mr-1 mt-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition hover:bg-white ${on ? "text-brand-700" : "text-slate-400 hover:text-slate-700 [@media(pointer:fine)]:opacity-0 [@media(pointer:fine)]:focus-visible:opacity-100 [@media(pointer:fine)]:group-hover:opacity-100"}`}
-                      title={on ? `Unpin ${pl.name} from the toolbar` : `Pin ${pl.name} to the toolbar`}
-                      aria-label={on ? `Unpin ${pl.name}` : `Pin ${pl.name}`} aria-pressed={on} onClick={() => onPin(pl.id, !on)}>
+                      title={on ? tr("Unpin {name} from the toolbar", { name: pl.name }) : tr("Pin {name} to the toolbar", { name: pl.name })}
+                      aria-label={on ? tr("Unpin {name}", { name: pl.name }) : tr("Pin {name}", { name: pl.name })} aria-pressed={on} onClick={() => onPin(pl.id, !on)}>
                       {on ? <PinOff size={15} /> : <Pin size={15} />}
                     </button>
                   );
@@ -65,12 +67,12 @@ export function PluginMenu({ plugin, onPlugin, plugins, browseHref, onClose, pin
       ))}
       {browseHref && (
         <Link href={browseHref} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border-t border-slate-200 p-2 text-sm text-brand-700 hover:bg-slate-100">
-          <Store size={15} /> Browse all plug-ins
+          <Store size={15} />{" "}{tr("Browse all plug-ins")}
         </Link>
       )}
       {browseHref && (
         <Link href={browseHref.replace(/\/plugins$/, "/mcp")} className="flex items-center justify-center gap-1.5 rounded-lg p-2 text-sm text-brand-700 hover:bg-slate-100">
-          <Cable size={15} /> Connect AI tools (MCP)
+          <Cable size={15} />{" "}{tr("Connect AI tools (MCP)")}
         </Link>
       )}
     </>

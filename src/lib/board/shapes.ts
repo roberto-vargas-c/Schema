@@ -204,13 +204,14 @@ export const SHAPE_SECTIONS: { id: string; name: string; shapes: PickerShape[] }
 ];
 
 /** Shapes whose name or keywords hold every word of the search, each listed once. */
-export function searchShapes(q: string): PickerShape[] {
+/** Shapes whose name or keywords hold every word; `localize` adds the name in the page's language. */
+export function searchShapes(q: string, localize: (en: string) => string = (s) => s): PickerShape[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const seen = new Set<string>();
   const out: PickerShape[] = [];
   for (const s of SHAPE_SECTIONS.flatMap((x) => x.shapes)) {
     const key = s.tool === "shape" ? s.id : s.tool;
-    const text = `${s.name} ${s.keywords}`.toLowerCase();
+    const text = `${s.name} ${localize(s.name)} ${s.keywords}`.toLowerCase();
     if (seen.has(key + s.name) || !words.every((w) => text.includes(w))) continue;
     seen.add(key + s.name);
     out.push(s);

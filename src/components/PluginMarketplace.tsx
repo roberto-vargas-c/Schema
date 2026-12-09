@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { Box, Check, Clapperboard, ExternalLink, Network, Plus, Puzzle, Search, Sparkles, X, type LucideIcon } from "lucide-react";
-import { PLUGINS, PLUGIN_CATEGORIES, type PluginCategory, type PluginId, type PluginInfo } from "@/components/board/plugins/registry";
+import { type PluginCategory, type PluginId, type PluginInfo } from "@/components/board/plugins/registry";
+import { localizedCategories, localizedPlugins } from "@/components/board/plugins/localized";
 import { setPluginAdded } from "@/app/actions/workspace";
 import { PRODUCT_NAME } from "@/lib/brand";
+import { tr, trj } from "@/lib/i18n";
 
 export type AppStatus = {
   id: "keystone" | "magnific" | "miro" | "tmdb";
@@ -39,7 +41,7 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
     start(async () => {
       try { await setPluginAdded(wid, id, on); }
       catch {
-        setError("Couldn't save that. Try again.");
+        setError(tr("Couldn't save that. Try again."));
         setAdded((s) => { const n = new Set(s); if (on) n.delete(id); else n.add(id); return n; });
       }
     });
@@ -47,13 +49,13 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
 
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
-  const plugins = PLUGINS.filter((p) => matches([p.name, p.description, ...p.points, catName(p.category)].join(" ")));
+  const plugins = localizedPlugins().filter((p) => matches([p.name, p.description, ...p.points, catName(p.category)].join(" ")));
   const shownApps = apps.filter((a) => matches(`${a.name} ${a.description} connected apps`));
-  const shelves = PLUGIN_CATEGORIES.filter((c) => shelf === "all" || shelf === c.id)
+  const shelves = localizedCategories().filter((c) => shelf === "all" || shelf === c.id)
     .map((c) => ({ ...c, items: plugins.filter((p) => p.category === c.id) }))
     .filter((c) => c.items.length > 0);
   const showApps = (shelf === "all" || shelf === "apps") && shownApps.length > 0;
-  const openPlugin = PLUGINS.find((p) => p.id === open) ?? null;
+  const openPlugin = localizedPlugins().find((p) => p.id === open) ?? null;
 
   const chip = (id: Shelf, label: string, count: number) => (
     <button key={id} type="button" aria-pressed={shelf === id} onClick={() => setShelf(id)}
@@ -66,33 +68,33 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold"><Puzzle size={22} className="text-brand-600" /> Plug-ins</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><Puzzle size={22} className="text-brand-600" />{" "}{tr("Plug-ins")}</h1>
           <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Tools for architects that open in a panel next to the board. {canManage
-              ? "Add the ones your studio uses and they appear in the Plug-ins menu on every board in this workspace."
-              : "The ones marked Added are in the Plug-ins menu on every board here. An admin can add the others."}
+            {tr("Tools for architects that open in a panel next to the board.")}{" "}{canManage
+              ? tr("Add the ones your studio uses and they appear in the Plug-ins menu on every board in this workspace.")
+              : tr("The ones marked Added are in the Plug-ins menu on every board here. An admin can add the others.")}
           </p>
         </div>
-        <p className="text-sm text-slate-500"><b className="text-slate-800">{added.size}</b> of {PLUGINS.length} added</p>
+        <p className="text-sm text-slate-500">{trj("{added} of {total} added", { added: <b className="text-slate-800">{added.size}</b>, total: localizedPlugins().length })}</p>
       </div>
 
       <div className="space-y-3">
         <div className="relative max-w-md">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" type="search" placeholder="Search plug-ins" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search plug-ins" />
+          <input className="input pl-9" type="search" placeholder={tr("Search plug-ins")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={tr("Search plug-ins")} />
         </div>
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label="Categories">
-          {chip("all", "All", plugins.length + shownApps.length)}
-          {PLUGIN_CATEGORIES.map((c) => chip(c.id, c.name, plugins.filter((p) => p.category === c.id).length))}
-          {chip("apps", "Connected apps", shownApps.length)}
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label={tr("Categories")}>
+          {chip("all", tr("All"), plugins.length + shownApps.length)}
+          {localizedCategories().map((c) => chip(c.id, c.name, plugins.filter((p) => p.category === c.id).length))}
+          {chip("apps", tr("Connected apps"), shownApps.length)}
         </div>
         {error && <p className="text-sm text-rose-600" role="alert">{error}</p>}
       </div>
 
       {shelves.length === 0 && !showApps && (
         <div className="card p-8 text-center text-sm text-slate-500">
-          Nothing matches “{query}”{shelf !== "all" ? " on this shelf" : ""}.{" "}
-          <button type="button" className="text-brand-700 underline" onClick={() => { setQuery(""); setShelf("all"); }}>Show all plug-ins</button>
+          {tr("Nothing matches “{query}”", { query })}{shelf !== "all" ? " " + tr("on this shelf") : ""}.{" "}
+          <button type="button" className="text-brand-700 underline" onClick={() => { setQuery(""); setShelf("all"); }}>{tr("Show all plug-ins")}</button>
         </div>
       )}
 
@@ -116,8 +118,8 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
       {showApps && (
         <section aria-labelledby="cat-apps">
           <div className="mb-2">
-            <h2 id="cat-apps" className="font-semibold">Connected apps</h2>
-            <p className="text-sm text-slate-500">Other apps the board works with. Each person connects their own account.</p>
+            <h2 id="cat-apps" className="font-semibold">{tr("Connected apps")}</h2>
+            <p className="text-sm text-slate-500">{tr("Other apps the board works with. Each person connects their own account.")}</p>
           </div>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {shownApps.map((a) => {
@@ -128,16 +130,16 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700"><Icon size={20} /></span>
                     <div className="min-w-0">
                       <div className="font-medium text-slate-800">{a.name}</div>
-                      <div className="text-xs text-slate-500">Connected app</div>
+                      <div className="text-xs text-slate-500">{tr("Connected app")}</div>
                     </div>
                   </div>
                   <p className="flex-1 text-sm text-slate-600">{a.description}</p>
                   <p className="text-xs text-slate-500">{a.howTo}</p>
                   <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm">
                     {a.connected
-                      ? <span className="flex min-w-0 items-center gap-1 text-emerald-700"><Check size={15} className="shrink-0" /><span className="truncate">Connected{a.detail ? ` · ${a.detail}` : ""}</span></span>
-                      : <span className="text-slate-500">Not connected</span>}
-                    <Link href={`/w/${wid}/profile`} className="shrink-0 text-xs text-brand-700 hover:underline">Your connections</Link>
+                      ? <span className="flex min-w-0 items-center gap-1 text-emerald-700"><Check size={15} className="shrink-0" /><span className="truncate">{tr("Connected")}{a.detail ? ` · ${a.detail}` : ""}</span></span>
+                      : <span className="text-slate-500">{tr("Not connected")}</span>}
+                    <Link href={`/w/${wid}/profile`} className="shrink-0 text-xs text-brand-700 hover:underline">{tr("Your connections")}</Link>
                   </div>
                 </li>
               );
@@ -154,25 +156,25 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
   );
 }
 
-const catName = (id: PluginCategory) => PLUGIN_CATEGORIES.find((c) => c.id === id)!.name;
+const catName = (id: PluginCategory) => localizedCategories().find((c) => c.id === id)!.name;
 
 function AddButton({ added, canManage, pending, onToggle, name }: {
   added: boolean; canManage: boolean; pending: boolean; onToggle: (on: boolean) => void; name: string;
 }) {
   if (!canManage) {
     return added
-      ? <span className="flex items-center gap-1 text-sm text-emerald-700"><Check size={15} /> Added</span>
-      : <span className="text-sm text-slate-500">Not added</span>;
+      ? <span className="flex items-center gap-1 text-sm text-emerald-700"><Check size={15} />{" "}{tr("Added")}</span>
+      : <span className="text-sm text-slate-500">{tr("Not added")}</span>;
   }
   return added ? (
-    <button type="button" disabled={pending} onClick={() => onToggle(false)} aria-label={`Remove ${name}`}
+    <button type="button" disabled={pending} onClick={() => onToggle(false)} aria-label={tr("Remove {name}", { name })}
       className="group/btn flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-sm text-emerald-700 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700">
       <Check size={15} className="group-hover/btn:hidden" /><X size={15} className="hidden group-hover/btn:block" />
-      <span className="group-hover/btn:hidden">Added</span><span className="hidden group-hover/btn:inline">Remove</span>
+      <span className="group-hover/btn:hidden">{tr("Added")}</span><span className="hidden group-hover/btn:inline">{tr("Remove")}</span>
     </button>
   ) : (
-    <button type="button" disabled={pending} onClick={() => onToggle(true)} className="btn-primary px-2.5 py-1 text-sm" aria-label={`Add ${name}`}>
-      <Plus size={15} /> Add
+    <button type="button" disabled={pending} onClick={() => onToggle(true)} className="btn-primary px-2.5 py-1 text-sm" aria-label={tr("Add {name}", { name })}>
+      <Plus size={15} />{" "}{tr("Add")}
     </button>
   );
 }
@@ -191,7 +193,7 @@ function PluginCard({ p, added, canManage, pending, onToggle, onOpen }: {
       </button>
       <p className="flex-1 text-sm text-slate-600">{p.description}</p>
       <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-3">
-        <button type="button" onClick={onOpen} className="text-xs text-brand-700 hover:underline">Details</button>
+        <button type="button" onClick={onOpen} className="text-xs text-brand-700 hover:underline">{tr("Details")}</button>
         <AddButton added={added} canManage={canManage} pending={pending} onToggle={onToggle} name={p.name} />
       </div>
     </div>
@@ -214,9 +216,9 @@ function PluginDetails({ p, added, canManage, pending, onToggle, onClose }: {
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700"><p.icon size={24} /></span>
           <div className="min-w-0 flex-1">
             <h2 id="plugin-title" className="text-lg font-semibold">{p.name}</h2>
-            <p className="text-xs text-slate-500">{catName(p.category)} · by {PRODUCT_NAME}</p>
+            <p className="text-xs text-slate-500">{tr("{v0} · by {PRODUCT_NAME}", { v0: catName(p.category), PRODUCT_NAME })}</p>
           </div>
-          <button type="button" className="btn-ghost p-1" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="btn-ghost p-1" onClick={onClose} aria-label={tr("Close")}><X size={18} /></button>
         </div>
         <p className="mt-4 text-sm text-slate-700">{p.description}</p>
         <ul className="mt-3 space-y-1.5 text-sm text-slate-700">
@@ -224,11 +226,11 @@ function PluginDetails({ p, added, canManage, pending, onToggle, onClose }: {
         </ul>
         {p.needs && <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{p.needs}.</p>}
         <p className="mt-3 text-xs text-slate-500">
-          {added ? <>On any board, open <b>Plug-ins</b> in the toolbar and pick {p.name}.</> : "Once it's added, it's in the Plug-ins menu in the toolbar of every board."}
+          {added ? trj("On any board, open {plugins} in the toolbar and pick {name}.", { plugins: <b>{tr("Plug-ins")}</b>, name: tr(p.name) }) : tr("Once it's added, it's in the Plug-ins menu in the toolbar of every board.")}
         </p>
         <div className="mt-5 flex items-center justify-between gap-2 border-t border-slate-200 pt-4">
           <a href={p.learnMore} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-sm text-brand-700 hover:underline">
-            See it in action <ExternalLink size={13} />
+            {tr("See it in action")}{" "}<ExternalLink size={13} />
           </a>
           <AddButton added={added} canManage={canManage} pending={pending} onToggle={onToggle} name={p.name} />
         </div>

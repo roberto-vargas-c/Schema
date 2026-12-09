@@ -1,3 +1,4 @@
+import { trBrowser } from "@/lib/i18n/content";
 // Board element model. Elements live in a Y.Map<BoardElement> named "elements" inside the board's Y.Doc.
 
 export type ElementType =
@@ -390,24 +391,24 @@ export function makeElement(type: ElementType, x: number, y: number, extra: Part
     case "diamond":
       return { ...base, width: 180, height: 120, fill: "#ffffff", stroke: "#1f2937", text: "", fontSize: 16, ...extra } as BaseElement;
     case "text":
-      return { ...base, width: 240, height: 40, fill: "transparent", stroke: "#111827", text: "Text", fontSize: 24, ...extra } as BaseElement;
+      return { ...base, width: 240, height: 40, fill: "transparent", stroke: "#111827", text: trBrowser("Text"), fontSize: 24, ...extra } as BaseElement;
     case "frame":
-      return { ...base, width: 800, height: 520, fill: "#ffffff", stroke: "#cbd5e1", text: "Frame", z: 0, ...extra } as BaseElement;
+      return { ...base, width: 800, height: 520, fill: "#ffffff", stroke: "#cbd5e1", text: trBrowser("Frame"), z: 0, ...extra } as BaseElement;
     case "card":
-      return { ...base, width: 260, height: 120, fill: "#ffffff", stroke: "#2563eb", text: "New task", fontSize: 16, status: "todo", ...extra } as CardElement;
+      return { ...base, width: 260, height: 120, fill: "#ffffff", stroke: "#2563eb", text: trBrowser("New task"), fontSize: 16, status: "todo", ...extra } as CardElement;
     case "table":
       return {
         ...base, width: 480, height: 160, fill: "#ffffff", stroke: "#94a3b8", fontSize: 14, header: true,
-        cells: [["Room", "Area", "Notes"], ["", "", ""], ["", "", ""], ["", "", ""]], ...extra,
+        cells: [[trBrowser("Room"), trBrowser("Area"), trBrowser("Notes")], ["", "", ""], ["", "", ""], ["", "", ""]], ...extra,
       } as TableElement;
     case "topic":
-      return { ...base, width: 200, height: 56, fill: "#0f8573", stroke: "#0f8573", text: "Central idea", fontSize: 18, root: base.id, level: 0, ...extra } as TopicElement;
+      return { ...base, width: 200, height: 56, fill: "#0f8573", stroke: "#0f8573", text: trBrowser("Central idea"), fontSize: 18, root: base.id, level: 0, ...extra } as TopicElement;
     case "shape":
       return { ...base, width: 160, height: 120, fill: "#ffffff", stroke: "#1f2937", text: "", fontSize: 16, shape: "triangle", ...extra } as ShapeElement;
     case "doc":
-      return { ...base, width: 260, height: 320, fill: "#ffffff", stroke: "#cbd5e1", title: "Untitled document", text: "", ...extra } as DocElement;
+      return { ...base, width: 260, height: 320, fill: "#ffffff", stroke: "#cbd5e1", title: trBrowser("Untitled document"), text: "", ...extra } as DocElement;
     case "folder":
-      return { ...base, width: 260, height: 200, fill: FOLDER_COLORS[0], stroke: "transparent", title: "New folder", files: [], ...extra } as FolderElement;
+      return { ...base, width: 260, height: 200, fill: FOLDER_COLORS[0], stroke: "transparent", title: trBrowser("New folder"), files: [], ...extra } as FolderElement;
     case "calendar": {
       const now = new Date();
       const start = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;

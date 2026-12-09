@@ -14,7 +14,9 @@ import type { BoardElement } from "@/lib/board/types";
 import { audit } from "@/lib/audit";
 import { sendMail, APP_URL } from "@/lib/mail";
 import { PRODUCT_NAME } from "@/lib/brand";
-import { TEMPLATES, type TemplateId } from "@/lib/board/templates";
+import { TEMPLATES, templateElements, type TemplateId } from "@/lib/board/templates";
+import { localizeElements } from "@/lib/i18n/content";
+import { getT } from "@/lib/i18n/server";
 import { PLUGINS, isPluginId } from "@/components/board/plugins/registry";
 import { INVITE_LINK_DAYS, INVITE_LINK_ROLES, type InviteLinkInfo } from "@/lib/inviteLink";
 
@@ -330,8 +332,9 @@ export async function createBoard(workspaceId: string, form: FormData) {
   } else {
     const builtIn = TEMPLATES.find((t) => t.id === template);
     if (!builtIn) throw new Error("Unknown template");
-    content = initialBoardState(template as TemplateId);
-    defaultTitle = builtIn.name;
+    const t = await getT();
+    content = stateFromElements(localizeElements(templateElements(template as TemplateId), t));
+    defaultTitle = t(builtIn.name);
   }
   const teamId = String(form.get("teamId") ?? "") || null;
   if (teamId) {

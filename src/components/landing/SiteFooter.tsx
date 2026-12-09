@@ -1,5 +1,7 @@
 import Link from "next/link";
 import styles from "./landing.module.css";
+import { tr } from "@/lib/i18n/server";
+import { LanguagePicker } from "@/components/LanguagePicker";
 
 /** The marketing pages' footer: wordmark, link columns, and the sheet's scale bar. */
 export function SiteFooter() {
@@ -8,11 +10,12 @@ export function SiteFooter() {
       <div className={styles.footGrid}>
         <div className={styles.footBrand}>
           <Link href="/" className={styles.mark}>schema<span>trace</span></Link>
-          <p>A shared sheet of trace for studios: sketch, overlay, measure and review, together.</p>
+          <p>{tr("A shared sheet of trace for studios: sketch, overlay, measure and review, together.")}</p>
+          <LanguagePicker compact className={styles.footLang} />
         </div>
-        <FootCol title="Product" links={[["Features", "/features"], ["Extensions", "/extensions"], ["Collaboration", "/features#together"], ["Use cases", "/#use-cases"]]} />
-        <FootCol title="Account" links={[["Sign up", "/signup"], ["Log in", "/login"]]} />
-        <FootCol title="Legal" links={[["Terms", "/terms"], ["Privacy", "/privacy"]]} />
+        <FootCol title={tr("Product")} links={[[tr("Features"), "/features"], [tr("Extensions"), "/extensions"], [tr("Collaboration"), "/features#together"], [tr("Use cases"), "/#use-cases"]]} />
+        <FootCol title={tr("Account")} links={[[tr("Sign up"), "/signup"], [tr("Log in"), "/login"]]} />
+        <FootCol title={tr("Legal")} links={[[tr("Terms"), "/terms"], [tr("Privacy"), "/privacy"]]} />
       </div>
       <div className={styles.foot}>
         <span>schematrace.app</span>

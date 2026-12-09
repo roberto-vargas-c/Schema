@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoardElement, CalendarElement, GoogleSent } from "@/lib/board/types";
 import { gridRange, pendingGoogle, type GoogleEvent } from "@/lib/board/calendar";
 import type { BoardApi } from "./useBoard";
+import { tr } from "@/lib/i18n";
 
 /** How a board calendar's Google calendar is linked, as the server knows it. */
 export type GoogleLink = {
@@ -73,7 +74,7 @@ export async function syncToGoogle(boardId: string, share: string | null | undef
     body: JSON.stringify({ elementId: cal.id, put: put.slice(0, 100), remove: remove.slice(0, 100).map((r) => r.eventId) }),
   });
   const j = (await res.json().catch(() => ({}))) as { events?: Record<string, string>; failed?: string[]; error?: string };
-  if (!res.ok) throw new Error(j.error ?? "Couldn't reach Google Calendar");
+  if (!res.ok) throw new Error((j.error && tr(j.error)) ?? tr("Couldn't reach Google Calendar"));
   // Merge into what the calendar has now (it may have changed while this ran).
   const cur = api.get(cal.id) as CalendarElement | undefined;
   if (cur?.google) {
@@ -116,7 +117,7 @@ export function useGoogleAutoSync(boardId: string, share: string | null | undefi
         }
       } catch (e) {
         pausedUntil.current = Date.now() + 2 * 60_000;
-        onError(e instanceof Error ? e.message : "Couldn't add to Google Calendar");
+        onError(e instanceof Error ? e.message : tr("Couldn't add to Google Calendar"));
       } finally {
         busy.current = false;
       }

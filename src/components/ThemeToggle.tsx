@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
+import { tr } from "@/lib/i18n";
 
 const KEY = "schema.theme";
 
@@ -30,8 +31,8 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
   const dark = useDarkMode();
   return (
     <button type="button" className={`btn-ghost justify-start whitespace-nowrap ${className}`} onClick={() => setDarkMode(!dark)}
-      title={dark ? "Switch to light mode" : "Switch to dark mode"}>
-      {dark ? <Sun size={16} /> : <Moon size={16} />} {dark ? "Light mode" : "Dark mode"}
+      title={dark ? tr("Switch to light mode") : tr("Switch to dark mode")}>
+      {dark ? <Sun size={16} /> : <Moon size={16} />} {dark ? tr("Light mode") : tr("Dark mode")}
     </button>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Pipette } from "lucide-react";
 import { hexOf, hexText, type RGB } from "@/lib/board/palette";
+import { tr } from "@/lib/i18n";
 
 /** Pixels across the loupe, and how big each is drawn. */
 const GRID = 11, CELL = 10;
@@ -130,10 +131,10 @@ export function EyedropperLayer({ onPick, onDone }: { onPick: (hex: string) => v
     <>
       <div className="pointer-events-none fixed left-1/2 top-3 z-[60] flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900/90 py-1.5 pl-3 pr-1.5 text-sm text-white shadow-lg max-sm:top-[max(0.75rem,env(safe-area-inset-top))]">
         <Pipette size={15} aria-hidden />
-        <span className="max-sm:hidden">Click anywhere on the board to pick its color</span>
-        <span className="whitespace-nowrap sm:hidden">Drag to pick a color</span>
+        <span className="max-sm:hidden">{tr("Click anywhere on the board to pick its color")}</span>
+        <span className="whitespace-nowrap sm:hidden">{tr("Drag to pick a color")}</span>
         <button className="pointer-events-auto rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-900 hover:bg-slate-100"
-          onClick={() => done.current()}>Done</button>
+          onClick={() => done.current()}>{tr("Done")}</button>
       </div>
       <div className="pointer-events-none fixed z-[60]" style={{ ...(pos ?? { left: -9999, top: -9999 }), width: size }} aria-hidden={!at}>
         {at?.touch && (

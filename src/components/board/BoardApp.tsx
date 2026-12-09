@@ -82,7 +82,9 @@ import { BoardTips } from "@/components/onboarding/BoardTips";
 import { onboardingCopy } from "@/lib/onboarding/copy";
 import { START_FRAME_PREFIX } from "@/lib/onboarding/welcomeBoard";
 import { finishTips } from "@/app/actions/onboarding";
+import { localizeElements } from "@/lib/i18n/content";
 import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
+import { tr, trn } from "@/lib/i18n";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
 
@@ -190,7 +192,7 @@ export function BoardApp(p: BoardAppProps) {
   const cycleWheelMode = () => {
     const next: WheelMode = wheelMode === "auto" ? "zoom" : wheelMode === "zoom" ? "pan" : "auto";
     setPref("wheelMode", next);
-    setToast(`Scroll wheel: ${WHEEL_LABEL[next]}`);
+    setToast(tr("Scroll wheel: {v0}", { v0: tr(WHEEL_LABEL[next]) }));
   };
   const [folderId, setFolderId] = useState(p.details?.folderId ?? null);
   const [infoDialog, setInfoDialog] = useState<"shortcuts" | "details" | "cover" | null>(null);
@@ -314,7 +316,7 @@ export function BoardApp(p: BoardAppProps) {
         if (fresh && peer.summon) {
           setFollowing(null);
           flyTo(cameraForViewport(peer.summon.viewport));
-          setToast(`${peer.name} brought everyone to their view`);
+          setToast(tr("{name} brought everyone to their view", { name: peer.name }));
         }
       }
       const r = peer.reaction;
@@ -342,7 +344,7 @@ export function BoardApp(p: BoardAppProps) {
   };
   const summonEveryone = () => {
     rawApi.setPresence("summon", { t: Date.now(), viewport: myViewport() });
-    setToast("Everyone has been brought to your view");
+    setToast(tr("Everyone has been brought to your view"));
   };
 
   // ── Voting ──
@@ -362,7 +364,7 @@ export function BoardApp(p: BoardAppProps) {
     ? (id: string) => {
         if (myVotes.includes(id)) rawApi.setVotes(voteKey, myVotes.filter((x) => x !== id));
         else if (myVotes.length < vote.votesPerUser) rawApi.setVotes(voteKey, [...myVotes, id]);
-        else setToast("You've used all your votes. Click one of your votes to take it back.");
+        else setToast(tr("You've used all your votes. Click one of your votes to take it back."));
       }
     : undefined;
   const badges = useMemo(() => {
@@ -381,7 +383,7 @@ export function BoardApp(p: BoardAppProps) {
   const [slide, setSlide] = useState<number | null>(null);
   const presenting = slide !== null;
   const startPresenting = (toEveryone: boolean) => {
-    if (!frames.length) { setToast("Add frames to the board first. Each frame becomes a slide."); return; }
+    if (!frames.length) { setToast(tr("Add frames to the board first. Each frame becomes a slide.")); return; }
     setSelection([]);
     setCommentsOpen(false); setChatOpen(false);
     setVoteOpen(false);
@@ -410,7 +412,7 @@ export function BoardApp(p: BoardAppProps) {
   useEffect(() => {
     if (presenter && !presenting && optedOutOf !== presenter.clientId && following !== presenter.clientId) {
       setFollowing(presenter.clientId);
-      setToast(`${presenter.name} is presenting. You're following along.`);
+      setToast(tr("{name} is presenting. You're following along.", { name: presenter.name }));
     }
     if (!presenter && optedOutOf !== null) setOptedOutOf(null);
   }, [presenter?.clientId, presenting]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -422,20 +424,20 @@ export function BoardApp(p: BoardAppProps) {
   const fail = (what: string) => (e: unknown) => {
     // A server action that redirects rejects with Next's redirect signal: let it through.
     if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw e;
-    setError(`Couldn't ${what}. Try again.`);
+    setError(tr("Couldn't {what}. Try again.", { what }));
   };
   const boardActions = {
     onNew: member ? () => {
       const fd = new FormData();
       fd.set("template", "blank");
       if (folderId) fd.set("folderId", folderId);
-      setImporting("Creating a board…");
-      createBoard(p.workspaceId!, fd).catch(fail("create a board")).finally(() => setImporting(null));
+      setImporting(tr("Creating a board…"));
+      createBoard(p.workspaceId!, fd).catch(fail(tr("create a board"))).finally(() => setImporting(null));
     } : undefined,
     onDuplicate: member ? () => {
-      setImporting("Duplicating the board…");
+      setImporting(tr("Duplicating the board…"));
       // The live board is saved a moment after each change, so give the last edits time to land.
-      setTimeout(() => duplicateBoard(p.boardId).catch(fail("duplicate the board")).finally(() => setImporting(null)), 1800);
+      setTimeout(() => duplicateBoard(p.boardId).catch(fail(tr("duplicate the board"))).finally(() => setImporting(null)), 1800);
     } : undefined,
     folders: p.folders,
     folderId,
@@ -443,24 +445,24 @@ export function BoardApp(p: BoardAppProps) {
       const fd = new FormData();
       fd.set("folderId", id ?? "");
       moveBoardToFolder(p.boardId, fd)
-        .then(() => { setFolderId(id); setToast(id ? `Moved to ${p.folders?.find((f) => f.id === id)?.name}.` : "Moved out of its folder."); })
-        .catch(fail("move the board"));
+        .then(() => { setFolderId(id); setToast(id ? tr("Moved to {folder}.", { folder: p.folders?.find((f) => f.id === id)?.name }) : tr("Moved out of its folder.")); })
+        .catch(fail(tr("move the board")));
     } : undefined,
     starred,
     onToggleStar: member && p.starred != null ? () => {
       setStarred((v) => !v);
-      toggleStar(p.boardId).catch((e) => { setStarred((v) => !v); fail("star the board")(e); });
+      toggleStar(p.boardId).catch((e) => { setStarred((v) => !v); fail(tr("star the board"))(e); });
     } : undefined,
     onDelete: manage ? () => {
-      if (!window.confirm(`Delete “${title}” for everyone? This can't be undone.`)) return;
-      deleteBoard(p.boardId).then(() => { window.location.href = `/w/${p.workspaceId}`; }).catch(fail("delete the board"));
+      if (!window.confirm(tr("Delete “{title}” for everyone? This can't be undone.", { title }))) return;
+      deleteBoard(p.boardId).then(() => { window.location.href = `/w/${p.workspaceId}`; }).catch(fail(tr("delete the board")));
     } : undefined,
     background: session.background,
     onBackground: canEdit ? (c: string | null) => api.setSession("background", c) : undefined,
     hasStartView: !!session.startView,
     onStartView: canEdit ? (set: boolean) => {
       api.setSession("startView", set ? myViewport() : null);
-      setToast(set ? "The board now opens on this view for everyone." : "The board now opens on the whole board.");
+      setToast(set ? tr("The board now opens on this view for everyone.") : tr("The board now opens on the whole board."));
     } : undefined,
     onHistory: canEditBoard ? () => { setHistoryOpen(true); setAiOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); } : undefined,
     onDetails: p.details ? () => setInfoDialog("details") : undefined,
@@ -509,12 +511,12 @@ export function BoardApp(p: BoardAppProps) {
   const downloadSelection = async (els: BoardElement[]) => {
     if (!canEdit) return;
     const items = downloadsFor(els, elements);
-    if (!items.length) { setToast("Nothing to download in the selection."); return; }
+    if (!items.length) { setToast(tr("Nothing to download in the selection.")); return; }
     try {
-      setToast(items.length > 1 ? `Downloading ${items.length} files…` : "Downloading…");
+      setToast(items.length > 1 ? tr("Downloading {length} files…", { length: items.length }) : tr("Downloading…"));
       await runDownloads(items, p.boardId, p.shareToken, setToast);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Download failed");
+      setError(e instanceof Error ? e.message : tr("Download failed"));
     }
   };
 
@@ -556,13 +558,13 @@ export function BoardApp(p: BoardAppProps) {
     const describe = (mpp: number) => `100 px = ${formatLength(mpp * 100, unit)}`;
     if (selectedPlan) {
       const mpp = metersPerPxOfPlan(selectedPlan);
-      if (!mpp) return "This plan has no scale yet";
+      if (!mpp) return tr("This plan has no scale yet");
       const pw = selectedPlan.plan?.paperWidthPt;
-      return pw ? `Plan at 1:${Math.round((mpp * selectedPlan.width) / (PT_IN_METERS * pw))}` : `Plan: ${describe(mpp)}`;
+      return pw ? tr("Plan at 1:{v0}", { v0: Math.round((mpp * selectedPlan.width) / (PT_IN_METERS * pw)) }) : tr("Plan: {v0}", { v0: describe(mpp) });
     }
     const scaled = elements.filter((e) => e.type === "image" && (e as ImageElement).scale).length;
-    if (session.boardScale) return `Board: ${describe(session.boardScale.metersPerPx)}`;
-    return scaled ? `${scaled} scaled plan${scaled > 1 ? "s" : ""}` : "No scale set";
+    if (session.boardScale) return tr("Board: {v0}", { v0: describe(session.boardScale.metersPerPx) });
+    return scaled ? trn(scaled, "{n} scaled plan", "{n} scaled plans") : tr("No scale set");
   })();
 
   const storeThumb = useCallback((aid: string, blob: Blob) => {
@@ -577,13 +579,13 @@ export function BoardApp(p: BoardAppProps) {
   const uploadBlob = async (blob: Blob, name: string) => {
     const type = blob.type || mediaTypeFromName(name);
     // Big files go up in pieces when the server asks for that (files kept in the database); the first piece starts the upload.
-    const fail = async (res: Response) => new Error((await res.json().catch(() => ({}))).error ?? `Upload failed (${res.status})`);
+    const fail = async (res: Response) => new Error(((await res.json().catch(() => ({}))).error && tr((await res.json().catch(() => ({}))).error)) ?? tr("Upload failed ({status})", { status: res.status }));
     const first = p.uploads?.pieces !== false && blob.size > UPLOAD_PIECE ? blob.slice(0, UPLOAD_PIECE) : blob;
     const res = await fetch(`/api/boards/${p.boardId}/assets${q}`, { method: "POST", headers: { "content-type": type, "x-file-size": String(blob.size) }, body: first });
     if (!res.ok) throw await fail(res);
     const { url, pieceBytes } = (await res.json()) as { url: string; pieceBytes?: number };
     if (first.size < blob.size) {
-      if (!pieceBytes) throw new Error("Upload failed (the server didn't take the whole file)");
+      if (!pieceBytes) throw new Error(tr("Upload failed (the server didn't take the whole file)"));
       const aid = assetIdOf(url);
       for (let at = first.size; at < blob.size; at += pieceBytes) {
         const sep = q ? "&" : "?";
@@ -611,13 +613,13 @@ export function BoardApp(p: BoardAppProps) {
     try {
       const created: ImageElement[] = [];
       if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-        setImporting("Reading PDF…");
+        setImporting(tr("Reading PDF…"));
         const { renderPdf } = await import("./pdfImport");
-        const pages = await renderPdf(file, (d, t) => setImporting(`Rendering ${d}/${t}…`));
+        const pages = await renderPdf(file, (d, t) => setImporting(tr("Rendering {d}/{t}…", { d, t })));
         const source = await uploadBlob(file, file.name).catch(() => undefined);
         let x = center.x - (pages[0]?.widthPt ?? 0) / 2;
         for (const pg of pages) {
-          setImporting(`Uploading ${pg.page}/${pages.length}…`);
+          setImporting(tr("Uploading {page}/{length}…", { page: pg.page, length: pages.length }));
           const url = await uploadBlob(pg.blob, `${name}-p${pg.page}.png`);
           const el = makeElement("image", x, center.y - pg.heightPt / 2, {
             width: pg.widthPt, height: pg.heightPt, fill: "transparent", stroke: "transparent", locked: true, z: baseZ + pg.page,
@@ -628,7 +630,7 @@ export function BoardApp(p: BoardAppProps) {
           x += pg.widthPt + 120;
         }
       } else if (file.type.startsWith("image/")) {
-        setImporting("Uploading…");
+        setImporting(tr("Uploading…"));
         const url = await uploadBlob(file, file.name);
         const img = new window.Image();
         await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = url; });
@@ -640,14 +642,14 @@ export function BoardApp(p: BoardAppProps) {
         el.plan = { name };
         created.push(el);
       } else {
-        throw new Error("Choose a PDF or an image (PNG, JPEG, WebP)");
+        throw new Error(tr("Choose a PDF or an image (PNG, JPEG, WebP)"));
       }
       api.add(created);
       const b = unionRect(created.map(elBounds));
       if (b && canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 80));
-      setToast(created.length > 1 ? `Imported ${created.length} sheets. Set the scale to start measuring.` : "Plan imported. Set the scale to start measuring.");
+      setToast(created.length > 1 ? tr("Imported {length} sheets. Set the scale to start measuring.", { length: created.length }) : tr("Plan imported. Set the scale to start measuring."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Import failed");
+      setError(e instanceof Error ? e.message : tr("Import failed"));
     } finally {
       setImporting(null);
     }
@@ -677,11 +679,11 @@ export function BoardApp(p: BoardAppProps) {
   const reduceSelectedImages = async (q: Quality) => {
     setQuality(q);
     const imgs = selected.filter((e): e is ImageElement => e.type === "image" && !(e as ImageElement).animated);
-    if (q === "original" || !imgs.length) { setToast(`New uploads: ${q === "original" ? "original quality" : q + " quality"}`); return; }
+    if (q === "original" || !imgs.length) { setToast(q === "original" ? tr("New uploads: original quality") : tr("New uploads: {q} quality", { q: tr(q) })); return; }
     let saved = 0;
     try {
       for (const [i, im] of imgs.entries()) {
-        setImporting(`Reducing ${i + 1}/${imgs.length}…`);
+        setImporting(tr("Reducing {v0}/{length}…", { v0: i + 1, length: imgs.length }));
         const blob = await (await fetch(im.src)).blob();
         const small = await reduceImage(blob, q);
         if (small === blob) continue;
@@ -689,9 +691,9 @@ export function BoardApp(p: BoardAppProps) {
         api.update(im.id, { src: url } as Partial<BoardElement>);
         saved += blob.size - small.size;
       }
-      setToast(saved ? `Saved ${(saved / 1024 / 1024).toFixed(1)} MB. New uploads use this quality too.` : "Already at this size or smaller. New uploads use this quality too.");
+      setToast(saved ? tr("Saved {v0} MB. New uploads use this quality too.", { v0: (saved / 1024 / 1024).toFixed(1) }) : tr("Already at this size or smaller. New uploads use this quality too."));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't reduce the images");
+      setError(e instanceof Error ? e.message : tr("Couldn't reduce the images"));
     } finally { setImporting(null); }
   };
   const [openDoc, setOpenDoc] = useState<string | null>(null);
@@ -715,7 +717,7 @@ export function BoardApp(p: BoardAppProps) {
   };
   // Google Calendar: events of the Google calendars shown on board calendars, and their items added to them.
   const gcal = useGoogleEvents(p.boardId, p.shareToken, elements);
-  useGoogleAutoSync(p.boardId, p.shareToken, elements, gcal.links, api, canEdit && !preview, (msg) => setError(`Google Calendar: ${msg}`));
+  useGoogleAutoSync(p.boardId, p.shareToken, elements, gcal.links, api, canEdit && !preview, (msg) => setError(tr("Google Calendar: {msg}", { msg })));
   const selectedCalendar = selected.length === 1 && selected[0].type === "calendar" ? (selected[0] as CalendarElement) : null;
   /** Uploads files into a folder as they are (pictures aren't made lighter: a folder keeps originals), each added once it's up. */
   const addToFolder = async (id: string, list: File[]) => {
@@ -724,8 +726,8 @@ export function BoardApp(p: BoardAppProps) {
     const skipped = list.length - files.length;
     const failed: string[] = [];
     for (const [i, f] of files.entries()) {
-      const name = f.name || "file";
-      setFolderBusy({ id, msg: `Uploading ${name}${files.length > 1 ? ` (${i + 1} of ${files.length})` : ""}…` });
+      const name = f.name || tr("file");
+      setFolderBusy({ id, msg: files.length > 1 ? tr("Uploading {name} ({i} of {count})…", { name, i: i + 1, count: files.length }) : tr("Uploading {name}…", { name }) });
       try {
         const url = await uploadBlob(f, name);
         const cur = api.get(id) as FolderElement | undefined;
@@ -740,11 +742,11 @@ export function BoardApp(p: BoardAppProps) {
       }
     }
     setFolderBusy(null);
-    if (failed.length) setError(`Couldn't add ${failed.join("; ")}`);
-    else if (skipped) setToast(`${skipped} file${skipped > 1 ? "s were" : " was"} skipped (files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB)`);
+    if (failed.length) setError(tr("Couldn't add {files}", { files: failed.join("; ") }));
+    else if (skipped) setToast(trn(skipped, "{n} file was skipped (files must be under {mb} MB)", "{n} files were skipped (files must be under {mb} MB)", { mb: FILE_MAX_BYTES / 1024 / 1024 }));
     else if (files.length && openFolder !== id) {
       const el = api.get(id) as FolderElement | undefined;
-      setToast(`Added ${files.length} file${files.length > 1 ? "s" : ""} to “${el?.title || "Folder"}”.`);
+      setToast(trn(files.length, "Added {n} file to “{folder}”.", "Added {n} files to “{folder}”.", { folder: el?.title || tr("Folder") }));
     }
   };
   /** The folder under a board point, if any (the topmost). */
@@ -758,10 +760,10 @@ export function BoardApp(p: BoardAppProps) {
   const downloadFolderFiles = async (files: FolderFile[], name: string) => {
     if (!canEdit) return;
     try {
-      setToast(files.length > 1 ? `Packing ${name}…` : "Downloading…");
+      setToast(files.length > 1 ? tr("Packing {name}…", { name }) : tr("Downloading…"));
       await saveZip(files, name, p.boardId, p.shareToken, setToast);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Download failed");
+      setError(e instanceof Error ? e.message : tr("Download failed"));
     }
   };
   // ── Multi-page PDFs: one item on the board (its first page) that expands into all its pages, and reads full screen ──
@@ -793,8 +795,8 @@ export function BoardApp(p: BoardAppProps) {
         const { openPdf } = await import("./pdfImport");
         const { downloadUrl } = await import("./downloads");
         const data = file ? await file.arrayBuffer() : await fetch(downloadUrl(source, `${name}.pdf`, p.boardId, p.shareToken)).then((r) => {
-          if (r.status === 403) throw new Error("Only editors can open the original PDF.");
-          if (!r.ok) throw new Error("Couldn't read the PDF.");
+          if (r.status === 403) throw new Error(tr("Only editors can open the original PDF."));
+          if (!r.ok) throw new Error(tr("Couldn't read the PDF."));
           return r.arrayBuffer();
         });
         return openPdf(data, PDF_MAX_PAGES);
@@ -809,7 +811,7 @@ export function BoardApp(p: BoardAppProps) {
     const have = pdfPageSrc(doc, page);
     if (have) return Promise.resolve(have);
     const plan = doc.plan!;
-    if (!plan.source) return Promise.reject(new Error("The original PDF isn't on the board."));
+    if (!plan.source) return Promise.reject(new Error(tr("The original PDF isn't on the board.")));
     const key = pdfKey(plan.source, page);
     const known = pdfRenders.get(key) ?? pdfInFlight.current.get(key);
     if (known) return Promise.resolve(known);
@@ -832,10 +834,10 @@ export function BoardApp(p: BoardAppProps) {
     let stop = false;
     for (const [i, n] of todo.entries()) {
       if (stop) break;
-      setPdfWork({ id: doc.id, msg: `${verb} page ${i + 1} of ${todo.length}…`, cancel: () => { stop = true; } });
+      setPdfWork({ id: doc.id, msg: tr("{verb} page {v1} of {length}…", { verb, v1: i + 1, length: todo.length }), cancel: () => { stop = true; } });
       try { await renderPdfPage(doc, n, file); } catch (e) {
         setPdfWork(null);
-        setError(e instanceof Error ? e.message : "Couldn't render the PDF");
+        setError(e instanceof Error ? e.message : tr("Couldn't render the PDF"));
         return false;
       }
     }
@@ -851,7 +853,7 @@ export function BoardApp(p: BoardAppProps) {
     const laidOut = () => elements.some((e) => isPdfPageOf(e, id));
     if (!canEdit || !isPdfDoc(doc) || (doc.plan!.expanded && laidOut())) return;
     const n = doc.plan!.pages!.length;
-    if (!(await renderPdfPages(doc, Array.from({ length: n - 1 }, (_, i) => i + 2), "Preparing"))) return;
+    if (!(await renderPdfPages(doc, Array.from({ length: n - 1 }, (_, i) => i + 2), tr("Preparing")))) return;
     doc = api.get(id) as ImageElement | undefined;
     if (!isPdfDoc(doc)) return;
     const z = doc.z;
@@ -868,7 +870,7 @@ export function BoardApp(p: BoardAppProps) {
       const cam = canvasRef.current.cameraFor(all, 80);
       if (cam.scale < camera.scale) flyTo(cam);
     }
-    setToast(`Laid out ${n} pages. Collapse gathers them back into one.`);
+    setToast(tr("Laid out {n} pages. Collapse gathers them back into one.", { n }));
   };
   /** Gathers a PDF's laid-out pages back into its first page. Markup drawn on the pages stays where it is. */
   const collapsePdf = (id: string) => {
@@ -920,13 +922,13 @@ export function BoardApp(p: BoardAppProps) {
   const filePreviews = useRef<Record<number, string>>({});
   const openFolderPdf = async (file: FolderFile) => {
     try {
-      setFolderBusy(openFolder ? { id: openFolder, msg: `Opening ${file.name}…` } : null);
+      setFolderBusy(openFolder ? { id: openFolder, msg: tr("Opening {name}…", { name: file.name }) } : null);
       const pdf = await openStoredPdf(file.url, file.name.replace(/\.pdf$/i, ""));
       Object.values(filePreviews.current).forEach((u) => URL.revokeObjectURL(u));
       filePreviews.current = {};
       setReadingFile({ file, pdf });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't open the PDF");
+      setError(e instanceof Error ? e.message : tr("Couldn't open the PDF"));
     } finally {
       setFolderBusy(null);
     }
@@ -934,17 +936,17 @@ export function BoardApp(p: BoardAppProps) {
   /** Puts a PDF from a folder on the board, as one item that can be expanded. */
   const placeFolderPdf = async (file: FolderFile) => {
     try {
-      setImporting(`Reading ${file.name}…`);
+      setImporting(tr("Reading {name}…", { name: file.name }));
       const { downloadUrl } = await import("./downloads");
       const res = await fetch(downloadUrl(file.url, file.name, p.boardId, p.shareToken));
-      if (!res.ok) throw new Error("Couldn't read the PDF.");
+      if (!res.ok) throw new Error(tr("Couldn't read the PDF."));
       const f = new File([await res.blob()], file.name, { type: "application/pdf" });
       setReadingFile(null);
       setOpenFolder(null);
       await addFiles([f]);
     } catch (e) {
       setImporting(null);
-      setError(e instanceof Error ? e.message : "Couldn't add the PDF");
+      setError(e instanceof Error ? e.message : tr("Couldn't add the PDF"));
     }
   };
 
@@ -964,7 +966,7 @@ export function BoardApp(p: BoardAppProps) {
   const addEmbed = useCallback(async (rawUrl: string, at?: { x: number; y: number }) => {
     let url = rawUrl.trim();
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
-    try { new URL(url); } catch { setError("That doesn't look like a link"); return; }
+    try { new URL(url); } catch { setError(tr("That doesn't look like a link")); return; }
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const el = makeElement("embed", c.x - 180, c.y - 60) as EmbedElement;
     el.url = url;
@@ -1009,7 +1011,7 @@ export function BoardApp(p: BoardAppProps) {
   const shrinkInBackground = async (original: File, at: { x: number; y: number }, dims: { w: number; h: number }) => {
     const id = Math.random().toString(36).slice(2);
     const abort = new AbortController();
-    const name = original.name || "Video";
+    const name = original.name || tr("Video");
     const patch = (j: { progress: number; retry: number }) => setShrinkJobs((js) => js.map((x) => (x.id === id ? { ...x, ...j } : x)));
     const gk = Math.min(1, 560 / Math.max(dims.w, dims.h, 1));
     const gw = dims.w * gk, gh = dims.h * gk;
@@ -1032,10 +1034,10 @@ export function BoardApp(p: BoardAppProps) {
       api.add([el]);
       setVideoReady({ id: el.id, name });
       if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
-        try { new Notification("Video added to the board", { body: `“${name}” is ready (${formatBytes(f.size)}).`, tag: el.id }); } catch { /* not on this browser */ }
+        try { new Notification(tr("Video added to the board"), { body: tr("“{name}” is ready ({v1}).", { name, v1: formatBytes(f.size) }), tag: el.id }); } catch { /* not on this browser */ }
       }
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) setError(`Couldn't add ${name}: ${e instanceof Error ? e.message : "it failed"}`);
+      if (!(e instanceof DOMException && e.name === "AbortError")) setError(tr("Couldn't add {name}: {reason}", { name, reason: e instanceof Error ? e.message : tr("it failed") }));
     } finally {
       setShrinkJobs((js) => js.filter((x) => x.id !== id));
       URL.revokeObjectURL(preview);
@@ -1048,13 +1050,13 @@ export function BoardApp(p: BoardAppProps) {
     const shrink = new Map<File, { w: number; h: number }>();
     let declined = 0;
     if (heavy.length) {
-      setImporting(`Checking video${heavy.length > 1 ? "s" : ""}…`);
+      setImporting(trn(heavy.length, "Checking the video…", "Checking the videos…"));
       const items: { file: File; plan: ShrinkPlan }[] = [];
       try {
         const { planShrink } = await import("./videoShrink");
-        for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: "it couldn't be read" })) });
+        for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
       } catch {
-        for (const file of heavy) items.push({ file, plan: { ok: false, reason: "the video tools didn't load" } });
+        for (const file of heavy) items.push({ file, plan: { ok: false, reason: tr("the video tools didn't load") } });
       } finally {
         setImporting(null);
       }
@@ -1067,7 +1069,7 @@ export function BoardApp(p: BoardAppProps) {
     [...shrink].forEach(([f, dims], i) => void shrinkInBackground(f, { x: shrinkAt.x + i * 40, y: shrinkAt.y + i * 40 }, dims));
     const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
     const skipped = list.length - files.length - declined - shrink.size;
-    if (!files.length) { if (skipped > 0) setError(`Files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB`); return; }
+    if (!files.length) { if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const created: BoardElement[] = [];
     const failed: string[] = [];
@@ -1097,8 +1099,8 @@ export function BoardApp(p: BoardAppProps) {
             if (png) { f = png; kind = "image"; }
           }
           if (kind === "file") {
-            setImporting(`Uploading ${f.name || "file"}${tag}…`);
-            const name = f.name || "file";
+            setImporting(tr("Uploading {name}{tag}…", { name: f.name || tr("file"), tag }));
+            const name = f.name || tr("file");
             const url = await uploadBlob(f, name);
             const el = makeElement("embed", 0, 0, { width: 320, height: 96 }) as EmbedElement;
             el.url = `${url}?name=${encodeURIComponent(name)}`;
@@ -1106,7 +1108,7 @@ export function BoardApp(p: BoardAppProps) {
             el.site = `${fileLabel(name, f.type)} · ${formatBytes(f.size)}`;
             items.push([el]);
           } else if (kind === "pdf") {
-            setImporting(`Reading PDF${tag}…`);
+            setImporting(tr("Reading PDF{tag}…", { tag }));
             const { openPdf } = await import("./pdfImport");
             const pdf = await openPdf(await f.arrayBuffer(), PDF_MAX_PAGES);
             const name = f.name.replace(/\.[^.]+$/, "");
@@ -1123,7 +1125,7 @@ export function BoardApp(p: BoardAppProps) {
             };
             if (pdf.sizes.length > 1 && source) {
               // One item, its first page, that expands into all of them; the other pages are rendered when they're needed.
-              setImporting(`Rendering ${name}${tag}…`);
+              setImporting(tr("Rendering {name}{tag}…", { name, tag }));
               const cover = pageEl(1, await uploadBlob(await pdf.render(1, side), `${name}-p1.png`), 0);
               cover.plan = { ...cover.plan!, pages: pdf.sizes.map((s) => ({ w: s.w, h: s.h })), ...(pdf.numPages > PDF_MAX_PAGES && { totalPages: pdf.numPages }) };
               openPdfs.current.set(source, Promise.resolve(pdf));
@@ -1135,7 +1137,7 @@ export function BoardApp(p: BoardAppProps) {
               let x = 0;
               const total = Math.min(pdf.sizes.length, 30);
               for (let n = 1; n <= total; n++) {
-                setImporting(`Rendering page ${n}/${total}${tag}…`);
+                setImporting(tr("Rendering page {n}/{total}{tag}…", { n, total, tag }));
                 const el = pageEl(n, await uploadBlob(await pdf.render(n, side), `${name}-p${n}.png`), x);
                 els.push(el);
                 x += el.width + 40;
@@ -1144,7 +1146,7 @@ export function BoardApp(p: BoardAppProps) {
               items.push(els);
             }
           } else if (kind === "video") {
-            setImporting(`Uploading video${tag}…`);
+            setImporting(tr("Uploading video{tag}…", { tag }));
             const url = await uploadBlob(f, f.name);
             const size = await videoSize(url);
             const k = Math.min(1, 560 / Math.max(size.w, size.h));
@@ -1154,7 +1156,7 @@ export function BoardApp(p: BoardAppProps) {
             el.mimeType = f.type || mediaTypeFromName(f.name);
             items.push([el]);
           } else {
-            setImporting(`Uploading image${tag}…`);
+            setImporting(tr("Uploading image{tag}…", { tag }));
             const url = await uploadBlob(await reduceImage(f, qualityFor()), f.name);
             const img = new window.Image();
             await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = url; });
@@ -1205,14 +1207,14 @@ export function BoardApp(p: BoardAppProps) {
         for (const id of pdfDocsAdded) {
           const doc = created.find((e) => e.id === id) as ImageElement | undefined;
           const n = Math.min(doc?.plan?.pages?.length ?? 0, PDF_EAGER_PAGES);
-          if (doc && n > 1 && !(await pdfApi.current.renderPdfPages(doc, Array.from({ length: n - 1 }, (_, i) => i + 2), `${doc.plan!.name}: preparing`))) break;
+          if (doc && n > 1 && !(await pdfApi.current.renderPdfPages(doc, Array.from({ length: n - 1 }, (_, i) => i + 2), tr("{name}: preparing", { name: doc.plan!.name })))) break;
         }
       })();
-      if (failed.length) setError(`Couldn't add ${failed.join("; ")}`);
-      else if (skipped) setToast(`${skipped} file${skipped > 1 ? "s were" : " was"} skipped (files must be under ${FILE_MAX_BYTES / 1024 / 1024} MB)`);
+      if (failed.length) setError(tr("Couldn't add {files}", { files: failed.join("; ") }));
+      else if (skipped) setToast(trn(skipped, "{n} file was skipped (files must be under {mb} MB)", "{n} files were skipped (files must be under {mb} MB)", { mb: FILE_MAX_BYTES / 1024 / 1024 }));
       else if (autoUsed) {
-        const label = QUALITIES.find((x) => x.id === autoUsed)!.label.replace(/^\w+ \((.*)\)$/, "$1");
-        setToast(`This board has many pictures, so new ones were made lighter (up to ${label}). You can turn this off in the board menu, Preferences.`);
+        const label = tr(QUALITIES.find((x) => x.id === autoUsed)!.label).replace(/^\w+ \((.*)\)$/, "$1");
+        setToast(tr("This board has many pictures, so new ones were made lighter (up to {label}). You can turn this off in the board menu, Preferences.", { label }));
       }
     } finally {
       setImporting(null);
@@ -1232,7 +1234,7 @@ export function BoardApp(p: BoardAppProps) {
     setPins(togglePin(before, id, pin));
     setPluginPinned(id, pin).then((saved) => setPins(pinnedShown(saved))).catch(() => {
       setPins(before);
-      setError(pin ? "Couldn't pin that plug-in. Try again." : "Couldn't unpin that plug-in. Try again.");
+      setError(pin ? tr("Couldn't pin that plug-in. Try again.") : tr("Couldn't unpin that plug-in. Try again."));
     });
   } : undefined;
   const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
@@ -1281,7 +1283,7 @@ export function BoardApp(p: BoardAppProps) {
   const searchGifs = useCallback(async (query: string, page: number): Promise<GifPage> => {
     const share = p.shareToken ? `&share=${encodeURIComponent(p.shareToken)}` : "";
     const res = await fetch(`/api/boards/${p.boardId}/gifs?q=${encodeURIComponent(query)}&page=${page}${share}`);
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "GIF search failed");
+    if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error && tr((await res.json().catch(() => ({}))).error)) ?? tr("GIF search failed"));
     return res.json();
   }, [p.boardId, p.shareToken]);
   const boardGifs = useMemo(() => Array.from(new Set(elements.filter((e) => e.type === "image" && (e as ImageElement).animated).map((e) => (e as ImageElement).src))), [elements]);
@@ -1297,13 +1299,13 @@ export function BoardApp(p: BoardAppProps) {
         // picker's small preview (already downloaded) stands in until the first frame is decoded, so it never shows as an empty box.
         const bytes = fetch(from, { mode: "cors" }).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
         const still = pk.preview ? loadCorsPicture(pk.preview) : Promise.resolve(null);
-        setImporting("Adding GIF…");
+        setImporting(tr("Adding GIF…"));
         try {
           const share = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
           const res = await fetch(`/api/boards/${p.boardId}/gifs${share}`, {
             method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: from }),
           });
-          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't add that GIF");
+          if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error && tr((await res.json().catch(() => ({}))).error)) ?? tr("Couldn't add that GIF"));
           src = ((await res.json()) as { url: string }).url;
         } finally { setImporting(null); }
         primeGif(src, bytes);
@@ -1343,7 +1345,7 @@ export function BoardApp(p: BoardAppProps) {
   }, [api, setSelection]);
   const addSticker = useCallback(async (pk: StickerPick, at?: { x: number; y: number }) => {
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
-    try { placeTemplate(await stickerTemplate(pk), c); } catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
+    try { placeTemplate(await stickerTemplate(pk), c); } catch (e) { setError(e instanceof Error ? e.message : tr("Couldn't add that")); }
   }, [placeTemplate, stickerTemplate]);
   // Something picked from a menu follows the pointer as a ghost until a click puts it down (Esc cancels). A plug-in can put
   // down a group (a swatch and its caption), keep its own size, and hear where it went.
@@ -1392,7 +1394,7 @@ export function BoardApp(p: BoardAppProps) {
     const failed: string[] = [];
     let denied: string | null = null;
     for (const [i, it] of clip.files.entries()) {
-      setImporting(`Getting ${it.name || "file"} from Miro${clip.files.length > 1 ? ` ${i + 1}/${clip.files.length}` : ""}…`);
+      setImporting(tr("Getting {name} from Miro{count}…", { name: it.name || tr("file"), count: clip.files.length > 1 ? ` ${i + 1}/${clip.files.length}` : "" }));
       try {
         const res = await fetch(`/api/boards/${p.boardId}/import/miro/file${q}`, {
           method: "POST", headers: { "content-type": "application/json" },
@@ -1401,10 +1403,10 @@ export function BoardApp(p: BoardAppProps) {
         if (res.status === 401 || res.status === 403) {
           const j = await res.json().catch(() => ({}));
           // Not connected yet: the dialog explains, no need for an error line.
-          denied = res.status === 401 && !token && j.needsConnect ? "" : j.error ?? "Miro didn't allow this. Connect Miro again";
+          denied = res.status === 401 && !token && j.needsConnect ? "" : (j.error && tr(j.error)) ?? tr("Miro didn't allow this. Connect Miro again");
           break;
         }
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `failed (${res.status})`);
+        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error && tr((await res.json().catch(() => ({}))).error)) ?? tr("failed ({status})", { status: res.status }));
         if ((res.headers.get("content-type") ?? "").startsWith("application/json")) {
           const j = await res.json();
           if (j.link) addEmbed(j.link);
@@ -1419,7 +1421,7 @@ export function BoardApp(p: BoardAppProps) {
     setImporting(null);
     if (denied !== null) { if (token) setMiroToken(null); setMiroPaste({ clip, at, error: denied || undefined }); return; }
     if (files.length) await addFiles(files, at);
-    if (failed.length) setError(`Couldn't paste from Miro: ${failed.join("; ")}`);
+    if (failed.length) setError(tr("Couldn't paste from Miro: {reason}", { reason: failed.join("; ") }));
   }, [addFiles, addEmbed, p.boardId, q]);
   const pasteFromMiro = useCallback((clip: MiroClip, at?: { x: number; y: number }) => {
     // With a connected Miro account (or a remembered token) this just works; otherwise the server says so
@@ -1439,7 +1441,7 @@ export function BoardApp(p: BoardAppProps) {
     }));
     api.add(els);
     setSelection(els.map((x) => x.id));
-    if (els.length > 1) setToast(`Pasted ${els.length} sticky notes`);
+    if (els.length > 1) setToast(tr("Pasted {length} sticky notes", { length: els.length }));
     return { x: c.x + (cols * (size + gap)) / 2 + 300, y: c.y };
   }, [api, setSelection]);
 
@@ -1447,13 +1449,13 @@ export function BoardApp(p: BoardAppProps) {
   const pasteImageLinks = useCallback(async (srcs: string[], at?: { x: number; y: number }) => {
     const files: File[] = [];
     for (const [i, src] of srcs.entries()) {
-      setImporting(`Getting picture${srcs.length > 1 ? ` ${i + 1}/${srcs.length}` : ""}…`);
+      setImporting(srcs.length > 1 ? tr("Getting pictures {i}/{count}…", { i: i + 1, count: srcs.length }) : tr("Getting the picture…"));
       const f = await fetchImage(src);
       if (f) files.push(f);
     }
     setImporting(null);
     if (files.length) await addFiles(files, at);
-    else setError("Couldn't download the pasted picture. Try saving it and dropping the file on the board");
+    else setError(tr("Couldn't download the pasted picture. Try saving it and dropping the file on the board"));
   }, [addFiles, fetchImage]);
 
   useEffect(() => {
@@ -1536,16 +1538,16 @@ export function BoardApp(p: BoardAppProps) {
   };
   const clusterByTheme = async () => {
     const items = textItems(selected);
-    setImporting("Clustering by theme…");
+    setImporting(tr("Clustering by theme…"));
     try {
       const res = await fetch(`/api/boards/${p.boardId}/ai${q}`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "cluster", items }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "Couldn't cluster the selection");
+      if (!res.ok) throw new Error((data.error && tr(data.error)) ?? tr("Couldn't cluster the selection"));
       aiCluster(data as AiResults["cluster"]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't cluster the selection");
+      setError(e instanceof Error ? e.message : tr("Couldn't cluster the selection"));
     } finally { setImporting(null); }
   };
   const aiCluster = (r: AiResults["cluster"]) => {
@@ -1556,32 +1558,32 @@ export function BoardApp(p: BoardAppProps) {
     api.updateMany(updates);
     setSelection(updates.map((u) => u.id));
     revealEls(frames);
-    setToast(`Grouped into ${frames.length} themes. Undo puts the notes back.`);
+    setToast(tr("Grouped into {length} themes. Undo puts the notes back.", { length: frames.length }));
   };
   const aiSummary = (r: AiResults["summarize"]) => {
     const [el] = placeClear([summaryElement(r, besideSelection())]);
     api.add([el]);
     setSelection([el.id]);
     revealEls([...selected, el]);
-    setToast("Added a summary next to the selection.");
+    setToast(tr("Added a summary next to the selection."));
   };
   const aiAnswer = (r: AiResults["ask"]) => {
     const [el] = placeClear([answerElement(r, besideSelection())]);
     api.add([el]);
     setSelection([el.id]);
     revealEls([...selected, el]);
-    setToast(r.sources.length ? `Added the answer, using ${r.sources.join(", ")}.` : "Added the answer next to the selection.");
+    setToast(r.sources.length ? tr("Added the answer, using {v0}.", { v0: r.sources.join(", ") }) : tr("Added the answer next to the selection."));
   };
   const aiIdeas = (r: AiResults["ideas"]) => {
     const els = placeClear(ideaStickies(r.ideas, besideSelection()));
     api.add(els);
     setSelection(els.map((e) => e.id));
     revealEls([...selected, ...els]);
-    setToast(`Added ${els.length} idea notes.`);
+    setToast(tr("Added {length} idea notes.", { length: els.length }));
   };
   /** Adds a built-in template in the middle of the view (or to the right of what's there), as ordinary board items. */
   const insertTemplate = (t: TemplateInfo) => {
-    const els = templateElements(t.id);
+    const els = localizeElements(templateElements(t.id), tr);
     const b = unionRect(els.filter((e) => e.type !== "connector").map(elBounds));
     if (!b) return;
     const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
@@ -1597,13 +1599,13 @@ export function BoardApp(p: BoardAppProps) {
     setSelection([]);
     setTemplatesOpen(false);
     revealEls(moved);
-    setToast(`Added “${t.name}”. Undo takes it away again.`);
+    setToast(tr("Added “{name}”. Undo takes it away again.", { name: t.name }));
   };
   const aiDiagram = (r: AiResults["diagram"], kind: "flowchart" | "mindmap") => {
     const els = kind === "flowchart" ? flowchartElements(r.nodes, r.edges, { x: 0, y: 0 }) : mindmapElements(r.nodes, { x: 0, y: 0 });
     const shapes = els.filter((e) => e.type !== "connector");
     const b = unionRect(shapes.map(elBounds));
-    if (!b) { setToast("The AI didn't return a diagram. Try describing it differently."); return; }
+    if (!b) { setToast(tr("The AI didn't return a diagram. Try describing it differently.")); return; }
     const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const dx = c.x - (b.x + b.width / 2), dy = c.y - (b.y + b.height / 2);
     const moved = placeClear(els.map((e) => (e.type === "connector"
@@ -1613,7 +1615,8 @@ export function BoardApp(p: BoardAppProps) {
     api.add(moved);
     setSelection(moved.filter((e) => e.type !== "connector").map((e) => e.id));
     revealEls(moved);
-    setToast(`Added a ${kind === "flowchart" ? "flowchart" : "mind map"} with ${shapes.filter((e) => e.type !== "text").length} boxes.`);
+    const boxes = shapes.filter((e) => e.type !== "text").length;
+    setToast(kind === "flowchart" ? tr("Added a flowchart with {boxes} boxes.", { boxes }) : tr("Added a mind map with {boxes} boxes.", { boxes }));
   };
 
   const exportBoard = async (kind: ExportKind) => {
@@ -1623,7 +1626,7 @@ export function BoardApp(p: BoardAppProps) {
     const selRect = sel ? { x: sel.x - 24, y: sel.y - 24, width: sel.width + 48, height: sel.height + 48 } : undefined;
     const name = (title || "board").replace(/[\\/:*?"<>|]+/g, "-");
     setExporting(true);
-    setToast(kind.startsWith("pdf") ? "Preparing the PDF…" : "Preparing the image…");
+    setToast(kind.startsWith("pdf") ? tr("Preparing the PDF…") : tr("Preparing the image…"));
     try {
       await new Promise((r) => setTimeout(r, 30)); // let the toast paint before the heavy render
       const rects = kind === "pdf-frames" ? frames.map((f) => ({ x: f.x, y: f.y, width: f.width, height: f.height })) : [selRect];
@@ -1631,7 +1634,7 @@ export function BoardApp(p: BoardAppProps) {
       await c.prepareExport(rects);
       if (kind === "png" || kind === "png-hi") {
         const img = c.exportImage({ rect: selRect, pixelsPerUnit: kind === "png-hi" ? 4 : 2 });
-        if (!img) { setToast("The board is empty."); return; }
+        if (!img) { setToast(tr("The board is empty.")); return; }
         const a = document.createElement("a");
         a.href = img.url;
         a.download = `${name}.png`;
@@ -1652,11 +1655,11 @@ export function BoardApp(p: BoardAppProps) {
         else pdf.addPage([w, h], orientation);
         pdf.addImage(img.url, "PNG", 0, 0, w, h, undefined, "FAST");
       }
-      if (!pdf) { setToast("The board is empty."); return; }
+      if (!pdf) { setToast(tr("The board is empty.")); return; }
       pdf.save(`${name}.pdf`);
       setToast(null);
     } catch (e) {
-      setToast(e instanceof Error ? `Export failed: ${e.message}` : "Export failed");
+      setToast(e instanceof Error ? tr("Export failed: {message}", { message: e.message }) : tr("Export failed"));
     } finally {
       c.endExport();
       setExporting(false);
@@ -1668,8 +1671,8 @@ export function BoardApp(p: BoardAppProps) {
     return (
       <div className="flex h-full items-center justify-center p-6">
         <div className="card max-w-sm p-6 text-center">
-          <p>You've been signed out. Sign in again to open this board.</p>
-          <a href={`/login${next}`} className="btn-primary mt-4">Sign in</a>
+          <p>{tr("You've been signed out. Sign in again to open this board.")}</p>
+          <a href={`/login${next}`} className="btn-primary mt-4">{tr("Sign in")}</a>
         </div>
       </div>
     );
@@ -1679,8 +1682,8 @@ export function BoardApp(p: BoardAppProps) {
     return (
       <div className="flex h-full items-center justify-center p-6">
         <div className="card max-w-sm p-6 text-center">
-          <p>You don't have access to this board.</p>
-          <Link href="/w" className="btn-primary mt-4">Go to my boards</Link>
+          <p>{tr("You don't have access to this board.")}</p>
+          <Link href="/w" className="btn-primary mt-4">{tr("Go to my boards")}</Link>
         </div>
       </div>
     );
@@ -1773,7 +1776,7 @@ export function BoardApp(p: BoardAppProps) {
           if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
           else if (el.url.startsWith("/api/assets/")) {
-            if (canEdit) downloadSelection([el]); else setToast("Only editors can download files from this board.");
+            if (canEdit) downloadSelection([el]); else setToast(tr("Only editors can download files from this board."));
           } else window.open(el.url, "_blank", "noopener,noreferrer");
         }}
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
@@ -1786,7 +1789,7 @@ export function BoardApp(p: BoardAppProps) {
               <video src={`${j.preview}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover opacity-45" />
               <div className="absolute inset-0 flex items-center justify-center p-1">
                 <span className="max-w-full truncate rounded-full bg-slate-900/80 px-2.5 py-1 text-xs text-white">
-                  {j.retry < 0 ? "Uploading…" : `Lowering quality ${Math.round(j.progress * 100)}%`}
+                  {j.retry < 0 ? tr("Uploading…") : tr("Lowering quality {v0}%", { v0: Math.round(j.progress * 100) })}
                 </span>
               </div>
               <div className="absolute inset-x-0 bottom-0 h-1 bg-white/30">
@@ -1807,28 +1810,28 @@ export function BoardApp(p: BoardAppProps) {
         <div className="pointer-events-none absolute inset-0 z-[35] border-4" style={{ borderColor: followed.color }}>
           <div className="pointer-events-auto absolute left-1/2 top-0 flex -translate-x-1/2 items-center gap-2 rounded-b-lg px-3 py-1 text-sm font-medium text-white"
             style={{ background: followed.color }}>
-            Following {followed.name}
-            <button className="rounded bg-white/20 px-2 py-0.5 text-xs hover:bg-white/30" onClick={stopFollowing}>Stop</button>
+            {tr("Following {name}", { name: followed.name })}
+            <button className="rounded bg-white/20 px-2 py-0.5 text-xs hover:bg-white/30" onClick={stopFollowing}>{tr("Stop")}</button>
           </div>
         </div>
       )}
 
       {presenting && current && (
         <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm text-white shadow-xl">
-          <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={slide === 0} onClick={() => setSlide((s) => Math.max(0, (s ?? 0) - 1))} title="Previous (←)">
+          <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={slide === 0} onClick={() => setSlide((s) => Math.max(0, (s ?? 0) - 1))} title={tr("Previous (←)")}>
             <ChevronLeft size={18} />
           </button>
-          <span className="min-w-[10ch] text-center tabular-nums">{(slide ?? 0) + 1} / {frames.length} · {current.text || "Frame"}</span>
-          <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={slide === frames.length - 1} onClick={() => setSlide((s) => Math.min(frames.length - 1, (s ?? 0) + 1))} title="Next (→)">
+          <span className="min-w-[10ch] text-center tabular-nums">{(slide ?? 0) + 1} / {frames.length} · {current.text || tr("Frame")}</span>
+          <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={slide === frames.length - 1} onClick={() => setSlide((s) => Math.min(frames.length - 1, (s ?? 0) + 1))} title={tr("Next (→)")}>
             <ChevronRight size={18} />
           </button>
-          <button className="ml-2 flex items-center gap-1 rounded bg-white/10 px-2 py-1 hover:bg-white/20" onClick={stopPresenting}><X size={14} /> Exit</button>
+          <button className="ml-2 flex items-center gap-1 rounded bg-white/10 px-2 py-1 hover:bg-white/20" onClick={stopPresenting}><X size={14} />{" "}{tr("Exit")}</button>
         </div>
       )}
 
       {privateOn && !presenting && (
         <div className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-full bg-violet-600 px-3 py-1.5 text-xs font-medium text-white shadow">
-          Private mode is on: new notes stay hidden from others until it&apos;s turned off
+          {tr("Private mode is on: new notes stay hidden from others until it's turned off")}
         </div>
       )}
       {toast && (
@@ -1841,7 +1844,7 @@ export function BoardApp(p: BoardAppProps) {
       <header className="absolute left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-30 flex items-center gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1 rounded-xl sm:flex-none border border-slate-200 bg-white px-2 py-1.5 shadow-lg">
           {p.sidebar ? <SidebarToggleButton onClick={() => setSidebarOpen(true)} /> : (
-            <Link href={p.workspaceId ? `/w/${p.workspaceId}` : "/w"} className="btn-ghost p-1.5" title="Back to boards">
+            <Link href={p.workspaceId ? `/w/${p.workspaceId}` : "/w"} className="btn-ghost p-1.5" title={tr("Back to boards")}>
               <ChevronLeft size={18} /><LogoMark size={22} />
             </Link>
           )}
@@ -1855,15 +1858,15 @@ export function BoardApp(p: BoardAppProps) {
           />
           {p.starred != null && (
             <button type="button" className={`btn-ghost shrink-0 p-1.5 ${starred ? "text-amber-500 hover:text-amber-600" : "text-slate-400"}`}
-              title={starred ? "Unstar this board" : "Star this board"} aria-label={starred ? "Unstar this board" : "Star this board"} aria-pressed={starred}
+              title={starred ? tr("Unstar this board") : tr("Star this board")} aria-label={starred ? tr("Unstar this board") : tr("Star this board")} aria-pressed={starred}
               onClick={() => { setStarred((v) => !v); toggleStar(p.boardId).catch(() => setStarred((v) => !v)); }}>
               <Star size={16} fill={starred ? "currentColor" : "none"} />
             </button>
           )}
           {tabsOn && <BoardTabsButton boards={openBoards} currentId={p.boardId} workspaceId={p.workspaceId!} fallback={boardsHome} />}
           <span className={`mx-1 h-2 w-2 shrink-0 rounded-full ${status === "connected" ? "bg-emerald-500" : "bg-amber-400"}`}
-            title={status === "connected" ? "Live" : "Reconnecting…"} />
-          {!canEdit && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">View only</span>}
+            title={status === "connected" ? tr("Live") : tr("Reconnecting…")} />
+          {!canEdit && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{tr("View only")}</span>}
         </div>
         {tabsOn && <BoardTabStrip boards={openBoards} currentId={p.boardId} workspaceId={p.workspaceId!} fallback={boardsHome} />}
         <div className="relative ml-auto flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-lg sm:gap-2 sm:px-2">
@@ -1871,7 +1874,7 @@ export function BoardApp(p: BoardAppProps) {
           <div className="flex -space-x-2">
             {me && <Avatar name={`${me.name} (you)`} color={me.color} src={me.avatar} size={28} />}
             {dedupePeers(peers).slice(0, isPhone ? 2 : 5).map((x) => (
-              <button key={x.clientId} title={following === x.clientId ? `Stop following ${x.name}` : `Follow ${x.name}`}
+              <button key={x.clientId} title={following === x.clientId ? tr("Stop following {name}", { name: x.name }) : tr("Follow {name}", { name: x.name })}
                 className={`rounded-full ${following === x.clientId ? "ring-2 ring-offset-1" : ""}`} style={{ ["--tw-ring-color" as string]: x.color }}
                 onClick={() => (following === x.clientId ? stopFollowing() : setFollowing(x.clientId))}>
                 <Avatar name={x.name} color={x.color} src={x.avatar} size={28} />
@@ -1881,64 +1884,64 @@ export function BoardApp(p: BoardAppProps) {
           </div>
           <div className="relative">
             <button className={`btn-ghost relative p-1.5 ${call.joined ? "bg-emerald-600 text-white hover:bg-emerald-700" : call.inCall.length ? "text-emerald-600" : ""}`}
-              title={call.joined ? "In a call" : call.inCall.length ? "Join the call" : "Call everyone on the board"} onClick={() => setCallMenu((o) => !o)}>
+              title={call.joined ? tr("In a call") : call.inCall.length ? tr("Join the call") : tr("Call everyone on the board")} onClick={() => setCallMenu((o) => !o)}>
               <Phone size={18} />
               {!call.joined && call.inCall.length > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white" />}
             </button>
             {callMenu && (
               <div className="card absolute right-0 top-10 z-40 w-56 p-1" onMouseLeave={() => setCallMenu(false)}>
                 {call.joined ? (
-                  <button className="btn-ghost w-full justify-start text-rose-600" onClick={() => { setCallMenu(false); call.leave(); }}><PhoneOff size={16} /> Leave call</button>
+                  <button className="btn-ghost w-full justify-start text-rose-600" onClick={() => { setCallMenu(false); call.leave(); }}><PhoneOff size={16} />{" "}{tr("Leave call")}</button>
                 ) : (
                   <>
-                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(false); }}><Phone size={16} /> {call.inCall.length ? "Join with audio" : "Start a voice call"}</button>
-                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(true); }}><Video size={16} /> {call.inCall.length ? "Join with video" : "Start a video call"}</button>
-                    <p className="px-3 pb-1 text-xs text-slate-500">{call.inCall.length ? `${call.inCall.length} on the call now.` : "Everyone on this board can see the call and join."}</p>
+                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(false); }}><Phone size={16} /> {call.inCall.length ? tr("Join with audio") : tr("Start a voice call")}</button>
+                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(true); }}><Video size={16} /> {call.inCall.length ? tr("Join with video") : tr("Start a video call")}</button>
+                    <p className="px-3 pb-1 text-xs text-slate-500">{call.inCall.length ? tr("{length} on the call now.", { length: call.inCall.length }) : tr("Everyone on this board can see the call and join.")}</p>
                   </>
                 )}
               </div>
             )}
           </div>
-          <button className={`btn-ghost p-1.5 sm:hidden ${moreOpen ? "bg-slate-100" : ""}`} title="More" data-tour="more" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal size={18} /></button>
+          <button className={`btn-ghost p-1.5 sm:hidden ${moreOpen ? "bg-slate-100" : ""}`} title={tr("More")} data-tour="more" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal size={18} /></button>
           {/* On phones these live in the "More" menu; on wider screens they sit in the bar. */}
           <div className={`${moreOpen ? "card absolute right-0 top-12 flex w-[min(19rem,calc(100vw-24px))] flex-wrap items-center gap-1 p-1.5" : "hidden"} sm:static sm:flex sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-none sm:border-0 sm:p-0 sm:shadow-none`}
             onClick={(e) => { if (isPhone && (e.target as HTMLElement).closest("button[title]") && !(e.target as HTMLElement).closest("[data-keep-open]")) setTimeout(() => setMoreOpen(false), 0); }}>
           {isPhone && <div data-keep-open className="contents"><TimerWidget timer={session.timer} canEdit={canEdit} me={me?.name ?? ""} onChange={(t) => api.setSession("timer", t)} /></div>}
           {canEdit && peers.length > 0 && (
-            <button className="btn-ghost p-1.5" title="Bring everyone to my view" onClick={summonEveryone}><Users size={18} /></button>
+            <button className="btn-ghost p-1.5" title={tr("Bring everyone to my view")} onClick={summonEveryone}><Users size={18} /></button>
           )}
           <div className="hidden h-6 w-px bg-slate-200 sm:block" />
           <div data-keep-open className="contents"><ReactionPicker onReact={react} /></div>
           <PrivateModeButton mode={session.privateMode} canEdit={canEdit} me={me?.id ?? ""} onChange={setPrivateMode} />
-          <button className={`btn-ghost p-1.5 ${voteOpen || vote?.open ? "bg-slate-100" : ""} ${vote?.open ? "text-brand-700" : ""}`} title="Voting"
+          <button className={`btn-ghost p-1.5 ${voteOpen || vote?.open ? "bg-slate-100" : ""} ${vote?.open ? "text-brand-700" : ""}`} title={tr("Voting")}
             onClick={() => { setVoteOpen((o) => !o); setCommentsOpen(false); setChatOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <Vote size={18} />
           </button>
           <div className="relative" data-keep-open>
-            <button className="btn-ghost p-1.5" title="Present frames as slides" onClick={() => setPresentMenu((o) => !o)}><Presentation size={18} /></button>
+            <button className="btn-ghost p-1.5" title={tr("Present frames as slides")} onClick={() => setPresentMenu((o) => !o)}><Presentation size={18} /></button>
             {presentMenu && (
               <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 p-1" onMouseLeave={() => setPresentMenu(false)}>
-                <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(false); }}>Present on my screen</button>
-                {canEdit && <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(true); }}>Present to everyone</button>}
-                <p className="px-3 pb-1 text-xs text-slate-500">{frames.length} frame{frames.length === 1 ? "" : "s"}, shown in reading order.</p>
+                <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(false); }}>{tr("Present on my screen")}</button>
+                {canEdit && <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(true); }}>{tr("Present to everyone")}</button>}
+                <p className="px-3 pb-1 text-xs text-slate-500">{trn(frames.length, "{n} frame, shown in reading order.", "{n} frames, shown in reading order.")}</p>
               </div>
             )}
           </div>
-          <button className={`btn-ghost p-1.5 ${commentsOpen ? "bg-slate-100" : ""}`} title="Comments" onClick={() => { setCommentsOpen((o) => !o); setChatOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
+          <button className={`btn-ghost p-1.5 ${commentsOpen ? "bg-slate-100" : ""}`} title={tr("Comments")} onClick={() => { setCommentsOpen((o) => !o); setChatOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <MessageSquare size={18} />
           </button>
-          <button className={`btn-ghost relative p-1.5 ${chatOpen ? "bg-slate-100" : ""}`} title="Chat" data-tour="chat" onClick={() => { setChatOpen((o) => !o); setCommentsOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
+          <button className={`btn-ghost relative p-1.5 ${chatOpen ? "bg-slate-100" : ""}`} title={tr("Chat")} data-tour="chat" onClick={() => { setChatOpen((o) => !o); setCommentsOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <MessagesSquare size={18} />
             {chat.unread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">{chat.unread > 9 ? "9+" : chat.unread}</span>}
           </button>
           {canEdit && (
-            <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title="AI: chat with your board and MCP connections, group, summarize, ideas, diagrams"
+            <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title={tr("AI: chat with your board and MCP connections, group, summarize, ideas, diagrams")}
               onClick={() => { setAiOpen((o) => !o); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); }}>
               <Sparkles size={18} />
             </button>
           )}
           {canEditBoard && (
-            <button className={`btn-ghost p-1.5 ${historyOpen ? "bg-slate-100" : ""}`} title="Version history"
+            <button className={`btn-ghost p-1.5 ${historyOpen ? "bg-slate-100" : ""}`} title={tr("Version history")}
               onClick={() => { setHistoryOpen((o) => !o); setAiOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); }}>
               <History size={18} />
             </button>
@@ -1952,7 +1955,7 @@ export function BoardApp(p: BoardAppProps) {
             aiToolsHref={p.user && p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
             onTips={() => setTipsOpen(true)} tipsLabel={onboardingCopy().tips.menu} /></div>
           </div>
-          {p.sharing && <button className="btn-primary px-2.5 py-1.5 sm:px-4" title="Share" data-tour="share" onClick={() => setShareOpen(true)}><Share2 size={16} /> <span className="hidden sm:inline">Share</span></button>}
+          {p.sharing && <button className="btn-primary px-2.5 py-1.5 sm:px-4" title={tr("Share")} data-tour="share" onClick={() => setShareOpen(true)}><Share2 size={16} /> <span className="hidden sm:inline">{tr("Share")}</span></button>}
         </div>
       </header>
 
@@ -1973,30 +1976,30 @@ export function BoardApp(p: BoardAppProps) {
             fd.set("template", t.id);
             if (folderId) fd.set("folderId", folderId);
             setTemplatesOpen(false);
-            setImporting("Creating a board…");
-            createBoard(p.workspaceId!, fd).catch(fail("create a board")).finally(() => setImporting(null));
+            setImporting(tr("Creating a board…"));
+            createBoard(p.workspaceId!, fd).catch(fail(tr("create a board"))).finally(() => setImporting(null));
           } : undefined} />
       )}
       {canEdit && stickersOpen && (
         <StickerPicker gifs={boardGifs} searchGifs={p.gifSearch ? searchGifs : undefined}
           onPick={async (pk) => {
             try { setPlacing(await stickerTemplate(pk)); setTool("select"); if (isPhone) setStickersOpen(false); }
-            catch (e) { setError(e instanceof Error ? e.message : "Couldn't add that"); }
+            catch (e) { setError(e instanceof Error ? e.message : tr("Couldn't add that")); }
           }} onUploadGif={() => gifInputRef.current?.click()} onClose={() => setStickersOpen(false)} />
       )}
       {!placing && coarsePointer && canEdit && SHAPE_HINT[tool] && (
         // Touch has no hover cursor to say what happens next, so say it once a shape tool is picked.
         <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
           <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700 shadow-lg">
-            Tap or drag on the board to add {SHAPE_HINT[tool]}
+            {tr("Tap or drag on the board to add {v0}", { v0: tr(SHAPE_HINT[tool]) })}
           </div>
         </div>
       )}
       {placing && (
         <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
           <div className="pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-sm text-slate-700 shadow-lg">
-            <span>{coarsePointer ? "Drag on the board to position, lift to place" : "Click to place · Esc to cancel"}</span>
-            <button className="btn-ghost rounded-full p-1" title="Cancel" onClick={() => setPlacing(null)}><X size={14} /></button>
+            <span>{coarsePointer ? tr("Drag on the board to position, lift to place") : tr("Click to place · Esc to cancel")}</span>
+            <button className="btn-ghost rounded-full p-1" title={tr("Cancel")} onClick={() => setPlacing(null)}><X size={14} /></button>
           </div>
         </div>
       )}
@@ -2027,7 +2030,7 @@ export function BoardApp(p: BoardAppProps) {
       {tool === "connector" && (
         <div className="absolute left-3 top-[4.25rem] z-10 flex gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:left-16 sm:top-1/2 sm:ml-2 sm:-translate-y-1/2 sm:flex-col">
           {CONNECTOR_STYLES.map(([id, label, d]) => (
-            <button key={id} title={label} onClick={() => {
+            <button key={id} title={tr(label)} onClick={() => {
               setConnectorStyle(id);
               const conns = selected.filter((e) => e.type === "connector");
               if (conns.length) api.updateMany(conns.map((c) => ({ id: c.id, patch: { style: id } as Partial<BoardElement> })));
@@ -2054,21 +2057,21 @@ export function BoardApp(p: BoardAppProps) {
 
       {/* Zoom */}
       <div className={`absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.75rem)] left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-lg sm:bottom-3 ${archOpen || stickersOpen ? "max-sm:hidden" : ""}`}>
-        <button className="btn-ghost p-1.5" title="Zoom out" onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}><Minus size={16} /></button>
-        <button className="w-14 text-center text-xs tabular-nums" title="Reset to 100%" onClick={() => canvasRef.current?.zoomTo(1)}>
+        <button className="btn-ghost p-1.5" title={tr("Zoom out")} onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}><Minus size={16} /></button>
+        <button className="w-14 text-center text-xs tabular-nums" title={tr("Reset to 100%")} onClick={() => canvasRef.current?.zoomTo(1)}>
           {Math.round(camera.scale * 100)}%
         </button>
-        <button className="btn-ghost p-1.5" title="Zoom in" onClick={() => canvasRef.current?.zoomBy(1.2)}><Plus size={16} /></button>
-        <button className="btn-ghost p-1.5" title="Fit to content" onClick={() => canvasRef.current?.fitContent()}><Maximize size={16} /></button>
+        <button className="btn-ghost p-1.5" title={tr("Zoom in")} onClick={() => canvasRef.current?.zoomBy(1.2)}><Plus size={16} /></button>
+        <button className="btn-ghost p-1.5" title={tr("Fit to content")} onClick={() => canvasRef.current?.fitContent()}><Maximize size={16} /></button>
         <button className="btn-ghost hidden p-1.5 sm:inline-flex" onClick={cycleWheelMode}
-          title={`Scroll wheel: ${WHEEL_LABEL[wheelMode]}. Click to change. Pinch always zooms.`}>
+          title={tr("Scroll wheel: {v0}. Click to change. Pinch always zooms.", { v0: tr(WHEEL_LABEL[wheelMode]) })}>
           {wheelMode === "pan" ? <Move size={16} /> : wheelMode === "zoom" ? <ZoomIn size={16} /> : <Mouse size={16} />}
         </button>
         {canEdit && prefs.showUndoRedo && (
           <>
             <div className="mx-0.5 h-5 w-px bg-slate-200" />
-            <button className="btn-ghost p-1.5" title="Undo (Ctrl+Z)" onClick={api.undo}><Undo2 size={16} /></button>
-            <button className="btn-ghost p-1.5" title="Redo (Ctrl+Shift+Z)" onClick={api.redo}><Redo2 size={16} /></button>
+            <button className="btn-ghost p-1.5" title={tr("Undo (Ctrl+Z)")} onClick={api.undo}><Undo2 size={16} /></button>
+            <button className="btn-ghost p-1.5" title={tr("Redo (Ctrl+Shift+Z)")} onClick={api.redo}><Redo2 size={16} /></button>
           </>
         )}
       </div>
@@ -2078,7 +2081,7 @@ export function BoardApp(p: BoardAppProps) {
         <div className="absolute bottom-14 left-1/2 z-10 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
           <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
           <span className="truncate">{pdfWork.msg}</span>
-          <button className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => { pdfWork.cancel(); setPdfWork(null); }}>Stop</button>
+          <button className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => { pdfWork.cancel(); setPdfWork(null); }}>{tr("Stop")}</button>
         </div>
       )}
       {importing && (
@@ -2091,25 +2094,25 @@ export function BoardApp(p: BoardAppProps) {
           {shrinkJobs.map((j) => (
             <div key={j.id} className="flex max-w-[calc(100vw-24px)] items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">
               <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-              <span className="truncate">{j.retry < 0 ? "Uploading" : j.retry ? "Making a bit smaller" : "Lowering quality of"} {j.name}{j.retry < 0 ? "…" : `… ${Math.round(j.progress * 100)}%`}</span>
-              <button className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => j.abort.abort()}>Cancel</button>
+              <span className="truncate">{j.retry < 0 ? tr("Uploading") : j.retry ? tr("Making a bit smaller") : tr("Lowering quality of")} {j.name}{j.retry < 0 ? "…" : `… ${Math.round(j.progress * 100)}%`}</span>
+              <button className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25" onClick={() => j.abort.abort()}>{tr("Cancel")}</button>
             </div>
           ))}
           {videoReady && (
             <div className="flex max-w-[calc(100vw-24px)] items-center gap-2 rounded-full bg-emerald-700 px-3 py-1.5 text-xs text-white shadow-lg">
-              <span className="truncate">“{videoReady.name}” is on the board</span>
+              <span className="truncate">{tr("“{name}” is on the board", { name: videoReady.name })}</span>
               <button className="shrink-0 rounded-full bg-white/20 px-2 py-0.5 hover:bg-white/30" onClick={() => {
                 const el = elements.find((e) => e.id === videoReady.id);
                 if (el && canvasRef.current) { flyTo(canvasRef.current.cameraFor(elBounds(el), 200)); setSelection([el.id]); }
                 setVideoReady(null);
-              }}>Show</button>
-              <button className="shrink-0 opacity-70 hover:opacity-100" title="Dismiss" onClick={() => setVideoReady(null)}><X size={14} /></button>
+              }}>{tr("Show")}</button>
+              <button className="shrink-0 opacity-70 hover:opacity-100" title={tr("Dismiss")} onClick={() => setVideoReady(null)}><X size={14} /></button>
             </div>
           )}
         </div>
       )}
       {!synced && status !== "connected" && (
-        <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">Connecting…</div>
+        <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">{tr("Connecting…")}</div>
       )}
       {error && (
         <button className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-rose-600 px-3 py-2 text-sm text-white" onClick={() => setError(null)}>{error}</button>
@@ -2141,8 +2144,8 @@ export function BoardApp(p: BoardAppProps) {
 
       {preview && (
         <div className="absolute left-1/2 top-16 z-[35] flex -translate-x-1/2 items-center gap-3 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-lg">
-          <History size={15} /> Viewing: {preview.label}
-          <button className="rounded-full bg-white/15 px-3 py-0.5 hover:bg-white/25" onClick={() => setPreview(null)}>Back to the live board</button>
+          <History size={15} />{" "}{tr("Viewing: {label}", { label: preview.label })}
+          <button className="rounded-full bg-white/15 px-3 py-0.5 hover:bg-white/25" onClick={() => setPreview(null)}>{tr("Back to the live board")}</button>
         </div>
       )}
       {aiOpen && canEdit && !presenting && (
@@ -2170,7 +2173,7 @@ export function BoardApp(p: BoardAppProps) {
             api.add(els);
             setSelection([focus.id]);
             if (canvasRef.current) flyTo(canvasRef.current.cameraFor(elBounds(focus), 80));
-            setToast("Site analysis added. The map has its real scale, so you can measure on it.");
+            setToast(tr("Site analysis added. The map has its real scale, so you can measure on it."));
           }} />
       )}
       {historyOpen && canEditBoard && !presenting && (
@@ -2186,7 +2189,7 @@ export function BoardApp(p: BoardAppProps) {
         const pictures = [...first, ...coverPictures(elements).filter((c) => !seen.has(c.src))];
         return (
           <BoardCoverDialog boardId={p.boardId} title={title} share={p.shareToken} pictures={pictures}
-            onClose={() => setInfoDialog(null)} onSaved={(c) => setToast(c ? "Cover set. It shows on this board's card in the boards list." : "The board's card shows its drawing again.")} />
+            onClose={() => setInfoDialog(null)} onSaved={(c) => setToast(c ? tr("Cover set. It shows on this board's card in the boards list.") : tr("The board's card shows its drawing again."))} />
         );
       })()}
       {infoDialog === "details" && p.details && (
@@ -2199,7 +2202,7 @@ export function BoardApp(p: BoardAppProps) {
             api.add(els);
             setSelection(els.map((e) => e.id));
             setDialog(null);
-            setToast(`Added ${els.length === 1 && els[0].type === "table" ? "a table" : `${els.length} items`} from the CSV.`);
+            setToast(els.length === 1 && els[0].type === "table" ? tr("Added a table from the CSV.") : tr("Added {count} items from the CSV.", { count: els.length }));
           }} />
       )}
       {dialog === "miro" && canEdit && (
@@ -2216,7 +2219,7 @@ export function BoardApp(p: BoardAppProps) {
           onClose={() => setMiroPaste(null)}
           onSubmit={(token, remember, link) => {
             const board = miroPaste.clip.boardId ?? miroBoardId(link);
-            if (!board) { setMiroPaste({ ...miroPaste, error: "That doesn't look like a Miro board link" }); return; }
+            if (!board) { setMiroPaste({ ...miroPaste, error: tr("That doesn't look like a Miro board link") }); return; }
             if (token) setMiroToken(token, remember);
             setMiroPaste(null);
             fetchMiroFiles({ ...miroPaste.clip, boardId: board }, token, miroPaste.at);
@@ -2242,28 +2245,28 @@ export function BoardApp(p: BoardAppProps) {
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
             <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
-              <h2 className="text-lg font-semibold">{one ? "This video is too large" : "Some videos are too large"}</h2>
-              <p className="text-sm text-slate-600">Boards take videos up to {limit}.{can.length > 0 && ` Lower ${can.length === 1 ? "its" : "their"} quality so ${can.length === 1 ? "it fits" : "they fit"}? It happens on your device while you keep working, and you'll be told when ${can.length === 1 ? "it's" : "they're"} on the board. Keep this board open until then.`}</p>
+              <h2 className="text-lg font-semibold">{one ? tr("This video is too large") : tr("Some videos are too large")}</h2>
+              <p className="text-sm text-slate-600">{tr("Boards take videos up to {limit}.", { limit })}{can.length > 0 && " " + trn(can.length, "Lower its quality so it fits? It happens on your device while you keep working, and you'll be told when it's on the board. Keep this board open until then.", "Lower their quality so they fit? It happens on your device while you keep working, and you'll be told when they're on the board. Keep this board open until then.")}</p>
               <ul className="space-y-1.5 text-sm">
                 {shrinkAsk.items.map(({ file, plan }, i) => (
                   <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
-                    <div className="truncate font-medium">{file.name || "Video"}</div>
+                    <div className="truncate font-medium">{file.name || tr("Video")}</div>
                     <div className="text-xs text-slate-500">
                       {formatBytes(file.size)}
-                      {plan.ok ? ` · ${formatDuration(plan.duration)} · ${plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`}, under ${limit}`
-                        : ` · can't be made smaller: ${plan.reason}`}
+                      {plan.ok ? " " + tr("· {v0} · {v1}, under {limit}", { v0: formatDuration(plan.duration), v1: plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`, limit })
+                        : " " + tr("· can't be made smaller: {reason}", { reason: plan.reason })}
                     </div>
                   </li>
                 ))}
               </ul>
               <div className="flex justify-end gap-2">
                 {can.length > 0 ? <>
-                  <button className="btn-ghost" onClick={() => shrinkAsk.resolve(false)}>Skip</button>
+                  <button className="btn-ghost" onClick={() => shrinkAsk.resolve(false)}>{tr("Skip")}</button>
                   <button autoFocus className="btn-primary" onClick={() => {
                     // A system notice when it's ready, if the person moves to another tab meanwhile (where browsers allow it).
                     if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission().catch(() => {});
                     shrinkAsk.resolve(true);
-                  }}>Lower quality and add</button>
+                  }}>{tr("Lower quality and add")}</button>
                 </> : <button autoFocus className="btn-primary" onClick={() => shrinkAsk.resolve(false)}>OK</button>}
               </div>
             </div>
@@ -2274,13 +2277,13 @@ export function BoardApp(p: BoardAppProps) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setEmbedDialog(null)}>
           <form className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => { e.preventDefault(); if (embedDialog.trim()) addEmbed(embedDialog); setEmbedDialog(null); }}>
-            <h2 className="text-lg font-semibold">Embed a link</h2>
-            <input autoFocus className="input" placeholder="https://… (YouTube, Vimeo, Figma, Loom, Keystone or any web page)" value={embedDialog}
+            <h2 className="text-lg font-semibold">{tr("Embed a link")}</h2>
+            <input autoFocus className="input" placeholder={tr("https://… (YouTube, Vimeo, Figma, Loom, Keystone or any web page)")} value={embedDialog}
               onChange={(e) => setEmbedDialog(e.target.value)} />
-            <p className="text-xs text-slate-500">Tip: you can also paste a link straight onto the board.</p>
+            <p className="text-xs text-slate-500">{tr("Tip: you can also paste a link straight onto the board.")}</p>
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost" onClick={() => setEmbedDialog(null)}>Cancel</button>
-              <button className="btn-primary">Add</button>
+              <button type="button" className="btn-ghost" onClick={() => setEmbedDialog(null)}>{tr("Cancel")}</button>
+              <button className="btn-primary">{tr("Add")}</button>
             </div>
             <KeystonePicker onPick={(url) => { addEmbed(url); setEmbedDialog(null); }} />
           </form>
@@ -2308,27 +2311,27 @@ export function BoardApp(p: BoardAppProps) {
           onLocate={() => { const b = elBounds(openFolderEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 200)); }}
           onAddFiles={(fs) => addToFolder(openFolderEl.id, fs)}
           onDownload={(f) => downloadFolderFiles([f], f.name)}
-          onDownloadAll={() => downloadFolderFiles(openFolderEl.files, `${openFolderEl.title || "Folder"}.zip`)}
+          onDownloadAll={() => downloadFolderFiles(openFolderEl.files, `${openFolderEl.title || tr("Folder")}.zip`)}
           onOpenPdf={canEdit ? (f) => void openFolderPdf(f) : undefined} />
       )}
       {readingDoc && (
         <PdfViewer key={readingDoc.id} title={readingDoc.plan!.name || "PDF"} sizes={readingDoc.plan!.pages!} start={readingPdf!.page}
           pageSrc={(n) => pdfPageSrc(readingDoc, n)}
           render={canEdit && readingDoc.plan!.source ? (n) => renderPdfPage(readingDoc, n) : undefined}
-          note={readingDoc.plan!.totalPages ? `the first ${readingDoc.plan!.pages!.length} of ${readingDoc.plan!.totalPages} pages` : undefined}
+          note={readingDoc.plan!.totalPages ? tr("the first {length} of {totalPages} pages", { length: readingDoc.plan!.pages!.length, totalPages: readingDoc.plan!.totalPages }) : undefined}
           onClose={() => setReadingPdf(null)}
           onDownload={canEdit ? () => downloadSelection([readingDoc]) : undefined}
           onExpand={canEdit ? () => { setReadingPdf(null); if (readingDoc.plan!.expanded) collapsePdf(readingDoc.id); else void expandPdf(readingDoc.id); } : undefined}
-          expandLabel={readingDoc.plan!.expanded ? "Collapse on the board" : "Expand on the board"} />
+          expandLabel={readingDoc.plan!.expanded ? tr("Collapse on the board") : tr("Expand on the board")} />
       )}
       {readingFile && (
         <PdfViewer key={readingFile.file.id} title={readingFile.file.name} sizes={readingFile.pdf.sizes}
           pageSrc={(n) => filePreviews.current[n]}
           render={async (n) => (filePreviews.current[n] ??= await readingFile.pdf.preview(n, 2400))}
-          note={readingFile.pdf.numPages > readingFile.pdf.sizes.length ? `the first ${readingFile.pdf.sizes.length} of ${readingFile.pdf.numPages} pages` : undefined}
+          note={readingFile.pdf.numPages > readingFile.pdf.sizes.length ? tr("the first {length} of {numPages} pages", { length: readingFile.pdf.sizes.length, numPages: readingFile.pdf.numPages }) : undefined}
           onClose={() => setReadingFile(null)}
           onDownload={() => downloadFolderFiles([readingFile.file], readingFile.file.name)}
-          onExpand={() => void placeFolderPdf(readingFile.file)} expandLabel="Put on the board" />
+          onExpand={() => void placeFolderPdf(readingFile.file)} expandLabel={tr("Put on the board")} />
       )}
       {insideMapEl?.siteMap && (
         <SiteMapDialog el={insideMapEl} onClose={() => setInsideMap(null)}
@@ -2346,7 +2349,7 @@ export function BoardApp(p: BoardAppProps) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={() => setPlayingVideo(null)}>
           <div className="w-full max-w-5xl space-y-2" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between text-white">
-              <span className="truncate font-medium">{playingVideo.name || "Video"}</span>
+              <span className="truncate font-medium">{playingVideo.name || tr("Video")}</span>
               <button className="btn-ghost text-white hover:bg-white/10" onClick={() => setPlayingVideo(null)}><X size={16} /></button>
             </div>
             <VideoPlayer el={playingVideo} canEdit={canEdit} />
@@ -2359,20 +2362,20 @@ export function BoardApp(p: BoardAppProps) {
             <div className="flex items-center justify-between text-white">
               <span className="truncate font-medium">{viewing.title || viewing.url}</span>
               <div className="flex gap-2">
-                <a className="btn-ghost text-white hover:bg-white/10" href={viewing.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> Open</a>
+                <a className="btn-ghost text-white hover:bg-white/10" href={viewing.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{" "}{tr("Open")}</a>
                 <button className="btn-ghost text-white hover:bg-white/10" onClick={() => setViewing(null)}><X size={16} /></button>
               </div>
             </div>
             <iframe src={embedUrlFor(viewing.url) ?? undefined} className="aspect-video w-full rounded-lg bg-black" allow="autoplay; fullscreen; picture-in-picture"
-              allowFullScreen sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title={viewing.title || "Embedded content"} />
+              allowFullScreen sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title={viewing.title || tr("Embedded content")} />
           </div>
         </div>
       )}
 
       {scaleDialog && (
         <ScaleDialog lengthPx={scaleDialog.lengthPx} plan={scaleDialog.plan} unit={unit} onClose={() => setScaleDialog(null)}
-          onSavePlan={(pl, mpp) => { api.update(pl.id, { scale: { metersPerPx: mpp, refWidth: pl.width } } as Partial<BoardElement>); setToast("Scale saved for this plan"); }}
-          onSaveBoard={(mpp) => { api.setSession("boardScale", { metersPerPx: mpp }); setToast("Scale saved for the board"); }} />
+          onSavePlan={(pl, mpp) => { api.update(pl.id, { scale: { metersPerPx: mpp, refWidth: pl.width } } as Partial<BoardElement>); setToast(tr("Scale saved for this plan")); }}
+          onSaveBoard={(mpp) => { api.setSession("boardScale", { metersPerPx: mpp }); setToast(tr("Scale saved for the board")); }} />
       )}
 
       {shareOpen && p.sharing && (
@@ -2439,7 +2442,7 @@ function withExtension(name: string, type: string) {
 }
 function fileLabel(name: string, type: string) {
   const ext = name.match(/\.([a-z0-9]{1,5})$/i)?.[1];
-  return ext ? ext.toUpperCase() : type ? type.split("/").pop()!.toUpperCase().slice(0, 12) : "File";
+  return ext ? ext.toUpperCase() : type ? type.split("/").pop()!.toUpperCase().slice(0, 12) : tr("File");
 }
 function formatBytes(n: number) {
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;

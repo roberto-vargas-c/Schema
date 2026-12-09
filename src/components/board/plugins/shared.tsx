@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import { ChevronDown, ChevronUp, X, type LucideIcon } from "lucide-react";
 import { makeElement, type BoardElement } from "@/lib/board/types";
 import type { BoardScale, Unit } from "@/lib/board/arch";
+import { tr } from "@/lib/i18n";
 
 /** What a plug-in panel gets from the board. */
 export type PluginContext = {
@@ -75,7 +76,7 @@ export function PluginPanel({ icon: Icon, title, onClose, children }: { icon: Lu
     else step(dy < 0 ? 1 : -1);
   };
   const sheetHeight = size === "peek" ? "max-sm:max-h-none" : size === "half" ? "max-sm:max-h-[45%]" : "max-sm:max-h-[calc(100%-4.5rem)]";
-  const sizeLabel = size === "full" ? "Make the panel smaller" : "Make the panel taller";
+  const sizeLabel = size === "full" ? tr("Make the panel smaller") : tr("Make the panel taller");
   return (
     <aside data-plugin-sheet={phone ? size : undefined}
       className={`plugin-sheet absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl
@@ -91,12 +92,12 @@ export function PluginPanel({ icon: Icon, title, onClose, children }: { icon: Lu
         <h2 className="flex min-w-0 items-center gap-2 font-semibold max-sm:text-sm"><Icon size={16} className="shrink-0 text-rose-700" /> <span className="truncate">{title}</span></h2>
         <div className="flex shrink-0 items-center">
           {phone && (
-            <button className="btn-ghost p-1" title={size === "peek" ? "Show the panel" : "Hide the panel to see the board"}
+            <button className="btn-ghost p-1" title={size === "peek" ? tr("Show the panel") : tr("Hide the panel to see the board")}
               onClick={() => setSize(size === "peek" ? "half" : "peek")}>
               {size === "peek" ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
           )}
-          <button className="btn-ghost p-1" title="Close" onClick={onClose}><X size={16} /></button>
+          <button className="btn-ghost p-1" title={tr("Close")} onClick={onClose}><X size={16} /></button>
         </div>
       </div>
       <div className={`space-y-4 overflow-y-auto overscroll-contain p-3 text-sm max-sm:space-y-3 max-sm:px-3 max-sm:pb-3 max-sm:pt-2 max-sm:text-[13px] ${size === "peek" ? "max-sm:hidden" : ""}`}>
@@ -132,7 +133,7 @@ export function Section({ title, hint, children, divided, unfolded }: {
 }
 
 /** Small print at the foot of a panel, such as where its data comes from; folded behind a link on a phone. */
-export function PanelNote({ label = "About the data", children }: { label?: string; children: ReactNode }) {
+export function PanelNote({ label = tr("About the data"), children }: { label?: string; children: ReactNode }) {
   const phone = usePhone();
   const cls = "border-t border-slate-100 pt-3 text-[11px] leading-snug text-slate-400";
   if (!phone) return <p className={cls}>{children}</p>;

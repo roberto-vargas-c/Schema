@@ -2,6 +2,8 @@
 
 import { memo } from "react";
 import { templateElements, type TemplateId } from "@/lib/board/templates";
+import { localizeElements } from "@/lib/i18n/content";
+import { tr } from "@/lib/i18n";
 import { useDarkMode } from "@/components/ThemeToggle";
 import { BoardDrawing } from "@/components/BoardDrawing";
 import type { BoardElement } from "@/lib/board/types";
@@ -10,7 +12,7 @@ const cache = new Map<string, BoardElement[]>();
 /** A template's elements, built once per page for previews. */
 function previewElements(id: TemplateId) {
   let els = cache.get(id);
-  if (!els) { els = templateElements(id).sort((a, b) => a.z - b.z); cache.set(id, els); }
+  if (!els) { els = localizeElements(templateElements(id), tr).sort((a, b) => a.z - b.z); cache.set(id, els); }
   return els;
 }
 

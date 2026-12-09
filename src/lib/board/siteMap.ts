@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 // Site map for the Site analysis plug-in: a place search (OpenStreetMap's Nominatim) and a north-up map picture stitched from
 // map tiles (OpenStreetMap, or Esri's World Imagery for the satellite style), with its real scale. The browser asks for them
 // itself, as their usage policies allow: once per click for the picture, and as you pan or zoom inside a placed map.
@@ -138,7 +139,7 @@ export async function renderSiteMap(view: SiteView, aspect = 1, px = 1024): Prom
       ctx.lineWidth = r * 0.45; ctx.strokeStyle = "#ffffff"; ctx.stroke();
     }
   }
-  const blob = await new Promise<Blob>((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error("Couldn't draw the map"))), "image/png"));
+  const blob = await new Promise<Blob>((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error(tr("Couldn't draw the map")))), "image/png"));
   return { blob, metersPerPx: view.widthM / w };
 }
 
@@ -149,4 +150,4 @@ export function formatWidth(m: number) {
 }
 
 /** The line under a site map. */
-export const mapCaption = (view: SiteView) => `${formatWidth(view.widthM)} across, north up. ${MAP_STYLES[view.style].credit}`;
+export const mapCaption = (view: SiteView) => tr("{v0} across, north up. {credit}", { v0: formatWidth(view.widthM), credit: tr(MAP_STYLES[view.style].credit) });

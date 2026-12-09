@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { ChevronsUpDown, Plus, Check, Pencil } from "lucide-react";
 import { renameWorkspace } from "@/app/actions/workspace";
+import { tr } from "@/lib/i18n";
 
 type W = { id: string; name: string };
 
@@ -24,7 +25,7 @@ export function WorkspaceSwitcher({ current, all, canRename = false }: { current
         await renameWorkspace(current.id, form);
         setEditing(false);
       } catch {
-        setError("Couldn’t rename the workspace.");
+        setError(tr("Couldn’t rename the workspace."));
       }
     });
   };
@@ -39,7 +40,7 @@ export function WorkspaceSwitcher({ current, all, canRename = false }: { current
           maxLength={100}
           autoFocus
           disabled={pending}
-          aria-label="Workspace name"
+          aria-label={tr("Workspace name")}
           onFocus={(e) => e.currentTarget.select()}
           onKeyDown={(e) => { if (e.key === "Escape") { cancelled.current = true; setEditing(false); setError(null); } }}
           onBlur={(e) => e.currentTarget.form?.requestSubmit()}
@@ -65,10 +66,10 @@ export function WorkspaceSwitcher({ current, all, canRename = false }: { current
           ))}
           {canRename && (
             <button type="button" className="btn-ghost w-full justify-start" onClick={() => { cancelled.current = false; setOpen(false); setEditing(true); }}>
-              <Pencil size={14} /> <span className="truncate">Rename “{current.name}”</span>
+              <Pencil size={14} /> <span className="truncate">{tr("Rename “{name}”", { name: current.name })}</span>
             </button>
           )}
-          <Link href="/w/new" className="btn-ghost w-full justify-start text-brand-700"><Plus size={14} /> New workspace</Link>
+          <Link href="/w/new" className="btn-ghost w-full justify-start text-brand-700"><Plus size={14} />{" "}{tr("New workspace")}</Link>
         </div>
       )}
     </div>
