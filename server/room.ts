@@ -10,7 +10,7 @@ import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import type { RealtimeClaims } from "../src/lib/token";
 import type { BoardElement } from "../src/lib/board/types";
-import { changeElements, dropElements, dropOrigin, type BoardChange } from "../src/lib/board/drop";
+import { changeElements, dropElements, dropOrigin, type BoardChange, type DropAt } from "../src/lib/board/drop";
 import { previewOfDoc } from "../src/lib/board/preview";
 
 const MSG_SYNC = 0;
@@ -105,15 +105,15 @@ export class Room {
   }
 
   /**
-   * Elements another app sends in (laid out from 0, 0): placed next to the board's contents and saved at once. With an
+   * Elements another app sends in (laid out from 0, 0): placed next to the board's contents (or at `at`) and saved at once. With an
    * agent name (such as "Claude" through MCP), people with the board open see it as a collaborator putting them there.
    */
-  async drop(elements: BoardElement[], agent?: string) {
+  async drop(elements: BoardElement[], agent?: string, at?: DropAt) {
     if (agent && elements.length) {
-      const o = dropOrigin(this.doc);
+      const o = dropOrigin(this.doc, at);
       await this.agentGoTo(agent, { x: o.x + 40, y: o.y + 40 }, []);
     }
-    const area = dropElements(this.doc, elements);
+    const area = dropElements(this.doc, elements, at);
     if (agent) this.agentLinger(agent, elements.filter((e) => e.type !== "frame").map((e) => e.id).slice(0, 50));
     await this.save();
     return area;

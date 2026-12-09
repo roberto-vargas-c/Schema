@@ -12,7 +12,7 @@ import { makePrisma } from "../src/lib/prismaClient";
 import { INTERNAL_HEADER, internalKey, sameString, verifyRealtime } from "../src/lib/token";
 import { Room, prismaStore, type Peer } from "./room";
 import type { BoardElement } from "../src/lib/board/types";
-import type { BoardChange } from "../src/lib/board/drop";
+import { readDropAt, type BoardChange } from "../src/lib/board/drop";
 
 const prisma = makePrisma(process.env.DATABASE_URL ?? "");
 const store = prismaStore((fn) => fn(prisma));
@@ -82,14 +82,14 @@ async function onDrop(req: http.IncomingMessage, res: http.ServerResponse, board
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) { size += (c as Buffer).length; if (size > 4 * 1024 * 1024) return reply(413, { error: "Too large" }); chunks.push(c as Buffer); }
-  let body: { elements?: unknown; change?: unknown; label?: unknown; agent?: unknown };
+  let body: { elements?: unknown; change?: unknown; label?: unknown; agent?: unknown; at?: unknown };
   try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return reply(400, { error: "Bad request" }); }
   if (kind === "drop" ? !Array.isArray(body?.elements) : !body?.change || typeof body.change !== "object") return reply(400, { error: "Bad request" });
   const live = rooms.has(boardId);
   const room = await getRoom(boardId);
   const agent = typeof body.agent === "string" && body.agent.trim() ? body.agent.trim().slice(0, 40) : undefined;
   const area = kind === "drop"
-    ? await room.drop(body.elements as BoardElement[], agent)
+    ? await room.drop(body.elements as BoardElement[], agent, readDropAt(body.at))
     : await room.change(body.change as BoardChange, typeof body.label === "string" ? body.label.slice(0, 120) : undefined, agent);
   if (!live && room.conns.size === 0) { rooms.delete(boardId); room.destroy(); }
   reply(200, area);

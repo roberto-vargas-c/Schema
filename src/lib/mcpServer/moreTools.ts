@@ -16,7 +16,7 @@ import { flowchartElements, mindmapElements } from "@/components/board/aiLayout"
 import {
   makeElement, type BoardElement, type CardElement, type CardStatus, type EmbedElement, type ImageElement, type TableElement,
 } from "@/lib/board/types";
-import { boardFor, boardUrl, itemText, parse, ToolError, visibleBoards, type Caller, type Tool } from "./tools";
+import { At, atOf, atProps, boardFor, boardUrl, itemText, parse, ToolError, visibleBoards, where, type Caller, type Tool } from "./tools";
 
 // More tools of Schema's MCP server: search across boards, diagrams, tables, task cards, links, pictures and comments.
 // Like the first five, they only add to boards (editTools.ts moves, edits and deletes) and only reach boards the person can
@@ -50,11 +50,12 @@ function framed(els: BoardElement[], title: string | undefined) {
   return [makeElement("frame", 0, 0, { width: Math.max(w, 400), height: h, text: title, z: 0 }), ...inner];
 }
 
-async function add(caller: Caller, boardId: string, els: BoardElement[], what: string, details: Record<string, unknown>) {
+async function add(caller: Caller, boardId: string, els: BoardElement[], what: string, details: Record<string, unknown>, at?: { x?: number; y?: number }) {
   const board = await boardFor(caller, boardId, true);
-  await dropOnBoard(board.id, els, caller.client);
+  const area = await dropOnBoard(board.id, els, caller.client, at && atOf(at));
   await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, ...details });
-  return `Added ${what} to “${board.title}”: ${boardUrl(board.id)}`;
+  const frame = els[0]?.type === "frame" ? ` in the frame [${els[0].id}]` : "";
+  return `Added ${what} to “${board.title}”${frame}${where(area)}: ${boardUrl(board.id)}`;
 }
 
 const author = (c: Caller) => ({ id: c.user.id, name: c.user.name });
@@ -63,19 +64,19 @@ const author = (c: Caller) => ({ id: c.user.id, name: c.user.name });
 
 const SearchArgs = z.object({ query: label(200) });
 const FlowArgs = z.object({
-  board_id: id,
+  board_id: id, ...At,
   title: z.string().trim().max(120).optional(),
   nodes: z.array(z.object({ id: label(40), label: label(120), kind: z.enum(["start_end", "step", "decision", "data"]).optional() })).min(2).max(40),
   edges: z.array(z.object({ from: label(40), to: label(40), label: z.string().trim().max(40).optional() })).max(80),
 });
 const MindArgs = z.object({
-  board_id: id,
+  board_id: id, ...At,
   title: z.string().trim().max(120).optional(),
   nodes: z.array(z.object({ id: label(40), label: label(120), parent: z.string().trim().max(40).optional() })).min(2).max(60),
 });
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const TableArgs = z.object({
-  board_id: id,
+  board_id: id, ...At,
   title: z.string().trim().max(120).optional(),
   rows: z.array(z.array(z.string().max(500)).min(1).max(12)).min(1).max(60),
   header: z.boolean().optional(),
@@ -89,7 +90,7 @@ const TableArgs = z.object({
   column_widths: z.array(z.number().positive().max(2000)).max(12).optional(),
 });
 const TaskArgs = z.object({
-  board_id: id,
+  board_id: id, ...At,
   title: z.string().trim().max(120).optional(),
   tasks: z.array(z.object({
     title: label(200),
@@ -98,7 +99,7 @@ const TaskArgs = z.object({
     assignee: z.string().trim().max(200).optional(),
   })).min(1).max(30),
 });
-const LinkArgs = z.object({ board_id: id, url: z.string().url().max(2000), title: z.string().trim().max(200).optional(), description: z.string().trim().max(500).optional() });
+const LinkArgs = z.object({ board_id: id, ...At, url: z.string().url().max(2000), title: z.string().trim().max(200).optional(), description: z.string().trim().max(500).optional() });
 const ImageArgs = z.object({ board_id: id, url: z.string().url().max(2000), caption: z.string().trim().max(200).optional() });
 const CommentsArgs = z.object({ board_id: id, include_resolved: z.boolean().optional() });
 const CommentArgs = z.object({ board_id: id, text: label(4000), item_id: z.string().max(60).optional(), reply_to: z.string().max(60).optional() });
@@ -166,7 +167,7 @@ export const MORE_TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        ...boardIdProp, ...titleProp,
+        ...boardIdProp, ...titleProp, ...atProps,
         nodes: {
           type: "array", minItems: 2, maxItems: 40,
           items: {
@@ -191,7 +192,7 @@ export const MORE_TOOLS: Tool[] = [
       const els = flowchartElements(
         a.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind ?? "step", parent: "" })),
         a.edges.filter((e) => e.from !== e.to).map((e) => ({ from: e.from, to: e.to, label: e.label ?? "" })), { x: 0, y: 0 });
-      return add(caller, a.board_id, framed(els, a.title), `a flowchart with ${a.nodes.length} steps`, { flowchart: a.nodes.length });
+      return add(caller, a.board_id, framed(els, a.title), `a flowchart with ${a.nodes.length} steps`, { flowchart: a.nodes.length }, a);
     },
   },
   {
@@ -201,7 +202,7 @@ export const MORE_TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        ...boardIdProp, ...titleProp,
+        ...boardIdProp, ...titleProp, ...atProps,
         nodes: {
           type: "array", minItems: 2, maxItems: 60,
           items: {
@@ -220,7 +221,7 @@ export const MORE_TOOLS: Tool[] = [
       const roots = a.nodes.filter((n) => !n.parent || !ids.has(n.parent) || n.parent === n.id);
       if (roots.length !== 1) throw new ToolError(`A mind map has one central topic (a node without a parent); this one has ${roots.length}.`);
       const els = mindmapElements(a.nodes.map((n) => ({ id: n.id, label: n.label, kind: "step" as const, parent: n.parent && n.parent !== n.id && ids.has(n.parent) ? n.parent : "" })), { x: 0, y: 0 });
-      return add(caller, a.board_id, framed(els, a.title), `a mind map with ${a.nodes.length} topics`, { mindmap: a.nodes.length });
+      return add(caller, a.board_id, framed(els, a.title), `a mind map with ${a.nodes.length} topics`, { mindmap: a.nodes.length }, a);
     },
   },
   {
@@ -230,7 +231,7 @@ export const MORE_TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        ...boardIdProp, ...titleProp,
+        ...boardIdProp, ...titleProp, ...atProps,
         rows: { type: "array", minItems: 1, maxItems: 60, items: { type: "array", minItems: 1, maxItems: 12, items: { type: "string" } }, description: "Rows of cells" },
         header: { type: "boolean", description: "Whether the first row is a header; true when left out" },
         style: { type: "string", enum: TABLE_STYLE_IDS, description: "A ready-made look: a colored header and a light band on every other row. Plain when left out." },
@@ -273,7 +274,7 @@ export const MORE_TOOLS: Tool[] = [
         ...(colWidths ? { colWidths } : {}), rowHeights: rowPx.map((v) => v / height),
         ...(a.style && a.style !== "plain" ? { style: a.style } : {}), ...(colors ? { colors } : {}),
       } as Partial<BoardElement>) as TableElement;
-      return add(caller, a.board_id, framed([t], a.title), `a table with ${cells.length} rows`, { table: cells.length });
+      return add(caller, a.board_id, framed([t], a.title), `a table with ${cells.length} rows`, { table: cells.length }, a);
     },
   },
   {
@@ -283,7 +284,7 @@ export const MORE_TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        ...boardIdProp, ...titleProp,
+        ...boardIdProp, ...titleProp, ...atProps,
         tasks: {
           type: "array", minItems: 1, maxItems: 30,
           items: {
@@ -317,7 +318,7 @@ export const MORE_TOOLS: Tool[] = [
       const els = a.tasks.map((t, i) => makeElement("card", (i % cols) * 290, Math.floor(i / cols) * 150, {
         text: t.title, status: (t.status ?? "todo") as CardStatus, due: t.due ?? null, assignee: find(t.assignee), author: author(caller),
       } as Partial<CardElement>));
-      const msg = await add(caller, board.id, framed(els, a.title), `${a.tasks.length} task card${a.tasks.length === 1 ? "" : "s"}`, { tasks: a.tasks.length });
+      const msg = await add(caller, board.id, framed(els, a.title), `${a.tasks.length} task card${a.tasks.length === 1 ? "" : "s"}`, { tasks: a.tasks.length }, a);
       return unknown.length ? `${msg}\nNot assigned, because nobody in the workspace matches: ${unknown.join(", ")}.` : msg;
     },
   },
@@ -327,7 +328,7 @@ export const MORE_TOOLS: Tool[] = [
     description: "Adds a link card to a board. YouTube, Vimeo, Loom, Figma and Keystone links open inline on the board.",
     inputSchema: {
       type: "object",
-      properties: { ...boardIdProp, url: str("An https or http address"), title: str("Title shown on the card"), description: str("A line under the title") },
+      properties: { ...boardIdProp, ...atProps, url: str("An https or http address"), title: str("Title shown on the card"), description: str("A line under the title") },
       required: ["board_id", "url"], additionalProperties: false,
     },
     annotations: write,
@@ -336,7 +337,7 @@ export const MORE_TOOLS: Tool[] = [
       const u = new URL(a.url);
       if (u.protocol !== "https:" && u.protocol !== "http:") throw new ToolError("Only http and https links can go on a board.");
       const e = makeElement("embed", 0, 0, { url: u.toString(), title: a.title, description: a.description, site: u.host, author: author(caller) } as Partial<BoardElement>) as EmbedElement;
-      return add(caller, a.board_id, [e], `a link to ${u.host}`, { link: u.host });
+      return add(caller, a.board_id, [e], `a link to ${u.host}`, { link: u.host }, a);
     },
   },
   {

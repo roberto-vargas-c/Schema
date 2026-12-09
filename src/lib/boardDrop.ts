@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { db } from "./db";
 import { INTERNAL_HEADER, internalKey } from "./token";
-import { changeElements, dropElements, type BoardChange } from "./board/drop";
+import { changeElements, dropElements, type BoardChange, type DropAt } from "./board/drop";
 import { previewOfDoc } from "./board/preview";
 import type { BoardElement } from "./board/types";
 
@@ -17,10 +17,11 @@ const onWorkers = typeof navigator !== "undefined" && navigator.userAgent === "C
  * everyone who has it open sees them come in and nobody's open board overwrites them. On Cloudflare that is the board's
  * Durable Object; on Node the realtime server (REALTIME_INTERNAL_URL, default http://localhost:REALTIME_PORT), or the
  * saved board when that server can't be reached. With an agent name, people with the board open see that app as a
- * collaborator (a named cursor and avatar) putting the elements there.
+ * collaborator (a named cursor and avatar) putting the elements there. With `at`, the elements' (0, 0) goes there instead
+ * of next to what is on the board.
  */
-export async function dropOnBoard(boardId: string, elements: BoardElement[], agent?: string): Promise<Area> {
-  const init = { method: "POST", headers: { "content-type": "application/json", [INTERNAL_HEADER]: await internalKey() }, body: JSON.stringify({ elements, agent }) };
+export async function dropOnBoard(boardId: string, elements: BoardElement[], agent?: string, at?: DropAt): Promise<Area> {
+  const init = { method: "POST", headers: { "content-type": "application/json", [INTERNAL_HEADER]: await internalKey() }, body: JSON.stringify({ elements, agent, at }) };
   if (onWorkers) {
     const ns = (getCloudflareContext().env as { BOARD_ROOM?: RoomNamespace }).BOARD_ROOM;
     if (!ns) throw new Error("BOARD_ROOM is not bound");
@@ -40,7 +41,7 @@ export async function dropOnBoard(boardId: string, elements: BoardElement[], age
   const board = await db.board.findUnique({ where: { id: boardId }, select: { content: true } });
   const doc = new Y.Doc();
   if (board?.content) Y.applyUpdate(doc, new Uint8Array(board.content));
-  const area = dropElements(doc, elements);
+  const area = dropElements(doc, elements, at);
   await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)), preview: JSON.stringify(previewOfDoc(doc)) } });
   doc.destroy();
   return area;
