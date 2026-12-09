@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Star, Users, Lock, Folder, FolderPlus } from "lucide-react";
+import { Star, Users, Lock, Folder, FolderPlus, Cable } from "lucide-react";
 import { db } from "@/lib/db";
 import { atLeast, memberScope, visibleBoardsWhere, visibleFoldersWhere } from "@/lib/permissions";
 import { loadWorkspace } from "@/lib/workspace";
@@ -68,8 +68,11 @@ export default async function BoardsPage({
           <h1 className="text-2xl font-semibold">{workspace.name}</h1>
           <p className="text-sm text-slate-500">Boards you can open in this workspace</p>
         </div>
-        {atLeast(role, "MEMBER") && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/w/${wid}/mcp`} className="btn-outline" title="Connect Claude, ChatGPT, Cursor and other AI tools to your boards (MCP)">
+            <Cable size={16} /> Connect AI tools
+          </Link>
+          {atLeast(role, "MEMBER") && (<>
             <MigrateFromMiro workspaceId={wid} folderId={currentFolder?.id ?? ""} />
             <NewBoardButton
               workspaceId={wid}
@@ -81,8 +84,8 @@ export default async function BoardsPage({
                 canDelete: isAdmin || t.createdById === user.id,
               }))}
             />
-          </div>
-        )}
+          </>)}
+        </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-2">

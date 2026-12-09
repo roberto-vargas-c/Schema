@@ -1884,7 +1884,8 @@ export function BoardApp(p: BoardAppProps) {
             onShortcuts={() => setInfoDialog("shortcuts")} dark={dark} onToggleDark={() => setDarkMode(!dark)}
             onUndo={api.undo} onRedo={api.redo} onSelectAll={() => setSelection(elements.map((e) => e.id))}
             onDuplicate={duplicateSelected} onDelete={() => { api.remove(selection); setSelection([]); }}
-            canEdit={canEdit} canTemplate={canEditBoard && !!p.user && !!p.workspaceId} frameCount={frames.length} hasSelection={selected.length > 0} /></div>
+            canEdit={canEdit} canTemplate={canEditBoard && !!p.user && !!p.workspaceId} frameCount={frames.length} hasSelection={selected.length > 0}
+            aiToolsHref={p.user && p.workspaceId ? `/w/${p.workspaceId}/mcp` : null} /></div>
           </div>
           {p.sharing && <button className="btn-primary px-2.5 py-1.5 sm:px-4" title="Share" onClick={() => setShareOpen(true)}><Share2 size={16} /> <span className="hidden sm:inline">Share</span></button>}
         </div>
