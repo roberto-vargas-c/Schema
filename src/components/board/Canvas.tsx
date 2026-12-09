@@ -7,7 +7,7 @@ import { useDarkMode } from "@/components/ThemeToggle";
 import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText } from "react-konva";
-import type Konva from "konva";
+import Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
 import { DD } from "konva/lib/DragAndDrop";
 import {
@@ -35,6 +35,7 @@ import {
   fontFamily,
   arrowSize,
 } from "@/lib/board/types";
+import { moveColumnLine, resizeRow, tableGrid, trackAt, tracks } from "@/lib/board/table";
 import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
@@ -176,6 +177,9 @@ type Props = {
   onOpenEmbed?: (el: EmbedElement) => void;
   /** Double-click on a site map: go inside it to pan, zoom or restyle it. */
   onOpenSiteMap?: (el: ImageElement) => void;
+  /** The cell last clicked in a table (outlined while the table is selected), and a click picking another one. */
+  tableCell?: { id: string; r: number; c: number } | null;
+  onTableCell?: (cell: { id: string; r: number; c: number }) => void;
   /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
   onOpenPdf?: (el: ImageElement) => boolean;
   onComment: (p: { x: number; y: number }) => void;
@@ -216,7 +220,12 @@ type Gesture =
   /** Eraser drag: strokes it has touched so far (hidden at once, removed together on release). */
   | { kind: "erase"; ids: string[]; x: number; y: number; path: number[] }
   | { kind: "line"; purpose: "measure" | "wall" | "calibrate"; x0: number; y0: number; x1: number; y1: number }
-  | { kind: "area"; points: number[]; cx: number; cy: number; wall?: boolean };
+  | { kind: "area"; points: number[]; cx: number; cy: number; wall?: boolean }
+  /**
+   * A line of a table being dragged: the line after column `index` (`axis` "col") or under row `index` ("row").
+   * `shares` and `height` are what the table shows now; they are saved on release.
+   */
+  | { kind: "tableLine"; id: string; axis: "col" | "row"; index: number; start: number; shares: number[]; height: number; moved: boolean };
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const { elements: allElements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
@@ -250,6 +259,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [spaceDown, setSpaceDown] = useState(false);
   const shiftDown = useRef(false);
   const [guides, setGuides] = useState<number[][]>([]);
+  /** A table line under the mouse: the resize cursor shows while it is. */
+  const [lineHover, setLineHover] = useState<"col" | "row" | null>(null);
   const dark = useDarkMode();
   const [shiftHeld, setShiftHeld] = useState(false);
   // New items keep the same size on screen whatever the zoom: zoomed out they are added bigger, zoomed in smaller.
@@ -934,6 +945,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
     if (tool === "select" || !canEdit) {
       const id = elementIdFromTarget(e.target);
+      const hitEl = id ? byId.get(id) : undefined;
+      if (hitEl?.type === "table" && !hitEl.rotation) {
+        const { xs, ys } = tableGrid(hitEl as TableElement);
+        props.onTableCell?.({ id: hitEl.id, r: trackAt(ys, p.y - hitEl.y), c: trackAt(xs, p.x - hitEl.x) });
+      }
       if (id) {
         // Grouped items are picked up together.
         const ids = withGroups([id], elements);
@@ -1026,6 +1042,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return () => { window.removeEventListener("pointerup", end); window.removeEventListener("blur", end); };
   }, [panning]);
 
+  // A table line can be let go of outside the board too; the transformer follows the table's height while it moves.
+  const upRef = useRef<() => void>(() => {});
+  const tableLineDrag = gesture?.kind === "tableLine";
+  useEffect(() => {
+    if (!tableLineDrag) return;
+    // Over the board, the stage's own pointer-up ends the drag.
+    const end = (ev: PointerEvent) => { if (!containerRef.current?.contains(ev.target as Node)) upRef.current(); };
+    window.addEventListener("pointerup", end);
+    return () => window.removeEventListener("pointerup", end);
+  }, [tableLineDrag]);
+  const tableLineHeight = gesture?.kind === "tableLine" ? gesture.height : 0;
+  useEffect(() => { trRef.current?.forceUpdate(); trRef.current?.getLayer()?.batchDraw(); }, [tableLineHeight]);
+  useEffect(() => setLineHover(null), [tool, editingId, canEdit, presenting]);
+
   const erasing = gesture?.kind === "erase" ? new Set(gesture.ids) : null;
   const preciseEraser = (props.eraserMode ?? "precise") === "precise";
   /** Eraser size on screen, in pixels (a fingertip on touch screens). */
@@ -1073,6 +1103,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     if (!gesture) return;
     switch (gesture.kind) {
+      case "tableLine": {
+        const t = byId.get(gesture.id) as TableElement | undefined;
+        if (!t) break;
+        const { rows, cols } = tableGrid(t);
+        const d = (gesture.axis === "col" ? p.x : p.y) - gesture.start;
+        if (!gesture.moved && Math.abs(d) * camera.scale < 3) break;
+        if (gesture.axis === "col") setGesture({ ...gesture, moved: true, shares: moveColumnLine(tracks(t.colWidths, cols), gesture.index, d, t.width) });
+        else {
+          const r = resizeRow(tracks(t.rowHeights, rows), gesture.index, d, t.height);
+          setGesture({ ...gesture, moved: true, shares: r.rowHeights, height: r.height });
+        }
+        break;
+      }
       case "pan":
         queueCamera({ ...gesture.cam, x: gesture.cam.x + sp.x - gesture.startX, y: gesture.cam.y + sp.y - gesture.startY });
         break;
@@ -1154,6 +1197,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     eraseFrame.current = 0;
     setGesture(null);
     if (!g) return;
+    if (g.kind === "tableLine") {
+      // A tap on a line that didn't move it picks the table, like a tap anywhere else on it.
+      if (!g.moved) {
+        if (!selection.includes(g.id)) setSelection(withGroups([g.id], elements));
+        const t = byId.get(g.id), q = pointerWorld();
+        if (t && q) { const { xs, ys } = tableGrid(t as TableElement); props.onTableCell?.({ id: t.id, r: trackAt(ys, q.y - t.y), c: trackAt(xs, q.x - t.x) }); }
+        return;
+      }
+      const t = byId.get(g.id) as TableElement | undefined;
+      if (!t) return;
+      // A narrower column wraps its text onto more lines: its rows grow to show it all.
+      const patch = g.axis === "col" ? { colWidths: g.shares, ...fitRows({ ...t, colWidths: g.shares }, t) } : { rowHeights: g.shares, height: g.height };
+      api.update(g.id, patch as Partial<BoardElement>);
+      return;
+    }
     if (g.kind === "place") {
       const p = pointerWorld() ?? ghostPt;
       if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor, ghostWith);
@@ -1251,6 +1309,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       api.add([el]);
     }
   };
+  upRef.current = () => { if (gesture?.kind === "tableLine") onPointerUp(); };
 
   function finishArea(close = false): boolean {
     const g = gesture;
@@ -1535,9 +1594,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const p = pointerWorld();
       const t = el as TableElement;
       if (!p || el.rotation) return;
-      const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
-      const r = Math.min(rows - 1, Math.max(0, Math.floor(((p.y - el.y) / el.height) * rows)));
-      const c = Math.min(cols - 1, Math.max(0, Math.floor(((p.x - el.x) / el.width) * cols)));
+      const { xs, ys } = tableGrid(t);
+      const r = trackAt(ys, p.y - el.y), c = trackAt(xs, p.x - el.x);
+      props.onTableCell?.({ id, r, c });
       setEditingCell([r, c]);
       setEditingId(id);
       return;
@@ -1579,7 +1638,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (!cell) return;
       const cells = (el as TableElement).cells.map((row) => [...row]);
       if (cells[cell[0]]) cells[cell[0]][cell[1]] = draft;
-      api.update(el.id, { cells } as Partial<BoardElement>);
+      // The row grows when the new text wraps onto more lines than it has room for.
+      api.update(el.id, { cells, ...fitRows({ ...(el as TableElement), cells }, el as TableElement) } as Partial<BoardElement>);
       return;
     }
     const patch: Partial<BoardElement> = { text: draft };
@@ -1595,11 +1655,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!editing) return undefined;
     const s = camera.scale;
     if (editing.type === "table" && editingCell) {
-      const t = editing as TableElement;
-      const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
-      const rh = editing.height / rows, cw = editing.width / cols;
+      const { xs, ys } = tableGrid(editing as TableElement);
+      const [r, c] = editingCell;
+      const rh = (ys[r + 1] ?? editing.height) - (ys[r] ?? 0), cw = (xs[c + 1] ?? editing.width) - (xs[c] ?? 0);
       return {
-        position: "absolute", left: (editing.x + editingCell[1] * cw) * s + camera.x, top: (editing.y + editingCell[0] * rh) * s + camera.y,
+        position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
         width: cw * s, height: rh * s, padding: `${Math.max(0, (rh - (editing.fontSize ?? 14) * 1.3) / 2) * s}px ${8 * s}px`,
         fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.3, background: "#ffffff", color: "#0f172a",
       };
@@ -1636,7 +1696,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
-  const cursor = gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
+  const lineCursor = gesture?.kind === "tableLine" ? gesture.axis : lineHover;
+  const cursor = lineCursor ? (lineCursor === "col" ? "col-resize" : "row-resize") : gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
   const s = camera.scale;
   // Grid dots shrink with the zoom, and the spacing doubles when they'd get too dense.
   const gridSize = gridStep(s);
@@ -1716,6 +1777,69 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return shown * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
   };
 
+  // ── Table lines ──────────────────────────────────────────────────────────
+  // The table whose line is being dragged is drawn with the sizes the drag gives it until they are saved.
+  const tableLive = (el: BoardElement): BoardElement => {
+    if (gesture?.kind !== "tableLine" || gesture.id !== el.id || !gesture.moved) return el;
+    return gesture.axis === "col" ? { ...el, colWidths: gesture.shares } as BoardElement : { ...el, rowHeights: gesture.shares, height: gesture.height } as BoardElement;
+  };
+  const startTableLine = (e: KonvaEventObject<PointerEvent>, t: TableElement, axis: "col" | "row", index: number) => {
+    if (e.evt.button !== 0 || pinching() || tool !== "select" || spaceDown) return;
+    e.cancelBubble = true;
+    if (editingId) commitEdit();
+    const p = pointerWorld();
+    if (!p) return;
+    // Where a column line meets a row line both strips are under the finger: the nearer line is the one taken.
+    const { xs, ys } = tableGrid(t);
+    const near = (ls: number[], v: number, from: number, to: number) => {
+      let best = -1, dist = Infinity;
+      for (let i = from; i <= to; i++) { const d = Math.abs(ls[i] - v); if (d < dist) { dist = d; best = i; } }
+      return { index: best - 1, dist };
+    };
+    const nc = near(xs, p.x - t.x, 1, xs.length - 2), nr = near(ys, p.y - t.y, 1, ys.length - 1);
+    if (nc.index >= 0 && nc.dist < nr.dist) { axis = "col"; index = nc.index; }
+    else if (nr.index >= 0 && nr.dist <= nc.dist) { axis = "row"; index = nr.index; }
+    const shares = axis === "col" ? tracks(t.colWidths, tableGrid(t).cols) : tracks(t.rowHeights, tableGrid(t).rows);
+    setGesture({ kind: "tableLine", id: t.id, axis, index, start: axis === "col" ? p.x : p.y, shares, height: t.height, moved: false });
+  };
+  // Every line inside a table, and the line under its last row, can be dragged: an invisible strip along each, wider on a
+  // selected table so a finger finds it. Lines too close together on screen to grab are left out.
+  const tableLines = canEdit && tool === "select" && !presenting && !onVote && !spaceDown ? elements.map((raw) => {
+    if (raw.type !== "table" || raw.locked || raw.rotation || hiddenIds?.has(raw.id) || editingId === raw.id) return null;
+    const t = tableLive(raw) as TableElement;
+    const { xs, ys } = tableGrid(t);
+    const sel = selection.includes(t.id);
+    const hit = (sel ? 22 : 9) / s;
+    const active = gesture?.kind === "tableLine" && gesture.id === t.id ? gesture : null;
+    const strip = (axis: "col" | "row", index: number, at: number, room: number) => {
+      if (room * s < 14) return null;
+      const on = active?.axis === axis && active.index === index;
+      const box = axis === "col"
+        ? { x: t.x + at - hit / 2, y: t.y, width: hit, height: t.height }
+        : { x: t.x, y: t.y + at - hit / 2, width: t.width, height: hit };
+      return (
+        <Group key={`${axis}${index}`}>
+          <Rect {...box} fill="rgba(0,0,0,0)" name="table-line"
+            onPointerDown={(e) => startTableLine(e, t, axis, index)}
+            onMouseEnter={() => setLineHover(axis)} onMouseLeave={() => setLineHover(null)} />
+          {on && <Line points={axis === "col" ? [t.x + at, t.y, t.x + at, t.y + t.height] : [t.x, t.y + at, t.x + t.width, t.y + at]}
+            stroke="#14a38b" strokeWidth={2 / s} listening={false} />}
+        </Group>
+      );
+    };
+    const pick = sel && props.tableCell?.id === t.id && selection.length === 1 ? props.tableCell : null;
+    return (
+      <Group key={`lines-${t.id}`}>
+        {pick && xs[pick.c + 1] !== undefined && ys[pick.r + 1] !== undefined && (
+          <Rect x={t.x + xs[pick.c]} y={t.y + ys[pick.r]} width={xs[pick.c + 1] - xs[pick.c]} height={ys[pick.r + 1] - ys[pick.r]}
+            stroke="#14a38b" strokeWidth={2 / s} dash={[6 / s, 4 / s]} listening={false} />
+        )}
+        {xs.slice(1, -1).map((x, i) => strip("col", i, x, Math.min(x - xs[i], xs[i + 2] - x)))}
+        {ys.slice(1).map((y, i) => strip("row", i, y, y - ys[i]))}
+      </Group>
+    );
+  }) : null;
+
   return (
     <div
       ref={containerRef}
@@ -1771,7 +1895,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
                 </Group>
               );
             }
-            const el = shown(raw);
+            const el = tableLive(shown(raw));
             if (el.type === "connector") {
               if (props.showConnectors === false) return null;
               const c = el as ConnectorElement;
@@ -1792,6 +1916,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
                 onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
             );
           })}
+          {tableLines}
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
             rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
@@ -1970,6 +2095,41 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     </div>
   );
 });
+
+/**
+ * Rows of a table fitted to their wrapped text, as `rowHeights` and `height` to save; null when nothing changes. A row
+ * grows when its text needs more room. Given the table as it was before (`before`, with other column widths), a row that
+ * was just as tall as its text then follows it both ways, so widening a column back makes it short again; other rows
+ * (left taller by hand) only grow.
+ */
+let measureText: Konva.Text | null = null;
+function rowNeeds(t: TableElement): number[] {
+  const { xs } = tableGrid(t);
+  const fs = t.fontSize ?? 14;
+  measureText ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
+  return t.cells.map((row, r) => Math.max(0, ...row.map((text, c) => {
+    if (!text) return 0;
+    measureText!.setAttrs({ text, fontSize: fs, width: Math.max(1, xs[c + 1] - xs[c] - 16), fontStyle: t.header && r === 0 ? "bold" : "normal" });
+    return Math.ceil(measureText!.height() + 8);
+  })));
+}
+function fitRows(t: TableElement, before?: TableElement): { rowHeights: number[]; height: number } | null {
+  const { ys } = tableGrid(t);
+  const need = rowNeeds(t), was = before ? rowNeeds(before) : null;
+  // A row never shrinks below the size a new table's rows have.
+  const floor = Math.round(40 * (t.fontSize ?? 14) / 14);
+  let changed = false;
+  const px = need.map((n, r) => {
+    const h = ys[r + 1] - ys[r];
+    const fitted = was && was[r] > floor && Math.abs(h - was[r]) < 1.5;
+    const next = fitted ? Math.max(n, floor) : Math.max(n, h);
+    if (Math.abs(next - h) > 0.5) changed = true;
+    return Math.abs(next - h) > 0.5 ? next : h;
+  });
+  if (!changed) return null;
+  const height = px.reduce((a, b) => a + b, 0);
+  return { rowHeights: px.map((v) => v / height), height };
+}
 
 type Box = { x: number; y: number; width: number; height: number };
 /**

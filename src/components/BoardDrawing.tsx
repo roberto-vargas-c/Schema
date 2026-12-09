@@ -11,6 +11,7 @@ import {
   fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
+import { drawnPaint, tableGrid } from "@/lib/board/table";
 
 /**
  * A small drawing of board elements as SVG, for the template gallery and the cards in the boards list. It draws each kind of
@@ -196,19 +197,27 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
     }
     case "table": {
       const t = el as TableElement;
-      const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
-      const rh = el.height / rows, cw = el.width / cols;
+      const { xs, ys } = tableGrid(t);
+      const rh = ys[1] ?? el.height;
       const fs = Math.min(el.fontSize ?? 14, rh * 0.6);
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={P.paper} stroke={P.faint} strokeWidth={2} />
           {t.header && <rect x={el.x} y={el.y} width={el.width} height={rh} fill={P.header} />}
-          {Array.from({ length: rows - 1 }, (_, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + (i + 1) * rh} y2={el.y + (i + 1) * rh} stroke={P.rule} strokeWidth={1.5} />)}
-          {Array.from({ length: cols - 1 }, (_, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + (i + 1) * cw} x2={el.x + (i + 1) * cw} stroke={P.rule} strokeWidth={1.5} />)}
-          {t.cells.map((row, r) => row.map((cell, c) => cell && (
-            <text key={`${r}-${c}`} x={el.x + c * cw + 8} y={el.y + r * rh + rh * 0.66} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
-              fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
-          )))}
+          {t.cells.map((row, r) => row.map((_, c) => {
+            const f = drawnPaint(t, r, c, P === SURFACE.dark).fill;
+            return f ? <rect key={`f${r}-${c}`} x={el.x + xs[c]} y={el.y + ys[r]} width={xs[c + 1] - xs[c]} height={ys[r + 1] - ys[r]} fill={f} /> : null;
+          }))}
+          {ys.slice(1, -1).map((y, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + y} y2={el.y + y} stroke={P.rule} strokeWidth={1.5} />)}
+          {xs.slice(1, -1).map((x, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + x} x2={el.x + x} stroke={P.rule} strokeWidth={1.5} />)}
+          {t.cells.map((row, r) => row.map((cell, c) => {
+            if (!cell) return null;
+            const cw = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r];
+            return (
+              <text key={`${r}-${c}`} x={el.x + xs[c] + 8} y={el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35)} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
+                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
+            );
+          }))}
         </g>
       );
     }

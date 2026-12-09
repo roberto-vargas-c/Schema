@@ -2,6 +2,7 @@ import "server-only";
 import * as Y from "yjs";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { TABLE_STYLE_IDS, tracks, withPaint, type TableColors, type TableStyleId } from "@/lib/board/table";
 import { db } from "@/lib/db";
 import { elementsMap } from "@/lib/board/doc";
 import { dropOnBoard } from "@/lib/boardDrop";
@@ -72,11 +73,20 @@ const MindArgs = z.object({
   title: z.string().trim().max(120).optional(),
   nodes: z.array(z.object({ id: label(40), label: label(120), parent: z.string().trim().max(40).optional() })).min(2).max(60),
 });
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const TableArgs = z.object({
   board_id: id,
   title: z.string().trim().max(120).optional(),
   rows: z.array(z.array(z.string().max(500)).min(1).max(12)).min(1).max(60),
   header: z.boolean().optional(),
+  style: z.enum(TABLE_STYLE_IDS as [TableStyleId, ...TableStyleId[]]).optional(),
+  colors: z.array(z.object({
+    row: z.number().int().min(0).max(59).optional(),
+    column: z.number().int().min(0).max(11).optional(),
+    fill: z.string().regex(HEX_COLOR).optional(),
+    text: z.string().regex(HEX_COLOR).optional(),
+  })).max(200).optional(),
+  column_widths: z.array(z.number().positive().max(2000)).max(12).optional(),
 });
 const TaskArgs = z.object({
   board_id: id,
@@ -223,6 +233,20 @@ export const MORE_TOOLS: Tool[] = [
         ...boardIdProp, ...titleProp,
         rows: { type: "array", minItems: 1, maxItems: 60, items: { type: "array", minItems: 1, maxItems: 12, items: { type: "string" } }, description: "Rows of cells" },
         header: { type: "boolean", description: "Whether the first row is a header; true when left out" },
+        style: { type: "string", enum: TABLE_STYLE_IDS, description: "A ready-made look: a colored header and a light band on every other row. Plain when left out." },
+        colors: {
+          type: "array", maxItems: 200,
+          description: "Fill and text colors (#rrggbb). Give row and column (counted from 0, the header is row 0) for one cell, only row for a whole row, only column for a whole column. A cell's own color wins over its row's, a row's over its column's. A dark fill gets white text unless text is given.",
+          items: {
+            type: "object",
+            properties: {
+              row: { type: "integer", minimum: 0 }, column: { type: "integer", minimum: 0 },
+              fill: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" }, text: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+            },
+            additionalProperties: false,
+          },
+        },
+        column_widths: { type: "array", items: { type: "number", exclusiveMinimum: 0 }, maxItems: 12, description: "Relative widths of the columns, left to right (for example [1, 3, 1]); even when left out" },
       },
       required: ["board_id", "rows"], additionalProperties: false,
     },
@@ -231,9 +255,24 @@ export const MORE_TOOLS: Tool[] = [
       const a = parse(TableArgs, args);
       const cols = Math.max(...a.rows.map((r) => r.length));
       const cells = a.rows.map((r) => [...r, ...Array(cols - r.length).fill("")]);
-      const lineCount = (r: string[]) => Math.max(1, ...r.map((c) => Math.ceil(c.length / 22)));
-      const height = cells.reduce((h, r) => h + 16 + lineCount(r) * 20, 0);
-      const t = makeElement("table", 0, 0, { width: Math.max(240, cols * 180), height, cells, header: a.header ?? true, author: author(caller) } as Partial<BoardElement>) as TableElement;
+      const width = Math.max(240, cols * 180);
+      const colWidths = a.column_widths?.length === cols ? tracks(a.column_widths, cols) : undefined;
+      const colPx = tracks(colWidths, cols).map((w) => w * width);
+      // Each row is as tall as its longest cell needs once its words wrap (about 8 board pixels a character at 14 px).
+      const rowPx = cells.map((r) => 16 + Math.max(1, ...r.map((c, i) => Math.ceil(c.length / Math.max(4, (colPx[i] - 16) / 8)))) * 20);
+      const height = rowPx.reduce((h, v) => h + v, 0);
+      let colors: TableColors | undefined;
+      for (const k of a.colors ?? []) {
+        const where = k.row !== undefined && k.column !== undefined ? { cell: [k.row, k.column] as [number, number] }
+          : k.row !== undefined ? { row: k.row } : k.column !== undefined ? { col: k.column } : null;
+        if (!where) throw new ToolError("Each color needs a row, a column, or both.");
+        colors = withPaint(colors, where, { fill: k.fill, ink: k.text });
+      }
+      const t = makeElement("table", 0, 0, {
+        width, height, cells, header: a.header ?? true, author: author(caller),
+        ...(colWidths ? { colWidths } : {}), rowHeights: rowPx.map((v) => v / height),
+        ...(a.style && a.style !== "plain" ? { style: a.style } : {}), ...(colors ? { colors } : {}),
+      } as Partial<BoardElement>) as TableElement;
       return add(caller, a.board_id, framed([t], a.title), `a table with ${cells.length} rows`, { table: cells.length });
     },
   },

@@ -188,6 +188,8 @@ export function BoardApp(p: BoardAppProps) {
   const [connectorStyle, setConnectorStyle] = useState<ConnectorStyle>("curved");
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
+  /** The table cell last clicked: where the table colors panel puts row, column and cell colors. */
+  const [tableCell, setTableCell] = useState<{ id: string; r: number; c: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const comments = useComments(p.boardId, p.shareToken);
   const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);
@@ -1671,6 +1673,8 @@ export function BoardApp(p: BoardAppProps) {
       }}>
       <Canvas
         ref={canvasRef}
+        tableCell={tableCell}
+        onTableCell={setTableCell}
         elements={elements}
         api={api}
         peers={peers}
@@ -1994,6 +1998,7 @@ export function BoardApp(p: BoardAppProps) {
       {canEdit && !(isPhone && tool !== "select") && <PropertiesBar selected={selected} all={elements} api={api} onDuplicate={duplicateSelected}
         onSetScale={selectedPlan ? () => setScaleDialog({ lengthPx: null, plan: selectedPlan }) : undefined}
         members={p.members}
+        tableCell={tableCell}
         onCrop={(el) => setCropping(el.id)}
         onQuality={reduceSelectedImages}
         onAiCluster={p.ai ? clusterByTheme : undefined}

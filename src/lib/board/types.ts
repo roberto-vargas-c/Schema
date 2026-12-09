@@ -299,6 +299,14 @@ export interface TableElement extends BaseElement {
   type: "table";
   cells: string[][]; // [row][col]
   header: boolean;
+  /** Share of the table's width each column takes, left to right (they add up to 1). Even columns when left out. */
+  colWidths?: number[];
+  /** Share of the table's height each row takes, top to bottom (they add up to 1). Even rows when left out. */
+  rowHeights?: number[];
+  /** A ready-made look (see TABLE_STYLES in ./table); plain when left out. */
+  style?: string;
+  /** Fill and text colors of the header, rows, columns and cells (see TableColors in ./table). */
+  colors?: import("./table").TableColors;
 }
 
 /** Rows (including the header row) and columns of a new table. */
