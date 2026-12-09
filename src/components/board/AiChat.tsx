@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Cable, Check, Copy, LayoutDashboard, RotateCcw, Sparkles } from "lucide-react";
 import type { BoardElement } from "@/lib/board/types";
 import { textItems, type AiItem, type AiResults } from "./AiPanel";
+import { tr, trn } from "@/lib/i18n";
 
 type Turn = { role: "user" | "assistant"; text: string; sources?: string[]; added?: boolean };
 
@@ -62,12 +63,12 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
         body: JSON.stringify({ action: "chat", turns: sent.map(({ role, text }) => ({ role, text })), ...context(selected, all) }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "Something went wrong");
+      if (!res.ok) throw new Error((data.error && tr(data.error)) ?? tr("Something went wrong"));
       setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources }]);
     } catch (e) {
       // Take the message back out so it can be sent again.
       setTurns(turns); setDraft(text);
-      setError(e instanceof Error ? e.message : "Something went wrong");
+      setError(e instanceof Error ? e.message : tr("Something went wrong"));
     } finally {
       setBusy(false);
     }
@@ -84,8 +85,8 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
   };
 
   const examples = mcpServers.length
-    ? [`What does ${mcpServers[0]} say about this?`, "Summarize the board and list open questions", "Which items need a decision?"]
-    : ["Summarize the board and list open questions", "What's missing from this brief?", "Which items need a decision?"];
+    ? [tr("What does {v0} say about this?", { v0: mcpServers[0] }), tr("Summarize the board and list open questions"), tr("Which items need a decision?")]
+    : [tr("Summarize the board and list open questions"), tr("What's missing from this brief?"), tr("Which items need a decision?")];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
@@ -93,15 +94,15 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
         <Cable size={13} className="mt-0.5 shrink-0" />
         <span className="min-w-0 flex-1">
           {mcpServers.length ? (
-            <>Can also look things up in {mcpServers.join(", ")}. {mcpHref && <a href={`${mcpHref}#servers`} className="text-brand-700 underline">Manage</a>}</>
+            <>{tr("Can also look things up in {v0}.", { v0: mcpServers.join(", ") })}{" "}{mcpHref && <a href={`${mcpHref}#servers`} className="text-brand-700 underline">{tr("Manage")}</a>}</>
           ) : (
-            <>Reads this board. To let it look things up in other tools too, {mcpHref ? <a href={`${mcpHref}#servers`} className="text-brand-700 underline">add MCP servers for the chat</a> : "a workspace admin can add MCP servers for the chat"}.</>
+            <>{tr("Reads this board. To let it look things up in other tools too,")}{" "}{mcpHref ? <a href={`${mcpHref}#servers`} className="text-brand-700 underline">{tr("add MCP servers for the chat")}</a> : tr("a workspace admin can add MCP servers for the chat")}.</>
           )}
         </span>
         {turns.length > 0 && (
-          <button className="flex shrink-0 items-center gap-1 hover:text-slate-800" disabled={busy} title="Start a new chat"
+          <button className="flex shrink-0 items-center gap-1 hover:text-slate-800" disabled={busy} title={tr("Start a new chat")}
             onClick={() => { setTurns([]); setError(null); }}>
-            <RotateCcw size={12} /> New chat
+            <RotateCcw size={12} />{" "}{tr("New chat")}
           </button>
         )}
       </div>
@@ -109,7 +110,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
         {turns.length === 0 && (
           <div className="space-y-2 text-slate-500">
-            <p>Chat with Claude about this board{mcpServers.length ? " and what your MCP connections know" : ""}. It reads the selection, or the whole board when nothing is selected.</p>
+            <p>{tr("Chat with Claude about this board")}{mcpServers.length ? " " + tr("and what your MCP connections know") : ""}{tr(". It reads the selection, or the whole board when nothing is selected.")}</p>
             <div className="flex flex-col items-start gap-1.5">
               {examples.map((x) => (
                 <button key={x} className="rounded-full border border-slate-200 px-2.5 py-1 text-left text-xs text-slate-700 hover:bg-slate-50" onClick={() => send(x)}>{x}</button>
@@ -128,15 +129,15 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
             <div className="ml-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
               {t.sources && t.sources.length > 0 && <span className="flex items-center gap-1"><Cable size={11} /> {t.sources.join(", ")}</span>}
               <button className="flex items-center gap-1 hover:text-slate-800" disabled={t.added} onClick={() => addToBoard(i)}>
-                {t.added ? <><Check size={12} /> On the board</> : <><LayoutDashboard size={12} /> Add to board</>}
+                {t.added ? <><Check size={12} />{" "}{tr("On the board")}</> : <><LayoutDashboard size={12} />{" "}{tr("Add to board")}</>}
               </button>
               <button className="flex items-center gap-1 hover:text-slate-800" onClick={() => copy(i)}>
-                {copied === i ? <Check size={12} /> : <Copy size={12} />} {copied === i ? "Copied" : "Copy"}
+                {copied === i ? <Check size={12} /> : <Copy size={12} />} {copied === i ? tr("Copied") : tr("Copy")}
               </button>
             </div>
           </div>
         ))}
-        {busy && <p className="flex items-center gap-2 text-slate-500"><Sparkles size={14} className="animate-pulse text-violet-600" /> {mcpServers.length ? "Thinking, and checking your connections…" : "Thinking…"}</p>}
+        {busy && <p className="flex items-center gap-2 text-slate-500"><Sparkles size={14} className="animate-pulse text-violet-600" /> {mcpServers.length ? tr("Thinking, and checking your connections…") : tr("Thinking…")}</p>}
         {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-rose-700">{error}</p>}
         <div ref={end} />
       </div>
@@ -144,14 +145,14 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
       <form className="border-t border-slate-100 p-2" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
         <div className="flex items-end gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 focus-within:border-violet-300">
           <textarea className="max-h-32 min-h-9 flex-1 resize-none bg-transparent px-1.5 py-1 outline-none placeholder:text-slate-400" rows={1}
-            value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={8000} aria-label="Message"
-            placeholder={sel ? `Ask about the ${sel} selected item${sel === 1 ? "" : "s"}…` : "Ask about this board…"}
+            value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={8000} aria-label={tr("Message")}
+            placeholder={sel ? trn(sel, "Ask about the selected item…", "Ask about the {n} selected items…") : tr("Ask about this board…")}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft); } }} />
           <button type="submit" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white disabled:opacity-40"
-            disabled={busy || !draft.trim()} aria-label="Send"><ArrowUp size={16} /></button>
+            disabled={busy || !draft.trim()} aria-label={tr("Send")}><ArrowUp size={16} /></button>
         </div>
         <p className="mt-1 px-1 text-[11px] text-slate-400">
-          Messages and the board&apos;s text go to Anthropic&apos;s Claude{mcpServers.length ? ", which may pass parts to your MCP servers" : ""}.
+          {tr("Messages and the board's text go to Anthropic's Claude")}{mcpServers.length ? tr(", which may pass parts to your MCP servers") : ""}.
         </p>
       </form>
     </div>

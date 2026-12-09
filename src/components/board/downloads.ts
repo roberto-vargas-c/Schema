@@ -1,6 +1,7 @@
 "use client";
 
 import type { BoardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement } from "@/lib/board/types";
+import { tr } from "@/lib/i18n";
 
 /** Something in the selection that can be saved as a file: a stored file, a PDF rebuilt from its pages, or a folder as a .zip. */
 export type Download = { url: string; name: string } | { pages: ImageElement[]; name: string } | { zip: FolderFile[]; name: string };
@@ -34,7 +35,7 @@ export function downloadsFor(selected: BoardElement[], all: BoardElement[]): Dow
       if (v.src) out.push({ url: v.src, name: v.name || "video" });
     } else if (el.type === "folder") {
       const f = el as FolderElement;
-      if (f.files?.length) out.push({ zip: f.files, name: `${(f.title || "Folder").trim() || "Folder"}.zip` });
+      if (f.files?.length) out.push({ zip: f.files, name: `${(f.title || tr("Folder")).trim() || tr("Folder")}.zip` });
     } else if (el.type === "embed" && ASSET.test((el as EmbedElement).url)) {
       const e = el as EmbedElement;
       out.push({ url: e.url, name: e.title || new URL(e.url, location.origin).searchParams.get("name") || "file" });
@@ -61,7 +62,7 @@ export async function runDownloads(items: Download[], boardId: string, shareToke
         // Check first, so a refused download shows a message instead of an error page.
         const href = downloadUrl(d.url, d.name, boardId, shareToken);
         const res = await fetch(href, { method: "HEAD" });
-        if (res.status === 403) throw new Error("Only editors can download files from this board.");
+        if (res.status === 403) throw new Error(tr("Only editors can download files from this board."));
         if (!res.ok) throw new Error(`Couldn't download ${d.name}.`);
         save(href, d.name);
       } else if (d.url.startsWith("data:")) save(d.url, d.name);
@@ -69,7 +70,7 @@ export async function runDownloads(items: Download[], boardId: string, shareToke
     } else if ("zip" in d) {
       await saveZip(d.zip, d.name, boardId, shareToken, onProgress);
     } else {
-      onProgress?.(`Preparing ${d.name}…`);
+      onProgress?.(tr("Preparing {name}…", { name: d.name }));
       const blob = await pagesToPdf(d.pages);
       const href = URL.createObjectURL(blob);
       save(href, d.name);
@@ -84,7 +85,7 @@ export async function saveZip(files: FolderFile[], name: string, boardId: string
     const f = files[0];
     const href = downloadUrl(f.url, f.name, boardId, shareToken);
     const res = await fetch(href, { method: "HEAD" });
-    if (res.status === 403) throw new Error("Only editors can download files from this board.");
+    if (res.status === 403) throw new Error(tr("Only editors can download files from this board."));
     if (!res.ok) throw new Error(`Couldn't download ${f.name}.`);
     save(href, f.name);
     return;
@@ -92,16 +93,16 @@ export async function saveZip(files: FolderFile[], name: string, boardId: string
   const { makeZip } = await import("@/lib/board/zip");
   const entries: { name: string; data: Uint8Array; modified?: Date }[] = [];
   for (const [i, f] of files.entries()) {
-    onProgress?.(`Packing ${name}: ${i + 1} of ${files.length}…`);
+    onProgress?.(tr("Packing {name}: {v1} of {length}…", { name, v1: i + 1, length: files.length }));
     const res = await fetch(downloadUrl(f.url, f.name, boardId, shareToken));
-    if (res.status === 403) throw new Error("Only editors can download files from this board.");
+    if (res.status === 403) throw new Error(tr("Only editors can download files from this board."));
     if (!res.ok) throw new Error(`Couldn't download ${f.name}.`);
     const added = new Date(f.added);
     entries.push({ name: f.name, data: new Uint8Array(await res.arrayBuffer()), modified: Number.isNaN(added.getTime()) ? undefined : added });
   }
   const href = URL.createObjectURL(makeZip(entries));
   save(href, name);
-  onProgress?.(`${name} is downloading.`);
+  onProgress?.(tr("{name} is downloading.", { name }));
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
@@ -137,6 +138,6 @@ async function pagesToPdf(pages: ImageElement[]): Promise<Blob> {
     else pdf.addPage([w, h], orientation);
     pdf.addImage(data, "JPEG", 0, 0, w, h, undefined, "FAST");
   }
-  if (!pdf) throw new Error("The PDF has no pages.");
+  if (!pdf) throw new Error(tr("The PDF has no pages."));
   return pdf.output("blob");
 }

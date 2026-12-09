@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Minimize2, Maximize2, Phone, PhoneOff, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
+import { tr } from "@/lib/i18n";
 
 /**
  * The board's call: a huddle anyone on the board can join, with audio and optional video.
@@ -154,7 +155,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
 
   const join = useCallback(async (video: boolean) => {
     setError(null);
-    if (!navigator.mediaDevices?.getUserMedia) { setError("This browser can't make calls (it needs a secure https page)."); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setError(tr("This browser can't make calls (it needs a secure https page).")); return; }
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -164,7 +165,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     } catch (e) {
       const name = (e as Error).name;
       if (video && name !== "NotAllowedError") return join(false);
-      setError(name === "NotAllowedError" ? "Allow the microphone (and camera) for this site to join the call." : "Couldn't reach a microphone.");
+      setError(name === "NotAllowedError" ? tr("Allow the microphone (and camera) for this site to join the call.") : tr("Couldn't reach a microphone."));
       return;
     }
     await loadIce();
@@ -199,7 +200,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
       setLocal(new MediaStream(s.getTracks()));
       publish({ ...j, video: true });
     } catch {
-      setError("Allow the camera for this site to turn on video.");
+      setError(tr("Allow the camera for this site to turn on video."));
     }
   }, [publish]);
 
@@ -244,7 +245,7 @@ function Tile({ name, color, avatar, stream, video, muted, mirror, connecting, b
       )}
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-[11px] text-white">
         {muted && <MicOff size={11} className="shrink-0 text-rose-300" />}
-        <span className="truncate">{connecting ? `${name} · connecting…` : name}</span>
+        <span className="truncate">{connecting ? tr("{name} · connecting…", { name }) : name}</span>
       </div>
     </div>
   );
@@ -254,13 +255,13 @@ function Tile({ name, color, avatar, stream, video, muted, mirror, connecting, b
 export function CallInvite({ call, compact }: { call: CallApi; compact: boolean }) {
   if (call.joined || call.inCall.length === 0) return null;
   const names = call.inCall.map((p) => p.name.split(" ")[0]);
-  const who = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names[0]} and ${names.length - 1} others`;
+  const who = names.length === 1 ? names[0] : names.length === 2 ? tr("{a} and {b}", { a: names[0], b: names[1] }) : tr("{v0} and {v1} others", { v0: names[0], v1: names.length - 1 });
   return (
     <div className={`pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600 py-1 pl-3 pr-1 text-sm text-white shadow-lg ${compact ? "text-xs" : ""}`}>
       <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
-      <span className="truncate">{who} {names.length === 1 ? "is" : "are"} in a call</span>
-      <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" onClick={() => void call.join(false)}><Phone size={13} /> Join</button>
-      <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" title="Join with video" onClick={() => void call.join(true)}><Video size={13} /></button>
+      <span className="truncate">{names.length === 1 ? tr("{who} is in a call", { who }) : tr("{who} are in a call", { who })}</span>
+      <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" onClick={() => void call.join(false)}><Phone size={13} />{" "}{tr("Join")}</button>
+      <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" title={tr("Join with video")} onClick={() => void call.join(true)}><Video size={13} /></button>
     </div>
   );
 }
@@ -287,30 +288,30 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
           <Tile name="You" color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} />
         </div>
       )}
-      {call.remotes.length === 0 && !small && <p className="px-1 text-xs text-slate-300">Waiting for others to join. Everyone on the board sees the call and can join.</p>}
-      {count > MESH_COMFORT && !small && <p className="px-1 text-xs text-amber-300">Calls work best with up to {MESH_COMFORT} people.</p>}
+      {call.remotes.length === 0 && !small && <p className="px-1 text-xs text-slate-300">{tr("Waiting for others to join. Everyone on the board sees the call and can join.")}</p>}
+      {count > MESH_COMFORT && !small && <p className="px-1 text-xs text-amber-300">{tr("Calls work best with up to {MESH_COMFORT} people.", { MESH_COMFORT })}</p>}
       {!call.relay && call.remotes.some((r) => r.state === "failed") && !small && (
-        <p className="px-1 text-xs text-amber-300">Couldn&apos;t connect to someone. Their network may block calls.</p>
+        <p className="px-1 text-xs text-amber-300">{tr("Couldn't connect to someone. Their network may block calls.")}</p>
       )}
       {blocked && (
         <button className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-2 py-1.5 text-xs font-medium text-white"
           onClick={() => { document.querySelectorAll("audio").forEach((a) => void a.play().catch(() => {})); setBlocked(false); }}>
-          <Volume2 size={14} /> Tap to hear the call
+          <Volume2 size={14} />{" "}{tr("Tap to hear the call")}
         </button>
       )}
       {call.error && <p className="px-1 text-xs text-rose-300">{call.error}</p>}
       <div className="flex items-center gap-1.5">
-        <span className="mr-auto flex items-center gap-1.5 px-1 text-xs text-slate-300"><span className="h-2 w-2 rounded-full bg-emerald-400" /> {count} in call</span>
-        <button className={`rounded-full p-2 ${j.muted ? "bg-rose-500" : "bg-white/15 hover:bg-white/25"}`} title={j.muted ? "Unmute" : "Mute"} onClick={call.toggleMute}>
+        <span className="mr-auto flex items-center gap-1.5 px-1 text-xs text-slate-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />{" "}{tr("{count} in call", { count })}</span>
+        <button className={`rounded-full p-2 ${j.muted ? "bg-rose-500" : "bg-white/15 hover:bg-white/25"}`} title={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
           {j.muted ? <MicOff size={16} /> : <Mic size={16} />}
         </button>
-        <button className={`rounded-full p-2 ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? "Turn camera off" : "Turn camera on"} onClick={() => void call.toggleVideo()}>
+        <button className={`rounded-full p-2 ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
           {j.video ? <Video size={16} /> : <VideoOff size={16} />}
         </button>
-        <button className="rounded-full bg-white/5 p-2 text-slate-300 hover:bg-white/15" title={small ? "Show everyone" : "Make smaller"} onClick={() => setSmall((s) => !s)}>
+        <button className="rounded-full bg-white/5 p-2 text-slate-300 hover:bg-white/15" title={small ? tr("Show everyone") : tr("Make smaller")} onClick={() => setSmall((s) => !s)}>
           {small ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
         </button>
-        <button className="rounded-full bg-rose-600 p-2 hover:bg-rose-500" title="Leave call" onClick={call.leave}><PhoneOff size={16} /></button>
+        <button className="rounded-full bg-rose-600 p-2 hover:bg-rose-500" title={tr("Leave call")} onClick={call.leave}><PhoneOff size={16} /></button>
       </div>
     </div>
   );

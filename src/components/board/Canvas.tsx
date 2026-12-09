@@ -71,6 +71,7 @@ import {
   type Camera,
   type Rect as R,
 } from "./geometry";
+import { tr } from "@/lib/i18n";
 
 export type Tool =
   | "select" | "hand" | "sticky" | "text" | "rect" | "ellipse" | "diamond" | "connector" | "pen" | "frame" | "comment"
@@ -1528,10 +1529,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const k = metersPerPxAt(elements, { x: el.x + el.width / 2, y: el.y + el.height / 2 }, boardScale);
     if (el.type === "dimension") {
       const len = polylineLength(m.points);
-      return k ? formatLength(len * k, unit) : `${Math.round(len)} px (no scale)`;
+      return k ? formatLength(len * k, unit) : tr("{v0} px (no scale)", { v0: Math.round(len) });
     }
     const a = polygonArea(m.points), per = polylineLength(m.points, true);
-    return k ? `${formatArea(a * k * k, unit)}\nP ${formatLength(per * k, unit)}` : `${Math.round(a)} px² (no scale)`;
+    return k ? `${formatArea(a * k * k, unit)}\nP ${formatLength(per * k, unit)}` : tr("{v0} px² (no scale)", { v0: Math.round(a) });
   };
   const livePreview = (x0: number, y0: number, x1: number, y1: number) => {
     const k = metersPerPxAt(elements, { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, boardScale);
@@ -2147,7 +2148,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
                 strokeWidth={(() => { const k = metersPerPxAt(elements, { x: gesture.cx, y: gesture.cy }, boardScale); return k ? 0.2 / k : 10; })()} />
               <Circle x={gesture.points[0]} y={gesture.points[1]} radius={5 / s} fill="#0f766e" />
               <KText x={gesture.cx + 12 / s} y={gesture.cy + 12 / s} fontSize={12 / s} fill="#374151"
-                text={livePreview(gesture.points[gesture.points.length - 2], gesture.points[gesture.points.length - 1], gesture.cx, gesture.cy) + "\nClick for corners. Double-click or Enter to finish, click the first point to close"} />
+                text={livePreview(gesture.points[gesture.points.length - 2], gesture.points[gesture.points.length - 1], gesture.cx, gesture.cy) + ("\n" + tr("Click for corners. Double-click or Enter to finish, click the first point to close"))} />
             </>
           )}
           {gesture?.kind === "area" && !gesture.wall && (
@@ -2155,7 +2156,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               <Line points={[...gesture.points, gesture.cx, gesture.cy]} closed fill="rgba(20,163,139,0.12)" stroke="#0f766e" strokeWidth={1.5 / s} dash={[6 / s, 4 / s]} />
               <Circle x={gesture.points[0]} y={gesture.points[1]} radius={5 / s} fill="#0f766e" />
               <KText x={gesture.cx + 12 / s} y={gesture.cy + 12 / s} fontSize={12 / s} fill="#0f766e"
-                text={gesture.points.length >= 4 ? "Double-click, press Enter or click the first point to finish" : "Click to add corners"} />
+                text={gesture.points.length >= 4 ? tr("Double-click, press Enter or click the first point to finish") : tr("Click to add corners")} />
             </>
           )}
           {guides.map((g, i) => (

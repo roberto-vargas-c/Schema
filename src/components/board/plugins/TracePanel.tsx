@@ -5,6 +5,7 @@ import { PluginPanel } from "./shared";
 import type { BoardElement, ImageElement } from "@/lib/board/types";
 import { makeElement } from "@/lib/board/types";
 import { metersPerPxOfPlan } from "@/lib/board/arch";
+import { tr } from "@/lib/i18n";
 
 export const TRACE_COLORS = ["#dc2626", "#2563eb", "#16a34a", "#9333ea", "#ea580c"];
 const TRACE_PAPER = "#fdf8e4";
@@ -12,7 +13,7 @@ const TRACE_PAPER = "#fdf8e4";
 type Api = { add: (els: BoardElement[]) => void; updateMany: (p: { id: string; patch: Partial<BoardElement> }[]) => void };
 
 const isPicture = (e: BoardElement): e is ImageElement => e.type === "image" && !(e as ImageElement).animated;
-const layerName = (e: ImageElement, i: number) => e.plan ? `${e.plan.name}${e.plan.page ? ` · p. ${e.plan.page}` : ""}` : `Picture ${i + 1}`;
+const layerName = (e: ImageElement, i: number) => e.plan ? `${e.plan.name}${e.plan.page ? ` · p. ${e.plan.page}` : ""}` : tr("Picture {v0}", { v0: i + 1 });
 
 /**
  * Tracing paper plug-in. Overlay: the selected plans go onto the lowest one, at the same real scale when they have one, each
@@ -46,7 +47,7 @@ export function TracePanel({ selected, api, center, onSelect, toast, onClose }: 
     api.updateMany(patches as { id: string; patch: Partial<BoardElement> }[]);
     onSelect(stack.slice(1).map((e) => e.id).concat(base.id));
     const scaled = baseMpp && stack.slice(1).every((e) => metersPerPxOfPlan(e));
-    toast(`${stack.length} layers overlaid${scaled ? " at the same scale" : ""}. Nudge the top one with the arrow keys to line them up.`);
+    toast(scaled ? tr("{count} layers overlaid at the same scale. Nudge the top one with the arrow keys to line them up.", { count: stack.length }) : tr("{count} layers overlaid. Nudge the top one with the arrow keys to line them up.", { count: stack.length }));
   };
 
   const sideBySide = () => {
@@ -73,29 +74,28 @@ export function TracePanel({ selected, api, center, onSelect, toast, onClose }: 
     });
     api.add([sheet]);
     onSelect([sheet.id]);
-    toast("Tracing sheet added. Sketch on it with the pen; move it aside to compare.");
+    toast(tr("Tracing sheet added. Sketch on it with the pen; move it aside to compare."));
   };
 
   return (
-    <PluginPanel icon={Layers} title="Tracing paper" onClose={onClose}>
+    <PluginPanel icon={Layers} title={tr("Tracing paper")} onClose={onClose}>
         <section className="space-y-2">
-          <h3 className="font-medium">Overlay plans</h3>
+          <h3 className="font-medium">{tr("Overlay plans")}</h3>
           <p className="text-xs text-slate-500">
-            Select two or more plans or pictures, such as two versions of a floor plan. They go onto the lowest one, each in its own
-            color, with the paper see-through.
+            {tr("Select two or more plans or pictures, such as two versions of a floor plan. They go onto the lowest one, each in its own color, with the paper see-through.")}
           </p>
           <button className="btn-primary w-full justify-center" disabled={pics.length < 2} onClick={overlay}>
-            {pics.length < 2 ? "Select at least two plans" : `Overlay ${pics.length} plans`}
+            {pics.length < 2 ? tr("Select at least two plans") : tr("Overlay {length} plans", { length: pics.length })}
           </button>
         </section>
 
         {layers.length > 0 && (
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="font-medium">Layers</h3>
+              <h3 className="font-medium">{tr("Layers")}</h3>
               {layers.length > 1 && (
-                <button className="btn-ghost px-2 py-1 text-xs" title="Lay them out next to each other again, without color" onClick={sideBySide}>
-                  <Columns2 size={14} /> Side by side
+                <button className="btn-ghost px-2 py-1 text-xs" title={tr("Lay them out next to each other again, without color")} onClick={sideBySide}>
+                  <Columns2 size={14} />{" "}{tr("Side by side")}
                 </button>
               )}
             </div>
@@ -105,22 +105,22 @@ export function TracePanel({ selected, api, center, onSelect, toast, onClose }: 
                 return (
                   <li key={el.id} className="rounded-lg border border-slate-200 p-2">
                     <div className="flex items-center gap-2">
-                      <div className="flex gap-0.5" role="radiogroup" aria-label="Line color">
+                      <div className="flex gap-0.5" role="radiogroup" aria-label={tr("Line color")}>
                         {TRACE_COLORS.map((c) => (
-                          <button key={c} role="radio" aria-checked={el.tint === c} title="Line color"
+                          <button key={c} role="radio" aria-checked={el.tint === c} title={tr("Line color")}
                             className={`h-4 w-4 rounded-full ${el.tint === c ? "ring-2 ring-slate-900 ring-offset-1" : ""}`}
                             style={{ background: c }} onClick={() => setLayer(el, { tint: c })} />
                         ))}
-                        <button title="Original colors" aria-checked={!el.tint} role="radio"
+                        <button title={tr("Original colors")} aria-checked={!el.tint} role="radio"
                           className={`h-4 w-4 rounded-full border border-slate-300 bg-[conic-gradient(#f87171,#facc15,#4ade80,#60a5fa,#f87171)] ${!el.tint ? "ring-2 ring-slate-900 ring-offset-1" : ""}`}
                           onClick={() => setLayer(el, { tint: undefined })} />
                       </div>
                       <span className="min-w-0 flex-1 truncate text-xs text-slate-700" title={layerName(el, i)}>{layerName(el, layers.length - 1 - i)}</span>
-                      <button className="btn-ghost p-1" title={hidden ? "Show" : "Hide"} onClick={() => setLayer(el, { opacity: hidden ? 0.85 : 0 })}>
+                      <button className="btn-ghost p-1" title={hidden ? tr("Show") : tr("Hide")} onClick={() => setLayer(el, { opacity: hidden ? 0.85 : 0 })}>
                         {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>
                     </div>
-                    <input type="range" min={0} max={100} value={Math.round((el.opacity ?? 1) * 100)} aria-label="Opacity"
+                    <input type="range" min={0} max={100} value={Math.round((el.opacity ?? 1) * 100)} aria-label={tr("Opacity")}
                       className="mt-1 w-full accent-rose-700" onChange={(e) => setLayer(el, { opacity: Number(e.target.value) / 100 })} />
                   </li>
                 );
@@ -130,9 +130,9 @@ export function TracePanel({ selected, api, center, onSelect, toast, onClose }: 
         )}
 
         <section className="space-y-2 border-t border-slate-100 pt-3">
-          <h3 className="font-medium">Tracing sheet</h3>
-          <p className="text-xs text-slate-500">A sheet of yellow trace over the selection (or the middle of the view) to sketch on.</p>
-          <button className="btn-outline w-full justify-center" onClick={addSheet}><StickyNote size={15} /> Add a tracing sheet</button>
+          <h3 className="font-medium">{tr("Tracing sheet")}</h3>
+          <p className="text-xs text-slate-500">{tr("A sheet of yellow trace over the selection (or the middle of the view) to sketch on.")}</p>
+          <button className="btn-outline w-full justify-center" onClick={addSheet}><StickyNote size={15} />{" "}{tr("Add a tracing sheet")}</button>
         </section>
     </PluginPanel>
   );

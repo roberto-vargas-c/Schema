@@ -6,6 +6,7 @@ import type { BoardElement, CalendarElement } from "@/lib/board/types";
 import { pendingGoogle } from "@/lib/board/calendar";
 import { syncToGoogle, type GoogleLink } from "./googleCalendarClient";
 import type { BoardApi } from "./useBoard";
+import { tr, trj, trn } from "@/lib/i18n";
 
 type Calendars = { available: boolean; connected: boolean; expired?: boolean; email?: string; calendars: { id: string; name: string; color?: string; primary: boolean; canWrite: boolean }[] };
 
@@ -60,10 +61,10 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
     try {
       const res = await fetch("/api/google-calendar/calendars", { cache: "no-store" });
       const j = (await res.json()) as Calendars & { error?: string };
-      if (!res.ok) throw new Error(j.error ?? "Couldn't reach Google Calendar");
+      if (!res.ok) throw new Error((j.error && tr(j.error)) ?? tr("Couldn't reach Google Calendar"));
       setCals(j);
     } catch (e) {
-      setNote({ text: e instanceof Error ? e.message : "Couldn't reach Google Calendar", bad: true });
+      setNote({ text: e instanceof Error ? e.message : tr("Couldn't reach Google Calendar"), bad: true });
     }
   }, []);
   const needCalendars = canEdit && signedIn && (!linked || editing || (link?.mine && link.broken));
@@ -100,7 +101,7 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
         body: JSON.stringify({ elementId: el.id, calendarIds: pick, targetId: tgt?.id ?? null }),
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error ?? "Couldn't connect those calendars");
+      if (!res.ok) throw new Error((j.error && tr(j.error)) ?? tr("Couldn't connect those calendars"));
       const names = pick.map((id) => cals.calendars.find((c) => c.id === id)?.name ?? "").filter(Boolean);
       // Items added to another calendar before stay there; this one starts its own record.
       const sameTarget = !!tgt && linked && link?.calendarId === tgt.id && el.google?.target !== null;
@@ -113,7 +114,7 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
       setEditing(false);
       reload();
     } catch (e) {
-      setNote({ text: e instanceof Error ? e.message : "Couldn't connect those calendars", bad: true });
+      setNote({ text: e instanceof Error ? e.message : tr("Couldn't connect those calendars"), bad: true });
     } finally {
       setBusy(null);
     }
@@ -133,10 +134,10 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
     setNote(null);
     try {
       const r = await syncToGoogle(boardId, shareToken, el, all, api);
-      setNote({ text: r.sent ? `Added ${r.sent} to Google Calendar.` : "Google Calendar is up to date." });
+      setNote({ text: r.sent ? tr("Added {sent} to Google Calendar.", { sent: r.sent }) : tr("Google Calendar is up to date.") });
       reload();
     } catch (e) {
-      setNote({ text: e instanceof Error ? e.message : "Couldn't add to Google Calendar", bad: true });
+      setNote({ text: e instanceof Error ? e.message : tr("Couldn't add to Google Calendar"), bad: true });
     } finally {
       setBusy(null);
     }
@@ -154,7 +155,7 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
   const writable = cals?.calendars.filter((c) => c.canWrite && pick?.includes(c.id)) ?? [];
   const picker = cals && pick && (
     <>
-      <p className="text-xs text-slate-600">Tick the calendars to show (up to 10). Everyone who can open this board will see their events.</p>
+      <p className="text-xs text-slate-600">{tr("Tick the calendars to show (up to 10). Everyone who can open this board will see their events.")}</p>
       <ul className="mt-2 max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1">
         {cals.calendars.map((c) => (
           <li key={c.id}>
@@ -163,40 +164,40 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
                 onChange={(e) => toggle(c.id, e.target.checked)} />
               <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: c.color || "#1a73e8" }} />
               <span className="min-w-0 flex-1 truncate">{c.name}</span>
-              {c.primary && <span className="shrink-0 text-[10px] text-slate-400">main</span>}
-              {!c.canWrite && <span className="shrink-0 text-[10px] text-slate-400">read only</span>}
+              {c.primary && <span className="shrink-0 text-[10px] text-slate-400">{tr("main")}</span>}
+              {!c.canWrite && <span className="shrink-0 text-[10px] text-slate-400">{tr("read only")}</span>}
             </label>
           </li>
         ))}
       </ul>
       <label className="mt-2 flex items-center gap-2 text-xs text-slate-700">
-        <span className="shrink-0">Add notes and task cards to</span>
+        <span className="shrink-0">{tr("Add notes and task cards to")}</span>
         <select className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs" value={target && pick.includes(target) ? target : ""}
-          onChange={(e) => setTarget(e.target.value)} aria-label="Calendar to add notes and task cards to">
-          <option value="">No calendar</option>
+          onChange={(e) => setTarget(e.target.value)} aria-label={tr("Calendar to add notes and task cards to")}>
+          <option value="">{tr("No calendar")}</option>
           {writable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </label>
       <div className="mt-2 flex items-center gap-2">
         <button className={primary} disabled={!!busy || !pick.length} onClick={show}>
-          {busy === "link" ? <Loader2 size={13} className="animate-spin" /> : null} {linked ? "Save" : "Show"}
+          {busy === "link" ? <Loader2 size={13} className="animate-spin" /> : null} {linked ? tr("Save") : tr("Show")}
         </button>
-        {editing && <button className={btn} disabled={!!busy} onClick={() => { setEditing(false); setPick(null); }}>Cancel</button>}
+        {editing && <button className={btn} disabled={!!busy} onClick={() => { setEditing(false); setPick(null); }}>{tr("Cancel")}</button>}
       </div>
     </>
   );
 
   let body: React.ReactNode;
   if (el.google && link === undefined) {
-    body = <p className="text-xs text-slate-500">Loading Google Calendar…</p>;
+    body = <p className="text-xs text-slate-500">{tr("Loading Google Calendar…")}</p>;
   } else if (linked && editing) {
-    body = picker ?? <p className="text-xs text-slate-500">Loading your calendars…</p>;
+    body = picker ?? <p className="text-xs text-slate-500">{tr("Loading your calendars…")}</p>;
   } else if (linked) {
     const canAdd = el.google!.target !== null;
     body = (
       <>
         <p className="text-xs text-slate-600">
-          Showing {link!.mine ? "from your Google account" : `from ${link!.by}'s Google account`}. Everyone who can open this board sees these events.
+          {tr("Showing")}{" "}{link!.mine ? tr("from your Google account") : tr("from {by}'s Google account", { by: link!.by })}{tr(". Everyone who can open this board sees these events.")}
         </p>
         <ul className="mt-1.5 flex flex-wrap gap-1.5">
           {link!.calendars.map((c) => (
@@ -207,8 +208,8 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
         </ul>
         {link!.broken && (
           <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
-            {link!.mine ? "Your Google Calendar connection expired, so its events can't show." : `${link!.by}'s Google Calendar connection expired. They can connect it again from this panel.`}
-            {link!.mine && <button className="ml-1 font-medium underline" onClick={connect}>Connect again</button>}
+            {link!.mine ? tr("Your Google Calendar connection expired, so its events can't show.") : tr("{by}'s Google Calendar connection expired. They can connect it again from this panel.", { by: link!.by })}
+            {link!.mine && <button className="ml-1 font-medium underline" onClick={connect}>{tr("Connect again")}</button>}
           </p>
         )}
         {canEdit && (
@@ -217,42 +218,42 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
               <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
                 <input type="checkbox" className="mt-0.5" checked={!!el.google!.push}
                   onChange={(e) => api.update(el.id, { google: { ...el.google!, push: e.target.checked } } as Partial<BoardElement>)} />
-                <span>Add the notes and task cards on its days to <b className="font-medium">{link!.calendarName}</b>, as all-day events
-                  {link!.mine ? " (kept up to date while you have the board open)" : ""}</span>
+                <span>{trj("Add the notes and task cards on its days to {calendar}, as all-day events", { calendar: <b className="font-medium">{link!.calendarName}</b> })}
+                  {link!.mine ? " " + tr("(kept up to date while you have the board open)") : ""}</span>
               </label>
             ) : (
-              <p className="mt-2 text-xs text-slate-500">Notes and task cards aren&apos;t added to Google Calendar.</p>
+              <p className="mt-2 text-xs text-slate-500">{tr("Notes and task cards aren't added to Google Calendar.")}</p>
             )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {link!.mine && (
-                <button className={btn} disabled={!!busy} onClick={() => { setPick(null); setEditing(true); }}>Change calendars</button>
+                <button className={btn} disabled={!!busy} onClick={() => { setPick(null); setEditing(true); }}>{tr("Change calendars")}</button>
               )}
               {el.google!.push && canAdd && (
                 <button className={btn} disabled={!!busy || !waiting || link!.broken} onClick={syncNow}>
                   {busy === "sync" ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-                  {waiting ? `Add ${waiting} change${waiting > 1 ? "s" : ""} now` : "Up to date"}
+                  {waiting ? trn(waiting, "Add {n} change now", "Add {n} changes now") : tr("Up to date")}
                 </button>
               )}
-              <button className={btn} disabled={!!busy} onClick={unlink}><Unlink size={13} /> Stop showing it</button>
+              <button className={btn} disabled={!!busy} onClick={unlink}><Unlink size={13} />{" "}{tr("Stop showing it")}</button>
             </div>
           </>
         )}
       </>
     );
   } else if (!signedIn) {
-    body = <p className="text-xs text-slate-500">Sign in to show a Google calendar here.</p>;
+    body = <p className="text-xs text-slate-500">{tr("Sign in to show a Google calendar here.")}</p>;
   } else if (!canEdit) {
-    body = <p className="text-xs text-slate-500">An editor of this board can show a Google calendar here.</p>;
+    body = <p className="text-xs text-slate-500">{tr("An editor of this board can show a Google calendar here.")}</p>;
   } else if (!cals) {
-    body = <p className="text-xs text-slate-500">Checking Google Calendar…</p>;
+    body = <p className="text-xs text-slate-500">{tr("Checking Google Calendar…")}</p>;
   } else if (!cals.available) {
-    body = <p className="text-xs text-slate-500">Google Calendar isn&apos;t set up on this server yet. The site&apos;s admin needs to turn on the Google Calendar API for its Google sign-in client.</p>;
+    body = <p className="text-xs text-slate-500">{tr("Google Calendar isn't set up on this server yet. The site's admin needs to turn on the Google Calendar API for its Google sign-in client.")}</p>;
   } else if (!cals.connected) {
     body = (
       <>
-        <p className="text-xs text-slate-600">{cals.expired ? "Your Google Calendar connection expired." : "Show the events of one of your Google calendars on this calendar, and add its notes and task cards to it."}</p>
+        <p className="text-xs text-slate-600">{cals.expired ? tr("Your Google Calendar connection expired.") : tr("Show the events of one of your Google calendars on this calendar, and add its notes and task cards to it.")}</p>
         <button className={`${primary} mt-2`} disabled={!!busy} onClick={connect}>
-          {busy === "connect" ? <Loader2 size={13} className="animate-spin" /> : null} Connect Google Calendar
+          {busy === "connect" ? <Loader2 size={13} className="animate-spin" /> : null}{" "}{tr("Connect Google Calendar")}
         </button>
       </>
     );
@@ -260,14 +261,14 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
     body = (
       <>
         {picker}
-        <p className="mt-1.5 text-[11px] text-slate-400">Connected as {cals.email ?? "your Google account"}.</p>
+        <p className="mt-1.5 text-[11px] text-slate-400">{tr("Connected as")}{" "}{cals.email ?? tr("your Google account")}.</p>
       </>
     );
   }
 
   return (
     <div className="border-t border-slate-200 bg-slate-50/70 px-4 py-3">
-      <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-slate-800"><GoogleMark /> Google Calendar</div>
+      <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-slate-800"><GoogleMark />{" "}{tr("Google Calendar")}</div>
       {body}
       {note && <p className={`mt-2 text-xs ${note.bad ? "text-rose-600" : "text-slate-600"}`}>{note.text}</p>}
     </div>

@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { FOLDER_COLORS, type FolderElement, type FolderFile } from "@/lib/board/types";
 import { canPreview, extOf, folderSummary, formatBytes, isLight, kindOfFile, KIND_COLOR, shade, type FileKind } from "@/lib/board/folder";
+import { tr } from "@/lib/i18n";
 
 const ICON: Record<FileKind, typeof FileIcon> = {
   image: FileImage, video: FileVideo, pdf: FileText, doc: FileText, sheet: FileSpreadsheet, slides: Presentation, cad: DraftingCompass,
@@ -72,7 +73,7 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
   });
 
   const saveTitle = () => {
-    const t = title.trim().slice(0, 80) || "Folder";
+    const t = title.trim().slice(0, 80) || tr("Folder");
     if (t !== el.title) onUpdate({ title: t });
     setTitle(t);
   };
@@ -97,22 +98,22 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
           <div className="min-w-0 flex-1">
             {canEdit ? (
               <input ref={titleRef} value={title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle}
-                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} aria-label="Folder name"
+                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} aria-label={tr("Folder name")}
                 className="w-full rounded-md bg-transparent px-1 py-0.5 text-lg font-semibold outline-none placeholder:opacity-60 hover:bg-black/5 focus:bg-black/10" />
             ) : (
-              <div className="truncate px-1 py-0.5 text-lg font-semibold">{el.title || "Folder"}</div>
+              <div className="truncate px-1 py-0.5 text-lg font-semibold">{el.title || tr("Folder")}</div>
             )}
             <div className="px-1 text-xs opacity-80">{folderSummary(el)}</div>
           </div>
           <div className="flex items-center gap-0.5">
-            <button className="rounded-md p-1.5 hover:bg-black/10" title="Show on the board" onClick={onLocate}><Crosshair size={16} /></button>
-            <button className="rounded-md p-1.5 hover:bg-black/10" title="Close (Esc)" onClick={onClose}><X size={16} /></button>
+            <button className="rounded-md p-1.5 hover:bg-black/10" title={tr("Show on the board")} onClick={onLocate}><Crosshair size={16} /></button>
+            <button className="rounded-md p-1.5 hover:bg-black/10" title={tr("Close (Esc)")} onClick={onClose}><X size={16} /></button>
           </div>
         </div>
         {canEdit && (
-          <div className="mt-2 flex items-center gap-1.5 px-1" role="radiogroup" aria-label="Folder color">
+          <div className="mt-2 flex items-center gap-1.5 px-1" role="radiogroup" aria-label={tr("Folder color")}>
             {FOLDER_COLORS.map((c) => (
-              <button key={c} role="radio" aria-checked={c === color} title="Folder color" onClick={() => onUpdate({ fill: c })}
+              <button key={c} role="radio" aria-checked={c === color} title={tr("Folder color")} onClick={() => onUpdate({ fill: c })}
                 className="grid h-5 w-5 place-items-center rounded-full ring-2 ring-white/70 transition hover:scale-110" style={{ background: c }}>
                 {c === color && <Check size={12} color={isLight(c) ? "#1f2937" : "#fff"} strokeWidth={3} />}
               </button>
@@ -124,24 +125,24 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2">
         {canEdit && (
           <button className="btn-primary px-3 py-1.5" onClick={() => pick.current?.click()} disabled={!!busy}>
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} Add files
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}{" "}{tr("Add files")}
           </button>
         )}
         <button className="btn-ghost border border-slate-200 px-3 py-1.5 disabled:opacity-50" disabled={!canEdit || !files.length} onClick={onDownloadAll}
-          title={canEdit ? "Download every file in one .zip" : "Only editors can download files from this board"}>
-          <Download size={15} /> Download all
+          title={canEdit ? tr("Download every file in one .zip") : tr("Only editors can download files from this board")}>
+          <Download size={15} />{" "}{tr("Download all")}
         </button>
         {files.length > 6 && (
           <label className="ml-auto flex min-w-[140px] flex-1 items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1.5 text-sm sm:max-w-[200px]">
             <Search size={14} className="text-slate-400" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a file" className="w-full bg-transparent outline-none" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Find a file")} className="w-full bg-transparent outline-none" />
           </label>
         )}
       </div>
       {busy && <div className="border-b border-slate-100 bg-brand-50 px-4 py-1.5 text-xs text-brand-700">{busy}</div>}
       {!canEdit && files.length > 0 && (
         <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50 px-4 py-1.5 text-xs text-slate-500">
-          <Lock size={12} /> You can look through this folder. Only editors of the board can download its files.
+          <Lock size={12} />{" "}{tr("You can look through this folder. Only editors of the board can download its files.")}
         </div>
       )}
 
@@ -150,8 +151,8 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
           <button disabled={!canEdit} onClick={() => pick.current?.click()}
             className="flex h-full min-h-[220px] w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-200 text-slate-500 enabled:hover:border-brand-500 enabled:hover:text-brand-700">
             <FolderOpen size={36} strokeWidth={1.5} />
-            <span className="text-sm font-medium">{canEdit ? "Drop files here, or click to choose" : "This folder is empty"}</span>
-            {canEdit && <span className="text-xs text-slate-400">Drawings, PDFs, pictures, models, spreadsheets… anything up to the board's file size limit</span>}
+            <span className="text-sm font-medium">{canEdit ? tr("Drop files here, or click to choose") : tr("This folder is empty")}</span>
+            {canEdit && <span className="text-xs text-slate-400">{tr("Drawings, PDFs, pictures, models, spreadsheets… anything up to the board's file size limit")}</span>}
           </button>
         ) : (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -159,7 +160,7 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
               const kind = kindOfFile(f), Icon = ICON[kind], aid = assetId(f.url);
               return (
                 <li key={f.id} className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-md">
-                  <button className="block w-full text-left" onClick={() => open(f)} title={canPreview(f) || (onOpenPdf && kindOfFile(f) === "pdf") ? `Open ${f.name}` : canEdit ? `Download ${f.name}` : f.name}>
+                  <button className="block w-full text-left" onClick={() => open(f)} title={canPreview(f) || (onOpenPdf && kindOfFile(f) === "pdf") ? tr("Open {name}", { name: f.name }) : canEdit ? tr("Download {name}", { name: f.name }) : f.name}>
                     <div className="relative grid aspect-[4/3] place-items-center overflow-hidden" style={{ background: `${KIND_COLOR[kind]}14` }}>
                       {kind === "image" && aid && canPreview(f) ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -179,16 +180,16 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
                   </button>
                   <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                     {canEdit && (
-                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white" title={`Download ${f.name}`} onClick={() => onDownload(f)}>
+                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white" title={tr("Download {name}", { name: f.name })} onClick={() => onDownload(f)}>
                         <Download size={14} />
                       </button>
                     )}
                     {canEdit && (confirmDelete === f.id ? (
                       <button className="rounded-md bg-red-600 px-2 py-1 text-xs font-medium text-white shadow" onClick={() => {
                         onUpdate({ files: files.filter((x) => x.id !== f.id) }); setConfirmDelete(null);
-                      }} onBlur={() => setConfirmDelete(null)} autoFocus>Remove</button>
+                      }} onBlur={() => setConfirmDelete(null)} autoFocus>{tr("Remove")}</button>
                     ) : (
-                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white hover:text-red-600" title="Remove from the folder" onClick={() => setConfirmDelete(f.id)}>
+                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white hover:text-red-600" title={tr("Remove from the folder")} onClick={() => setConfirmDelete(f.id)}>
                         <Trash2 size={14} />
                       </button>
                     ))}
@@ -198,10 +199,10 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
             })}
           </ul>
         )}
-        {query && !shown.length && <p className="py-10 text-center text-sm text-slate-500">No file matches “{query}”.</p>}
+        {query && !shown.length && <p className="py-10 text-center text-sm text-slate-500">{tr("No file matches “{query}”.", { query })}</p>}
         {dragging && (
           <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-xl border-2 border-dashed border-brand-500 bg-brand-50/90 text-brand-700">
-            <div className="flex flex-col items-center gap-1"><Upload size={28} /><span className="text-sm font-medium">Drop to add to “{el.title || "Folder"}”</span></div>
+            <div className="flex flex-col items-center gap-1"><Upload size={28} /><span className="text-sm font-medium">{tr("Drop to add to “")}{el.title || tr("Folder")}”</span></div>
           </div>
         )}
       </div>
@@ -211,8 +212,8 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
           <div className="flex items-center gap-2 px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{current.name}</span>
             <span className="text-xs text-white/60">{formatBytes(current.size)}</span>
-            {canEdit && <button className="rounded-md p-1.5 hover:bg-white/10" title="Download" onClick={() => onDownload(current)}><Download size={16} /></button>}
-            <button className="rounded-md p-1.5 hover:bg-white/10" title="Back to the folder (Esc)" onClick={() => setPreview(null)}><X size={16} /></button>
+            {canEdit && <button className="rounded-md p-1.5 hover:bg-white/10" title={tr("Download")} onClick={() => onDownload(current)}><Download size={16} /></button>}
+            <button className="rounded-md p-1.5 hover:bg-white/10" title={tr("Back to the folder (Esc)")} onClick={() => setPreview(null)}><X size={16} /></button>
           </div>
           <div className="relative flex min-h-0 flex-1 items-center justify-center p-3">
             {kindOfFile(current) === "video" ? (
@@ -223,8 +224,8 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
             )}
             {previewable.length > 1 && (
               <>
-                <button className="absolute left-2 rounded-full bg-white/10 p-2 hover:bg-white/20" title="Previous (←)" onClick={() => step(-1)}><ChevronLeft size={20} /></button>
-                <button className="absolute right-2 rounded-full bg-white/10 p-2 hover:bg-white/20" title="Next (→)" onClick={() => step(1)}><ChevronRight size={20} /></button>
+                <button className="absolute left-2 rounded-full bg-white/10 p-2 hover:bg-white/20" title={tr("Previous (←)")} onClick={() => step(-1)}><ChevronLeft size={20} /></button>
+                <button className="absolute right-2 rounded-full bg-white/10 p-2 hover:bg-white/20" title={tr("Next (→)")} onClick={() => step(1)}><ChevronRight size={20} /></button>
               </>
             )}
           </div>

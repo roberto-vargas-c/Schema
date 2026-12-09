@@ -18,8 +18,9 @@ import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
-import { bands, cells, dayNumberBand, periodLabel, today as todayOf, WEEKDAYS, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
+import { bands, cells, dayNumberBand, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
+import { tr } from "@/lib/i18n";
 
 function useImage(src: string) {
   const [img, setImg] = useState<HTMLImageElement | null>(() => (src ? peekImage(src) : null));
@@ -217,9 +218,9 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
       <Path data={fr} fillLinearGradientStartPoint={{ x: 0, y: front }} fillLinearGradientEndPoint={{ x: 0, y: h }}
         fillLinearGradientColorStops={[0, shade(color, 0.14), 1, color]} shadowColor="#0f172a" shadowOpacity={0.14} shadowBlur={8} shadowOffsetY={-2} />
       <Line points={[r, front + 1, w - r, front + 1]} stroke="#ffffff" strokeWidth={1.5} opacity={0.45} listening={false} />
-      <Text x={18} y={h - titleSize * 1.25 - 34} width={w - 36} text={el.title || "Folder"} fontSize={titleSize} fontStyle="700" fill={ink}
+      <Text x={18} y={h - titleSize * 1.25 - 34} width={w - 36} text={el.title || tr("Folder")} fontSize={titleSize} fontStyle="700" fill={ink}
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
-      <Text x={18} y={h - 30} width={w - 36} text={files.length ? folderSummary(el) : "Empty folder"} fontSize={12.5} fill={sub}
+      <Text x={18} y={h - 30} width={w - 36} text={files.length ? folderSummary(el) : tr("Empty folder")} fontSize={12.5} fill={sub}
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
     </>
   );
@@ -251,7 +252,7 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
       )}
       {order.map((wd, i) => (
         <Text key={wd} x={i * cw} y={head} width={cw} height={names} align="center" verticalAlign="middle"
-          text={(cw > 110 ? WEEKDAYS[wd].slice(0, 3) : WEEKDAYS[wd].slice(0, 1)).toUpperCase()}
+          text={(cw > 110 ? weekdayNames()[wd].slice(0, 3) : weekdayNames()[wd].slice(0, 1)).toUpperCase()}
           fontSize={names * 0.42} fontStyle="600" letterSpacing={0.5} fill={P.faint} listening={false} />
       ))}
       {days.map((c) => {
@@ -295,7 +296,7 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
               </Group>
             ))}
             {more > 0 && (
-              <Text x={7} y={band + 2 + shown.length * (chipH + 3)} height={chipH} verticalAlign="middle" text={`+${more} more`}
+              <Text x={7} y={band + 2 + shown.length * (chipH + 3)} height={chipH} verticalAlign="middle" text={tr("+{more} more", { more })}
                 fontSize={chipH * 0.58} fill={P.muted} />
             )}
           </Group>
@@ -384,7 +385,7 @@ function VideoShape({ el }: { el: VideoElement }) {
       <Rect width={el.width} height={el.height} fill="#0f172a" cornerRadius={4} />
       {video && <KImage ref={imgRef} image={video} width={el.width} height={el.height} crop={c && video.videoWidth ? {
         x: c.x * video.videoWidth, y: c.y * video.videoHeight, width: c.width * video.videoWidth, height: c.height * video.videoHeight } : undefined} />}
-      {!video && <Text text={el.name ?? "Video"} width={el.width} height={el.height} align="center" verticalAlign="middle" fill="#94a3b8" fontSize={14} listening={false} />}
+      {!video && <Text text={el.name ?? tr("Video")} width={el.width} height={el.height} align="center" verticalAlign="middle" fill="#94a3b8" fontSize={14} listening={false} />}
       <Group x={el.width / 2} y={el.height / 2} opacity={playing ? 0 : 0.92} onClick={toggle} onTap={toggle} name="video-play">
         <Ellipse radiusX={r} radiusY={r} fill="rgba(15,23,42,0.65)" stroke="white" strokeWidth={2} />
         {playing
@@ -531,7 +532,7 @@ type TextBase = { x: number; y: number; width?: number; height?: number; fontSiz
  */
 function keepTextUnscaled(group: Konva.Group, saved: Map<Konva.Text, TextBase>, sticky?: BoardElement) {
   const sx = group.scaleX() || 1, sy = group.scaleY() || 1;
-  for (const t of group.find<Konva.Text>("Text")) {
+  for (const t of group.find<Konva.Text>(tr("Text"))) {
     let b = saved.get(t);
     if (!b) {
       b = { x: t.x(), y: t.y(), width: t.getAttr("width"), height: t.getAttr("height"), fontSize: t.fontSize() };
@@ -603,7 +604,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     return (
       <Group {...common} draggable={false}>
         <Rect width={el.width} height={el.height} fill="#e2e8f0" cornerRadius={3} stroke="#cbd5e1" dash={[8, 6]} />
-        <Text text={"Private note"} width={el.width} height={el.height} align="center" verticalAlign="middle" fontSize={15} fill="#64748b" listening={false} />
+        <Text text={tr("Private note")} width={el.width} height={el.height} align="center" verticalAlign="middle" fontSize={15} fill="#64748b" listening={false} />
       </Group>
     );
   }
@@ -661,7 +662,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
             hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
           <Rect y={-30} width={Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24))} height={26} fill="rgba(0,0,0,0)" />
-          {!editing && <Text name="outside" y={-24} text={el.text || "Frame"} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
+          {!editing && <Text name="outside" y={-24} text={el.text || tr("Frame")} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
         </Group>
       );
     case "pen": {
@@ -712,9 +713,9 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           <Rect x={pad + 6} y={pad + 9} width={14} height={2.5} fill="#fff" listening={false} />
           <Rect x={pad + 6} y={pad + 14} width={14} height={2.5} fill="#fff" listening={false} />
           <Rect x={pad + 6} y={pad + 19} width={9} height={2.5} fill="#fff" listening={false} />
-          <Text x={pad} y={pad + 44} width={el.width - pad * 2} text={d.title || "Untitled document"} fontSize={18} fontStyle="700"
+          <Text x={pad} y={pad + 44} width={el.width - pad * 2} text={d.title || tr("Untitled document")} fontSize={18} fontStyle="700"
             fill={P.ink} wrap="word" ellipsis height={46} lineHeight={1.2} listening={false} />
-          <Text x={pad} y={pad + 96} width={el.width - pad * 2} height={Math.max(0, el.height - pad * 2 - 96)} text={el.text || "Double-click to write"}
+          <Text x={pad} y={pad + 96} width={el.width - pad * 2} height={Math.max(0, el.height - pad * 2 - 96)} text={el.text || tr("Double-click to write")}
             fontSize={13} lineHeight={1.45} fill={el.text ? P.muted : P.faint} wrap="word" ellipsis listening={false} />
         </Group>
       );
@@ -817,15 +818,15 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
             shadowColor="#0f172a" shadowOpacity={0.1} shadowBlur={10} shadowOffsetY={3} />
           <Rect width={6} height={el.height} fill={c.accent ?? st.color} cornerRadius={[8, 0, 0, 8]} />
           {!editing && (
-            <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || "Untitled task"} fontSize={el.fontSize ?? 16}
+            <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || tr("Untitled task")} fontSize={el.fontSize ?? 16}
               fontStyle="600" fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
           )}
           <KLabel x={18} y={el.height - 30} listening={false}>
             <Tag fill={st.bg} cornerRadius={9} />
-            <Text text={st.label} fontSize={11} padding={4} fill={st.color} fontStyle="600" />
+            <Text text={tr(st.label)} fontSize={11} padding={4} fill={st.color} fontStyle="600" />
           </KLabel>
           {c.due && (
-            <Text x={18 + st.label.length * 7 + 22} y={el.height - 26} text={`${overdue ? "⚠ " : ""}${formatDue(c.due)}`} fontSize={12}
+            <Text x={18 + tr(st.label).length * 7 + 22} y={el.height - 26} text={`${overdue ? "⚠ " : ""}${formatDue(c.due)}`} fontSize={12}
               fill={overdue ? (dark ? "#f87171" : "#dc2626") : P.muted} listening={false} />
           )}
           {c.assignee && (

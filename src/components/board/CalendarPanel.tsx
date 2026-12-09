@@ -8,6 +8,7 @@ import { CARD_STATUS } from "./ElementNode";
 import { GoogleSection } from "./GoogleCalendarSection";
 import type { GoogleLink } from "./googleCalendarClient";
 import type { BoardApi } from "./useBoard";
+import { tr } from "@/lib/i18n";
 
 /**
  * Side panel for a calendar on the board: its days as an agenda (the items on each day and the task cards due), to step
@@ -61,33 +62,33 @@ export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken,
           <div className="min-w-0 flex-1">
             <div className="truncate text-lg font-semibold text-slate-900">{periodLabel(el)}</div>
             {canEdit ? (
-              <input value={title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} placeholder="Add a name (optional)"
-                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} aria-label="Calendar name"
+              <input value={title} onChange={(e) => setTitle(e.target.value)} onBlur={saveTitle} placeholder={tr("Add a name (optional)")}
+                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} aria-label={tr("Calendar name")}
                 className="-ml-1 w-full rounded-md bg-transparent px-1 py-0.5 text-sm text-slate-600 outline-none placeholder:text-slate-400 hover:bg-slate-50 focus:bg-slate-100" />
             ) : el.title ? <div className="truncate text-sm text-slate-600">{el.title}</div> : null}
           </div>
           <div className="flex items-center gap-0.5">
-            <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="Show it on the board" onClick={onLocate}><Crosshair size={17} /></button>
-            <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title="Close (Esc)" onClick={onClose}><X size={17} /></button>
+            <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title={tr("Show it on the board")} onClick={onLocate}><Crosshair size={17} /></button>
+            <button className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100" title={tr("Close (Esc)")} onClick={onClose}><X size={17} /></button>
           </div>
         </div>
         {canEdit && <div className="mt-3 flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-lg border border-slate-200">
-            <button className="rounded-l-lg p-1.5 text-slate-600 hover:bg-slate-100" title={el.view === "week" ? "Previous week" : "Previous month"} onClick={() => step(-1)}><ChevronLeft size={17} /></button>
-            <button className={`border-x border-slate-200 px-2.5 py-1 text-xs font-medium ${showsToday ? "text-slate-400" : "text-slate-700 hover:bg-slate-100"}`} onClick={goToday} disabled={showsToday}>Today</button>
-            <button className="rounded-r-lg p-1.5 text-slate-600 hover:bg-slate-100" title={el.view === "week" ? "Next week" : "Next month"} onClick={() => step(1)}><ChevronRight size={17} /></button>
+            <button className="rounded-l-lg p-1.5 text-slate-600 hover:bg-slate-100" title={el.view === "week" ? tr("Previous week") : tr("Previous month")} onClick={() => step(-1)}><ChevronLeft size={17} /></button>
+            <button className={`border-x border-slate-200 px-2.5 py-1 text-xs font-medium ${showsToday ? "text-slate-400" : "text-slate-700 hover:bg-slate-100"}`} onClick={goToday} disabled={showsToday}>{tr("Today")}</button>
+            <button className="rounded-r-lg p-1.5 text-slate-600 hover:bg-slate-100" title={el.view === "week" ? tr("Next week") : tr("Next month")} onClick={() => step(1)}><ChevronRight size={17} /></button>
           </div>
           <div className="flex rounded-lg bg-slate-100 p-0.5">
-            <button className={seg(el.view !== "week")} onClick={() => setView("month")}>Month</button>
-            <button className={seg(el.view === "week")} onClick={() => setView("week")}>Week</button>
+            <button className={seg(el.view !== "week")} onClick={() => setView("month")}>{tr("Month")}</button>
+            <button className={seg(el.view === "week")} onClick={() => setView("week")}>{tr("Week")}</button>
           </div>
           {canEdit && (
             <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-600">
-              Week starts
+              {tr("Week starts")}
               <select className="rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs" value={el.weekStart ?? 1}
                 onChange={(e) => onChange({ weekStart: Number(e.target.value) === 0 ? 0 : 1 })}>
-                <option value={1}>Monday</option>
-                <option value={0}>Sunday</option>
+                <option value={1}>{tr("Monday")}</option>
+                <option value={0}>{tr("Sunday")}</option>
               </select>
             </label>
           )}
@@ -96,20 +97,20 @@ export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken,
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {!busy.length ? (
           <div className="mt-6 text-center text-sm text-slate-500">
-            <p className="font-medium text-slate-700">Nothing on these days yet</p>
-            <p className="mt-1">{canEdit ? "Drag sticky notes, task cards or pictures onto a day. A task card dropped on a day takes it as its due date, and cards due anywhere on the board show on their day." : "Items put on its days and task cards due show here."}</p>
+            <p className="font-medium text-slate-700">{tr("Nothing on these days yet")}</p>
+            <p className="mt-1">{canEdit ? tr("Drag sticky notes, task cards or pictures onto a day. A task card dropped on a day takes it as its due date, and cards due anywhere on the board show on their day.") : tr("Items put on its days and task cards due show here.")}</p>
           </div>
         ) : (
           <ol className="space-y-3">
             {busy.map((d) => (
               <li key={d.day}>
                 <div className={`mb-1 text-xs font-semibold uppercase tracking-wide ${d.day === now ? "text-brand-700" : "text-slate-500"}`}>
-                  {shortDay(d.day)}{d.day === now ? " · Today" : ""}
+                  {shortDay(d.day)}{d.day === now ? " " + tr("· Today") : ""}
                 </div>
                 <ul className="space-y-1">
                   {d.google.map((g) => (
                     <li key={`g-${g.id}`}>
-                      <a href={g.link} target="_blank" rel="noopener noreferrer" title="Open in Google Calendar"
+                      <a href={g.link} target="_blank" rel="noopener noreferrer" title={tr("Open in Google Calendar")}
                         className="flex w-full items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-2.5 py-1.5 text-left text-sm hover:bg-blue-50">
                         <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ background: g.color || "#1a73e8" }} title={g.calendar} />
                         {g.time && <span className="shrink-0 tabular-nums text-xs text-slate-500">{g.time}</span>}
@@ -127,7 +128,7 @@ export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken,
                           {card ? <SquareKanban size={15} className="shrink-0" style={{ color: st!.color }} />
                             : <span className="h-3.5 w-3.5 shrink-0 rounded-sm border border-black/10" style={{ background: e.type === "sticky" ? e.fill : "#e2e8f0" }} />}
                           <span className={`min-w-0 flex-1 truncate ${card?.status === "done" ? "text-slate-400 line-through" : "text-slate-800"}`}>{itemLabel(e)}</span>
-                          {st && <span className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium" style={{ color: st.color, background: st.bg }}>{st.label}</span>}
+                          {st && <span className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium" style={{ color: st.color, background: st.bg }}>{tr(st.label)}</span>}
                         </button>
                       </li>
                     );
@@ -137,10 +138,10 @@ export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken,
                     return (
                       <li key={c.id}>
                         <button className="flex w-full items-center gap-2 rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-left text-sm hover:bg-slate-50" onClick={() => onShow(c.id)}
-                          title="A task card due this day, elsewhere on the board">
+                          title={tr("A task card due this day, elsewhere on the board")}>
                           <SquareKanban size={15} className="shrink-0" style={{ color: st.color }} />
                           <span className={`min-w-0 flex-1 truncate ${c.done ? "text-slate-400 line-through" : "text-slate-800"}`}>{c.text}</span>
-                          <span className="shrink-0 text-[11px] text-slate-500">due</span>
+                          <span className="shrink-0 text-[11px] text-slate-500">{tr("due")}</span>
                         </button>
                       </li>
                     );

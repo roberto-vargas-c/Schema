@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BoardElement } from "@/lib/board/types";
 import { TrimBar, trimRange, type Trim } from "./VideoTrim";
+import { tr } from "@/lib/i18n";
 
 export type CropBox = { x: number; y: number; width: number; height: number };
 type Box = CropBox;
@@ -92,8 +93,8 @@ export function CropDialog({ el, onApply, onClose }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={onClose}>
       <div className="card flex max-w-[92vw] flex-col gap-3 p-4" onPointerDown={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mr-auto font-semibold">{isVideo ? "Crop and trim video" : "Crop image"}</h2>
-          {([["Free", null], ["1:1", 1], ["4:3", 4 / 3], ["16:9", 16 / 9], ["3:4", 3 / 4]] as const).map(([label, r]) => (
+          <h2 className="mr-auto font-semibold">{isVideo ? tr("Crop and trim video") : tr("Crop image")}</h2>
+          {([[tr("Free"), null], ["1:1", 1], ["4:3", 4 / 3], ["16:9", 16 / 9], ["3:4", 3 / 4]] as const).map(([label, r]) => (
             <button key={label} onClick={() => setAspect(r)}
               className={`rounded-md px-2 py-1 text-sm ${ratio === r ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>{label}</button>
           ))}
@@ -131,7 +132,7 @@ export function CropDialog({ el, onApply, onClose }: {
         </div>
         {isVideo && duration > 0 && range && (
           <div className="flex items-start gap-2">
-            <button className="btn-outline mt-0.5 shrink-0 px-2 py-1 text-sm" onClick={preview} title="Play the kept part">{previewing ? "Pause" : "Play"}</button>
+            <button className="btn-outline mt-0.5 shrink-0 px-2 py-1 text-sm" onClick={preview} title={tr("Play the kept part")}>{previewing ? tr("Pause") : tr("Play")}</button>
             <div className="min-w-0 flex-1">
               <TrimBar duration={duration} start={range.start} end={range.end} time={time}
                 onChange={(start, end) => { videoRef.current?.pause(); setRange({ start, end }); }}
@@ -140,10 +141,10 @@ export function CropDialog({ el, onApply, onClose }: {
           </div>
         )}
         <div className="flex items-center gap-2">
-          <button className="btn-ghost" onClick={() => { setBox(FULL); setRatio(null); if (duration) setRange({ start: 0, end: duration }); }} disabled={full && !trimmed}>Reset</button>
+          <button className="btn-ghost" onClick={() => { setBox(FULL); setRatio(null); if (duration) setRange({ start: 0, end: duration }); }} disabled={full && !trimmed}>{tr("Reset")}</button>
           <div className="ml-auto flex gap-2">
-            <button className="btn-outline" onClick={onClose}>Cancel</button>
-            <button className="btn-primary" onClick={() => onApply(full ? undefined : box, trimmed && range ? { start: round(range.start), end: round(range.end) } : undefined)}>Apply</button>
+            <button className="btn-outline" onClick={onClose}>{tr("Cancel")}</button>
+            <button className="btn-primary" onClick={() => onApply(full ? undefined : box, trimmed && range ? { start: round(range.start), end: round(range.end) } : undefined)}>{tr("Apply")}</button>
           </div>
         </div>
       </div>

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Globe, Plus, Sigma } from "lucide-react";
 import { addMcpServer } from "@/app/actions/mcp";
+import { tr } from "@/lib/i18n";
 
 /**
  * Public MCP servers that work without an account, so the board chat can do more in one click. Each is checked when added,
@@ -32,9 +33,9 @@ export function SuggestedServers({ wid, have }: { wid: string; have: string[] })
       fd.set("name", s.name); fd.set("url", s.url);
       try {
         const r = await addMcpServer(wid, undefined, fd);
-        setMsg(r?.error ? { ok: false, text: r.error } : { ok: true, text: r?.ok ?? `Added ${s.name}.` });
+        setMsg(r?.error ? { ok: false, text: tr(r.error) } : { ok: true, text: r?.ok ? tr(r.ok) : tr("Added {name}.", { name: s.name }) });
       } catch (e) {
-        setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't add it." });
+        setMsg({ ok: false, text: e instanceof Error ? e.message : tr("Couldn't add it.") });
       } finally {
         setBusy(null);
       }
@@ -42,17 +43,17 @@ export function SuggestedServers({ wid, have }: { wid: string; have: string[] })
   };
   return (
     <section className="space-y-2">
-      <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Suggested, no account needed</div>
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-400">{tr("Suggested, no account needed")}</div>
       <ul className="grid gap-3 sm:grid-cols-2">
         {left.map((s) => (
           <li key={s.url} className="card flex items-start gap-3 p-4">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700"><s.icon size={18} /></span>
             <div className="min-w-0 flex-1">
-              <div className="font-medium">{s.name} <span className="text-xs font-normal text-slate-500">by {s.by}</span></div>
-              <p className="text-sm text-slate-600">{s.blurb}</p>
+              <div className="font-medium">{tr(s.name)} <span className="text-xs font-normal text-slate-500">{tr("by {by}", { by: s.by })}</span></div>
+              <p className="text-sm text-slate-600">{tr(s.blurb)}</p>
             </div>
             <button type="button" className="btn-outline shrink-0 px-2.5 py-1 text-sm" disabled={pending} onClick={() => add(s)}>
-              <Plus size={14} /> {busy === s.url ? "Adding…" : "Add"}
+              <Plus size={14} /> {busy === s.url ? tr("Adding…") : tr("Add")}
             </button>
           </li>
         ))}

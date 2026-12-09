@@ -11,15 +11,20 @@ import { sans, mono } from "@/components/landing/fonts";
 import styles from "@/components/landing/landing.module.css";
 import { currentUser } from "@/lib/session";
 import { shareMeta } from "@/lib/shareMeta";
+import { getT, initI18n, tr } from "@/lib/i18n/server";
 
-export const metadata: Metadata = shareMeta(
-  "Schematrace — trace the idea",
-  "A quiet canvas for sketches, schemas and the first stroke of a building.",
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT();
+  return shareMeta(
+  t("Schematrace — trace the idea"),
+  t("A quiet canvas for sketches, schemas and the first stroke of a building."),
 );
+}
 
-const DRAWN_FOR = ["Architecture studios", "Interior design", "Landscape", "Urban design", "Design schools", "Client workshops"];
+const DRAWN_FOR = () => [tr("Architecture studios"), tr("Interior design"), tr("Landscape"), tr("Urban design"), tr("Design schools"), tr("Client workshops")];
 
 export default async function Home() {
+  await initI18n();
   if (await currentUser()) redirect("/w");
   return (
     <div className={`${styles.page} ${sans.variable} ${mono.variable}`}>
@@ -29,67 +34,67 @@ export default async function Home() {
         {/* Hero: unchanged from the one-screen page. */}
         <section className={styles.main}>
           <div>
-            <p className={styles.eyebrow}>Concept</p>
-            <h1 className={styles.title}>Trace<br /><em>the idea.</em></h1>
+            <p className={styles.eyebrow}>{tr("Concept")}</p>
+            <h1 className={styles.title}>{tr("Trace")}<br /><em>{tr("the idea.")}</em></h1>
             <p className={styles.lede}>
-              A quiet canvas for sketches, schemas and the first stroke of a building. Lay one idea over another, together.
+              {tr("A quiet canvas for sketches, schemas and the first stroke of a building. Lay one idea over another, together.")}
             </p>
             <div className={styles.actions}>
-              <Link className={styles.cta} href="/signup">Start tracing <span aria-hidden>→</span></Link>
-              <Link className={styles.link} href="/features">See the features</Link>
+              <Link className={styles.cta} href="/signup">{tr("Start tracing")}{" "}<span aria-hidden>→</span></Link>
+              <Link className={styles.link} href="/features">{tr("See the features")}</Link>
             </div>
           </div>
 
           <figure className={styles.sheet}>
             <span className={styles.tape} aria-hidden />
             <TraceSketch />
-            <figcaption className={styles.sheetMeta}>Line · n.t.s.</figcaption>
+            <figcaption className={styles.sheetMeta}>{tr("Line · n.t.s.")}</figcaption>
           </figure>
         </section>
 
         {/* Who it's for, set like a drawing's title block. */}
-        <section className={styles.wrap} aria-label="Drawn for">
+        <section className={styles.wrap} aria-label={tr("Drawn for")}>
           <div className={styles.titleBlock}>
-            <span className={styles.titleBlockLabel}>Drawn for</span>
-            <ul>{DRAWN_FOR.map((d) => <li key={d}>{d}</li>)}</ul>
+            <span className={styles.titleBlockLabel}>{tr("Drawn for")}</span>
+            <ul>{DRAWN_FOR().map((d) => <li key={d}>{d}</li>)}</ul>
           </div>
         </section>
 
         <Feature
-          sheet="Sketch"
-          title={<>Pencil, liner, marker.<br /><em>Like on paper.</em></>}
-          body="Draw the way you would on a roll of trace: a grainy pencil, a fine liner, a felt marker and a highlighter, in any color from the palette or the wheel. Hold Shift for a straight line, and the eraser takes back what you don't want."
-          points={["Pencil, liner, marker, highlighter and eraser", "Color wheel and eyedropper", "Smart guides snap items into line"]}
-          shot={{ src: "/landing/clips/draw.webp", clip: "/landing/clips/draw", alt: "Sketching a house with the pencil, a tree with the marker and a ground line with the fine liner, then adding a sticky note with an arrow to the door", caption: "Pens · 1:1" }}
+          sheet={tr("Sketch")}
+          title={<>{tr("Pencil, liner, marker.")}<br /><em>{tr("Like on paper.")}</em></>}
+          body={tr("Draw the way you would on a roll of trace: a grainy pencil, a fine liner, a felt marker and a highlighter, in any color from the palette or the wheel. Hold Shift for a straight line, and the eraser takes back what you don't want.")}
+          points={[tr("Pencil, liner, marker, highlighter and eraser"), tr("Color wheel and eyedropper"), tr("Smart guides snap items into line")]}
+          shot={{ src: "/landing/clips/draw.webp", clip: "/landing/clips/draw", alt: tr("Sketching a house with the pencil, a tree with the marker and a ground line with the fine liner, then adding a sticky note with an arrow to the door"), caption: tr("Pens · 1:1") }}
         />
 
         <Feature
           flip
-          sheet="Overlay"
-          title={<>Lay one plan<br /><em>over another.</em></>}
-          body="Select two plans and Tracing paper stacks them at the same real scale, each in its own color on see-through paper. Slide the opacity, nudge the top sheet into place, or add a sheet of yellow trace to sketch the next move."
-          points={["Overlay at real scale", "A color and opacity per layer", "Side by side in one click"]}
-          shot={{ src: "/landing/clips/trace.webp", clip: "/landing/clips/trace", alt: "Two floor plan options overlaid in red and blue with Tracing paper, faded, then sketched over on a sheet of yellow trace", caption: "Ground floor · 1:100" }}
-          more={{ href: "/extensions#tracing-paper", label: "Tracing paper" }}
+          sheet={tr("Overlay")}
+          title={<>{tr("Lay one plan")}<br /><em>{tr("over another.")}</em></>}
+          body={tr("Select two plans and Tracing paper stacks them at the same real scale, each in its own color on see-through paper. Slide the opacity, nudge the top sheet into place, or add a sheet of yellow trace to sketch the next move.")}
+          points={[tr("Overlay at real scale"), tr("A color and opacity per layer"), tr("Side by side in one click")]}
+          shot={{ src: "/landing/clips/trace.webp", clip: "/landing/clips/trace", alt: tr("Two floor plan options overlaid in red and blue with Tracing paper, faded, then sketched over on a sheet of yellow trace"), caption: tr("Ground floor · 1:100") }}
+          more={{ href: "/extensions#tracing-paper", label: tr("Tracing paper") }}
         />
 
         <Feature
-          sheet="Program"
-          title={<>From brief<br /><em>to program.</em></>}
-          body="Paste the room program and every room becomes a bubble sized to its area at the board's scale. Link them as must be next to, nice to be near or keep apart, then send the program and its adjacencies to Keystone to lay out the massing."
-          points={["Bubbles sized to real area", "Three kinds of adjacency", "Send to Keystone"]}
-          shot={{ src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: "A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart", caption: "Brief" }}
-          more={{ href: "/extensions#bubble-diagram", label: "Bubble diagram" }}
+          sheet={tr("Program")}
+          title={<>{tr("From brief")}<br /><em>{tr("to program.")}</em></>}
+          body={tr("Paste the room program and every room becomes a bubble sized to its area at the board's scale. Link them as must be next to, nice to be near or keep apart, then send the program and its adjacencies to Keystone to lay out the massing.")}
+          points={[tr("Bubbles sized to real area"), tr("Three kinds of adjacency"), tr("Send to Keystone")]}
+          shot={{ src: "/landing/clips/bubbles.webp", clip: "/landing/clips/bubbles", alt: tr("A room program typed into the Bubble diagram panel becomes bubbles sized by area, then linked as must be next to, nice to be near and keep apart"), caption: tr("Brief") }}
+          more={{ href: "/extensions#bubble-diagram", label: tr("Bubble diagram") }}
         />
 
         <Feature
           flip
-          sheet="Review"
-          title={<>Pin it up.<br /><em>Talk it through.</em></>}
-          body="Put the sheets up as a crit wall, stamp each one Approved, Revise or Question with a note, and keep a decision log of every verdict. Then present the wall frame by frame, with everyone following along."
-          points={["Stamps with notes", "A decision log that keeps every verdict", "Present to everyone"]}
-          shot={{ src: "/landing/clips/crit.webp", clip: "/landing/clips/crit", alt: "Three plan options pinned up as a crit wall and stamped Revise, Question and Approved, filling the decision log", caption: "Crit" }}
-          more={{ href: "/extensions#crit-wall", label: "Crit wall" }}
+          sheet={tr("Review")}
+          title={<>{tr("Pin it up.")}<br /><em>{tr("Talk it through.")}</em></>}
+          body={tr("Put the sheets up as a crit wall, stamp each one Approved, Revise or Question with a note, and keep a decision log of every verdict. Then present the wall frame by frame, with everyone following along.")}
+          points={[tr("Stamps with notes"), tr("A decision log that keeps every verdict"), tr("Present to everyone")]}
+          shot={{ src: "/landing/clips/crit.webp", clip: "/landing/clips/crit", alt: tr("Three plan options pinned up as a crit wall and stamped Revise, Question and Approved, filling the decision log"), caption: tr("Crit") }}
+          more={{ href: "/extensions#crit-wall", label: tr("Crit wall") }}
         />
 
 
@@ -97,22 +102,21 @@ export default async function Home() {
         <section className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.sectionHead}>
-              <p className={styles.eyebrow}>Together</p>
-              <h2 className={styles.h2}>The whole studio <em>on one sheet.</em></h2>
+              <p className={styles.eyebrow}>{tr("Together")}</p>
+              <h2 className={styles.h2}>{tr("The whole studio")}{" "}<em>{tr("on one sheet.")}</em></h2>
               <p className={styles.body}>
-                Partners, juniors, consultants and the client can all be on the board at once. See who is where, follow
-                their view, and keep the conversation pinned to the drawing it is about.
+                {tr("Partners, juniors, consultants and the client can all be on the board at once. See who is where, follow their view, and keep the conversation pinned to the drawing it is about.")}
               </p>
             </div>
             <div className={styles.split}>
-              <Shot src="/landing/clips/together.webp" clip="/landing/clips/together" alt="A colleague's named cursor adds a sticky note live while a comment is pinned to another note" caption="Crit notes · live" tilt="right" />
+              <Shot src="/landing/clips/together.webp" clip="/landing/clips/together" alt={tr("A colleague's named cursor adds a sticky note live while a comment is pinned to another note")} caption={tr("Crit notes · live")} tilt="right" />
               <ul className={styles.miniGrid}>
-                <Mini title="Live cursors" text="Names on every pointer, and highlights of what others have selected." />
-                <Mini title="Comments" text="Pinned to the canvas, with replies and resolve." />
-                <Mini title="Follow and present" text="Follow a colleague, or bring everyone to your view." />
-                <Mini title="Voting and timer" text="Run a vote, hide results until the end, keep time." />
-                <Mini title="Private mode" text="Notes stay face down until the facilitator reveals them." />
-                <Mini title="Version history" text="A snapshot every ten minutes, and named versions." />
+                <Mini title={tr("Live cursors")} text={tr("Names on every pointer, and highlights of what others have selected.")} />
+                <Mini title={tr("Comments")} text={tr("Pinned to the canvas, with replies and resolve.")} />
+                <Mini title={tr("Follow and present")} text={tr("Follow a colleague, or bring everyone to your view.")} />
+                <Mini title={tr("Voting and timer")} text={tr("Run a vote, hide results until the end, keep time.")} />
+                <Mini title={tr("Private mode")} text={tr("Notes stay face down until the facilitator reveals them.")} />
+                <Mini title={tr("Version history")} text={tr("A snapshot every ten minutes, and named versions.")} />
               </ul>
             </div>
           </div>
@@ -122,8 +126,8 @@ export default async function Home() {
         <section className={styles.section} id="use-cases">
           <div className={styles.wrap}>
             <div className={styles.sectionHead}>
-              <p className={styles.eyebrow}>Use cases</p>
-              <h2 className={styles.h2}>One board, <em>every stage.</em></h2>
+              <p className={styles.eyebrow}>{tr("Use cases")}</p>
+              <h2 className={styles.h2}>{tr("One board,")}{" "}<em>{tr("every stage.")}</em></h2>
             </div>
             <UseCases />
           </div>
@@ -133,14 +137,14 @@ export default async function Home() {
         <section className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.sectionHead}>
-              <p className={styles.eyebrow}>Connections</p>
-              <h2 className={styles.h2}>Works with <em>what you have.</em></h2>
+              <p className={styles.eyebrow}>{tr("Connections")}</p>
+              <h2 className={styles.h2}>{tr("Works with")}{" "}<em>{tr("what you have.")}</em></h2>
             </div>
             <ul className={styles.cards}>
-              <Card icon={<FileUp size={20} />} title="PDF plans at scale" text="Import a PDF and every page becomes a locked sheet. Enter its drawing scale and measure straight away." />
-              <Card icon={<Layers size={20} />} title="Bring your Miro boards" text="Import a whole Miro board with notes, shapes, frames, pictures and connectors where they were." />
-              <Card icon={<Box size={20} />} title="Keystone in 3D" text="Live Keystone models on the board to turn and zoom, and sheets sent from Keystone in a frame of their own." />
-              <Card icon={<FileDown size={20} />} title="Print at paper size" text="Export frames as PDF pages at their original paper size and scale, or the board as PNG." />
+              <Card icon={<FileUp size={20} />} title={tr("PDF plans at scale")} text={tr("Import a PDF and every page becomes a locked sheet. Enter its drawing scale and measure straight away.")} />
+              <Card icon={<Layers size={20} />} title={tr("Bring your Miro boards")} text={tr("Import a whole Miro board with notes, shapes, frames, pictures and connectors where they were.")} />
+              <Card icon={<Box size={20} />} title={tr("Keystone in 3D")} text={tr("Live Keystone models on the board to turn and zoom, and sheets sent from Keystone in a frame of their own.")} />
+              <Card icon={<FileDown size={20} />} title={tr("Print at paper size")} text={tr("Export frames as PDF pages at their original paper size and scale, or the board as PNG.")} />
             </ul>
           </div>
         </section>
@@ -148,12 +152,12 @@ export default async function Home() {
         {/* Closing call to action */}
         <section className={styles.wrap}>
           <div className={styles.closing}>
-            <p className={styles.eyebrow}>Next</p>
-            <h2 className={styles.h2}>Pin up <em>your first sheet.</em></h2>
-            <p className={styles.body}>Make a workspace, invite the studio, and trace the idea together.</p>
+            <p className={styles.eyebrow}>{tr("Next")}</p>
+            <h2 className={styles.h2}>{tr("Pin up")}{" "}<em>{tr("your first sheet.")}</em></h2>
+            <p className={styles.body}>{tr("Make a workspace, invite the studio, and trace the idea together.")}</p>
             <div className={styles.actions}>
-              <Link className={styles.cta} href="/signup">Start tracing <span aria-hidden>→</span></Link>
-              <Link className={styles.link} href="/login">I have an account</Link>
+              <Link className={styles.cta} href="/signup">{tr("Start tracing")}{" "}<span aria-hidden>→</span></Link>
+              <Link className={styles.link} href="/login">{tr("I have an account")}</Link>
             </div>
           </div>
         </section>
@@ -183,7 +187,7 @@ function Feature({ sheet, title, body, points, shot, flip, more }: {
           <ul className={styles.points}>{points.map((p) => <li key={p}>{p}</li>)}</ul>
           {more && (
             <Link className={styles.more} href={more.href}>
-              More on {more.label} <ArrowRight size={14} aria-hidden />
+              {tr("More on {label}", { label: more.label })}{" "}<ArrowRight size={14} aria-hidden />
             </Link>
           )}
         </div>

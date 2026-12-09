@@ -4,6 +4,7 @@ import { createContext, useContext, useMemo, useState, useTransition } from "rea
 import { useRouter } from "next/navigation";
 import { Folder, FolderLock, LayoutGrid, Search, Users, X } from "lucide-react";
 import { setMemberAccess } from "@/app/actions/workspace";
+import { tr } from "@/lib/i18n";
 
 export type AccessCatalog = {
   folders: { id: string; name: string }[];
@@ -27,8 +28,8 @@ export function accessSummary(v: MemberAccessValue) {
     v.folderIds.length ? plural(v.folderIds.length, "folder", "folders") : "",
     v.boardIds.length ? plural(v.boardIds.length, "board", "boards") : "",
   ].filter(Boolean).join(", ");
-  if (v.restricted) return picked ? `Only ${picked}` : "Only their own and team boards";
-  return picked ? `All boards + ${picked}` : "All workspace boards";
+  if (v.restricted) return picked ? tr("Only {picked}", { picked }) : tr("Only their own and team boards");
+  return picked ? tr("All boards + {picked}", { picked }) : tr("All workspace boards");
 }
 
 /** The access button on a member's row; opens the picker of folders and boards. */
@@ -40,7 +41,7 @@ export function MemberAccessButton({ memberId, name, initial, editable }: {
   const Icon = initial.restricted ? FolderLock : LayoutGrid;
   if (!editable) {
     return (
-      <span className="flex items-center gap-1 text-xs text-slate-500" title="Which folders and boards they can open">
+      <span className="flex items-center gap-1 text-xs text-slate-500" title={tr("Which folders and boards they can open")}>
         <Icon size={12} /> {label}
       </span>
     );
@@ -48,7 +49,7 @@ export function MemberAccessButton({ memberId, name, initial, editable }: {
   return (
     <>
       <button type="button" className={`btn-ghost py-1 text-xs ${initial.restricted ? "text-brand-700" : "text-slate-600"}`}
-        title="Choose which folders and boards they can open" onClick={() => setOpen(true)}>
+        title={tr("Choose which folders and boards they can open")} onClick={() => setOpen(true)}>
         <Icon size={14} /> {label}
       </button>
       {open && <MemberAccessDialog memberId={memberId} name={name} initial={initial} onClose={() => setOpen(false)} />}
@@ -94,7 +95,7 @@ function MemberAccessDialog({ memberId, name, initial, onClose }: {
   const save = () => start(async () => {
     setError(null);
     const r = await setMemberAccess(memberId, { restricted, folderIds: [...folderIds], boardIds: [...boardIds] });
-    if (r?.error) { setError(r.error); return; }
+    if (r?.error) { setError(tr(r.error)); return; }
     router.refresh();
     onClose();
   });
@@ -102,30 +103,30 @@ function MemberAccessDialog({ memberId, name, initial, onClose }: {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div className="card flex max-h-[90vh] w-full max-w-xl flex-col p-0" onClick={(e) => e.stopPropagation()}
-        role="dialog" aria-modal="true" aria-label={`Folders and boards ${name} can open`}>
+        role="dialog" aria-modal="true" aria-label={tr("Folders and boards {name} can open", { name })}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold">What {name} can open</h2>
-            <p className="text-sm text-slate-500">Pick folders and boards for them, no team needed.</p>
+            <h2 className="text-lg font-semibold">{tr("What {name} can open", { name })}</h2>
+            <p className="text-sm text-slate-500">{tr("Pick folders and boards for them, no team needed.")}</p>
           </div>
-          <button type="button" className="btn-ghost p-1" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          <button type="button" className="btn-ghost p-1" onClick={onClose} aria-label={tr("Close")}><X size={18} /></button>
         </div>
 
         <div className="space-y-2 border-b border-slate-100 p-5">
           <label className="flex cursor-pointer items-start gap-2 text-sm">
             <input type="radio" name="scope" className="mt-1" checked={!restricted} onChange={() => setRestricted(false)} />
-            <span><b className="font-medium">Every board shared with the workspace</b>, plus the ones picked below</span>
+            <span><b className="font-medium">{tr("Every board shared with the workspace")}</b>{tr(", plus the ones picked below")}</span>
           </label>
           <label className="flex cursor-pointer items-start gap-2 text-sm">
             <input type="radio" name="scope" className="mt-1" checked={restricted} onChange={() => setRestricted(true)} />
-            <span><b className="font-medium">Only the folders and boards picked below</b>, plus boards they made and their teams&apos; boards</span>
+            <span><b className="font-medium">{tr("Only the folders and boards picked below")}</b>{tr(", plus boards they made and their teams' boards")}</span>
           </label>
         </div>
 
         <div className="flex items-center gap-2 px-5 pt-4">
           <div className="relative flex-1">
             <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search folders and boards" className="input py-1.5 pl-8" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search folders and boards")} className="input py-1.5 pl-8" />
           </div>
           <span className="shrink-0 text-xs text-slate-500">
             {plural(folderIds.size, "folder", "folders")} · {plural(boardIds.size, "board", "boards")}
@@ -134,7 +135,7 @@ function MemberAccessDialog({ memberId, name, initial, onClose }: {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
           {groups.length === 0 && (
-            <p className="py-6 text-center text-sm text-slate-500">{query ? "Nothing matches that search." : "No folders or boards yet."}</p>
+            <p className="py-6 text-center text-sm text-slate-500">{query ? tr("Nothing matches that search.") : tr("No folders or boards yet.")}</p>
           )}
           <ul className="space-y-3">
             {groups.map(({ folder, boards: list }) => {
@@ -146,10 +147,10 @@ function MemberAccessDialog({ memberId, name, initial, onClose }: {
                       <input type="checkbox" checked={folderOn} onChange={() => toggle(folderIds, folder.id, setFolderIds)} />
                       <Folder size={15} className="text-brand-600" />
                       <span className="min-w-0 flex-1 truncate">{folder.name}</span>
-                      <span className="text-xs font-normal text-slate-400">{folderOn ? "whole folder" : plural(boards.filter((b) => b.folderId === folder.id).length, "board", "boards")}</span>
+                      <span className="text-xs font-normal text-slate-400">{folderOn ? tr("whole folder") : plural(boards.filter((b) => b.folderId === folder.id).length, "board", "boards")}</span>
                     </label>
                   ) : (
-                    <div className="px-1 py-1 text-xs font-medium uppercase tracking-wide text-slate-400">Not in a folder</div>
+                    <div className="px-1 py-1 text-xs font-medium uppercase tracking-wide text-slate-400">{tr("Not in a folder")}</div>
                   )}
                   {list.length > 0 && (
                     <ul className={folder ? "ml-6 border-l border-slate-100 pl-2" : ""}>
@@ -174,10 +175,10 @@ function MemberAccessDialog({ memberId, name, initial, onClose }: {
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 p-4">
           <p className="min-w-0 flex-1 text-xs text-slate-500">
             {error ? <span className="text-rose-600">{error}</span>
-              : "A folder includes the boards added to it later. Private boards stay with their owner. Their role still decides if they can edit."}
+              : tr("A folder includes the boards added to it later. Private boards stay with their owner. Their role still decides if they can edit.")}
           </p>
-          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn-primary" disabled={pending} onClick={save}>{pending ? "Saving…" : "Save"}</button>
+          <button type="button" className="btn-ghost" onClick={onClose}>{tr("Cancel")}</button>
+          <button type="button" className="btn-primary" disabled={pending} onClick={save}>{pending ? tr("Saving…") : tr("Save")}</button>
         </div>
       </div>
     </div>

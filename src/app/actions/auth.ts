@@ -12,7 +12,7 @@ import { verifiedDomainFor } from "@/lib/auth/domains";
 import { sendMail, APP_URL } from "@/lib/mail";
 import { PRODUCT_NAME } from "@/lib/brand";
 
-import { randomColor } from "@/lib/auth/users";
+import { personalWorkspaceName, randomColor } from "@/lib/auth/users";
 
 /** Compared against when there's no password, so failed logins take the same time either way. */
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
@@ -60,7 +60,7 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
   });
   // Every new account gets a personal workspace.
   await db.workspace.create({
-    data: { name: `${name.split(" ")[0]}'s workspace`, members: { create: { userId: user.id, role: "OWNER" } } },
+    data: { name: await personalWorkspaceName(name), members: { create: { userId: user.id, role: "OWNER" } } },
   });
   // Joining a company workspace by domain waits until the email is confirmed.
   await sendVerification(user);

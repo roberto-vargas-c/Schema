@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pipette } from "lucide-react";
 import { rememberColors } from "./boardColors";
+import { tr } from "@/lib/i18n";
 
 // ── Color math ──
 function hexToRgb(hex: string) {
@@ -128,19 +129,19 @@ export function ColorWheel({ value, onChange }: { value: string; onChange: (hex:
         <div className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow ring-1 ring-black/30"
           style={{ left: knob.x, top: knob.y, background: hsvToHex(hsv.h, hsv.s, hsv.v) }} />
       </div>
-      <input type="range" min={0} max={100} value={Math.round(hsv.v * 100)} aria-label="Brightness"
+      <input type="range" min={0} max={100} value={Math.round(hsv.v * 100)} aria-label={tr("Brightness")}
         onChange={(e) => commit(hsv.h, hsv.s, Number(e.target.value) / 100)}
         className="w-full" style={{ accentColor: hsvToHex(hsv.h, hsv.s, Math.max(hsv.v, 0.3)) }} />
       <div className="flex items-center gap-1.5">
         <span className="h-7 w-7 shrink-0 rounded-md border border-slate-200" style={{ background: hsvToHex(hsv.h, hsv.s, hsv.v) }} />
-        <input className="input h-7 min-w-0 flex-1 px-2 py-0 font-mono text-xs" value={hex} aria-label="Hex color"
+        <input className="input h-7 min-w-0 flex-1 px-2 py-0 font-mono text-xs" value={hex} aria-label={tr("Hex color")}
           onChange={(e) => {
             setHex(e.target.value);
             const rgb = hexToRgb(e.target.value);
             if (rgb) { const c = rgbToHsv(rgb.r, rgb.g, rgb.b); setHsv(c); onChange(toHex(rgb.r, rgb.g, rgb.b)); }
           }} />
         <button className={`btn-ghost h-7 w-7 shrink-0 p-0 ${sampling ? "bg-brand-50 text-brand-700" : ""}`}
-          title={hasDropper ? "Pick a color from the screen" : "Pick a color from the board"} onClick={dropper}><Pipette size={15} /></button>
+          title={hasDropper ? tr("Pick a color from the screen") : tr("Pick a color from the board")} onClick={dropper}><Pipette size={15} /></button>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 import {
   makeElement, STICKY_COLORS, type BoardElement, type ConnectorElement, type ShapeElement, type TopicElement,
 } from "@/lib/board/types";
+import { tr } from "@/lib/i18n";
 
 type Pt = { x: number; y: number };
 const PALETTE = ["#0f8573", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#ca8a04"];
@@ -41,7 +42,7 @@ export function layoutClusters(
 
 /** A text block with the summary, placed at `at`. */
 export function summaryElement(s: { title: string; points: string[]; next_steps: string[] }, at: Pt) {
-  const lines = [s.title, "", ...s.points.map((p) => `• ${p}`), ...(s.next_steps.length ? ["", "Next steps", ...s.next_steps.map((p) => `→ ${p}`)] : [])];
+  const lines = [s.title, "", ...s.points.map((p) => `• ${p}`), ...(s.next_steps.length ? ["", tr("Next steps"), ...s.next_steps.map((p) => `→ ${p}`)] : [])];
   const width = 460;
   // Rough height: wrapped lines at ~52 characters per line, 16px text.
   const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0);
@@ -50,7 +51,7 @@ export function summaryElement(s: { title: string; points: string[]; next_steps:
 
 /** A text block with an answer from Ask: the question, the answer, and which MCP servers it came from. */
 export function answerElement(a: { question: string; answer: string; sources: string[] }, at: Pt) {
-  const lines = [a.question, "", ...a.answer.split("\n"), ...(a.sources.length ? ["", `From: ${a.sources.join(", ")}`] : [])];
+  const lines = [a.question, "", ...a.answer.split("\n"), ...(a.sources.length ? ["", tr("From: {v0}", { v0: a.sources.join(", ") })] : [])];
   const width = 460;
   const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0);
   return makeElement("text", at.x, at.y, { width, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a" });

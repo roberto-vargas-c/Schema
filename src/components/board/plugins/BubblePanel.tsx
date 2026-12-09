@@ -7,6 +7,7 @@ import { DEFAULT_PX_PER_METER } from "@/lib/board/arch";
 import { adjacencyCsv, bubbleDiagram, bubbleDiameter, downloadText, parseProgram, programCsv } from "@/lib/board/plugins";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 import { KeystoneTarget, useKeystoneProjects } from "./KeystoneTarget";
+import { tr, trj, trn } from "@/lib/i18n";
 
 const GROUP_COLORS = ["#fde68a", "#bfdbfe", "#bbf7d0", "#fbcfe8", "#ddd6fe", "#fed7aa", "#e5e7eb"];
 export const RELATIONS: { w: 3 | 1 | -1; label: string; stroke: string; pattern: "solid" | "dashed" | "dotted" }[] = [
@@ -58,7 +59,7 @@ export function BubblePanel({ ctx, onClose }: { ctx: PluginContext; onClose: () 
     ctx.select(placed.map((e) => e.id));
     ctx.focus(placed);
     setText("");
-    ctx.toast(`${placed.length} room bubbles added${ctx.boardScale ? " at the board's scale" : ""}. Select two and link them below.`);
+    ctx.toast(ctx.boardScale ? tr("{count} room bubbles added at the board's scale. Select two and link them below.", { count: placed.length }) : tr("{count} room bubbles added. Select two and link them below.", { count: placed.length }));
   };
 
   const relate = (w: 3 | 1 | -1) => {
@@ -78,13 +79,13 @@ export function BubblePanel({ ctx, onClose }: { ctx: PluginContext; onClose: () 
       z: Date.now(), meta: { adjacency: w }, weight: Math.max(2, Math.min(a.width, b.width) / (w === 3 ? 30 : 45)),
     }));
     ctx.api.add(links);
-    ctx.toast(`${rel.label}: ${links.length} link${links.length > 1 ? "s" : ""}.`);
+    ctx.toast(trn(links.length, "{label}: {n} link.", "{label}: {n} links.", { label: tr(rel.label) }));
   };
 
   const download = () => {
     const name = ctx.boardTitle.replace(/[^\w\- ]+/g, "").trim() || "board";
-    downloadText(`${name} - room program.csv`, programCsv(rooms, `Room program ${ctx.boardTitle}`));
-    if (relations.length) setTimeout(() => downloadText(`${name} - adjacency.csv`, adjacencyCsv(rooms, relations)), 300);
+    downloadText(tr("{name} - room program.csv", { name }), programCsv(rooms, tr("Room program {boardTitle}", { boardTitle: ctx.boardTitle })));
+    if (relations.length) setTimeout(() => downloadText(tr("{name} - adjacency.csv", { name }), adjacencyCsv(rooms, relations)), 300);
   };
 
   const ks = useKeystoneProjects();
@@ -98,53 +99,53 @@ export function BubblePanel({ ctx, onClose }: { ctx: PluginContext; onClose: () 
     try {
       const r = await fetch(`/api/keystone/projects/${encodeURIComponent(p.id)}/program`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ boardId: ctx.boardId, program: programCsv(rooms, `Bubble diagram · ${ctx.boardTitle}`), adjacency: relations.length ? adjacencyCsv(rooms, relations) : "" }),
+        body: JSON.stringify({ boardId: ctx.boardId, program: programCsv(rooms, tr("Bubble diagram · {boardTitle}", { boardTitle: ctx.boardTitle })), adjacency: relations.length ? adjacencyCsv(rooms, relations) : "" }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setSent({ text: j.error ?? "Keystone didn't take the program", error: true }); if (j.needsConnect) void ks.reload(); return; }
-      setSent({ text: `${p.name} has the program now: ${j.rooms} room type${j.rooms === 1 ? "" : "s"}, ${j.relations} relation${j.relations === 1 ? "" : "s"}.`, url: j.url });
-      ctx.toast(`Sent to Keystone: ${p.name}`);
-    } catch { setSent({ text: "Couldn't reach Keystone. Try again", error: true }); } finally { setSending(false); }
+      if (!r.ok) { setSent({ text: (j.error && tr(j.error)) ?? tr("Keystone didn't take the program"), error: true }); if (j.needsConnect) void ks.reload(); return; }
+      setSent({ text: tr("{name} has the program now: {rooms}, {relations}.", { name: p.name, rooms: trn(j.rooms, "{n} room type", "{n} room types"), relations: trn(j.relations, "{n} relation", "{n} relations") }), url: j.url });
+      ctx.toast(tr("Sent to Keystone: {name}", { name: p.name }));
+    } catch { setSent({ text: tr("Couldn't reach Keystone. Try again"), error: true }); } finally { setSending(false); }
   };
 
   const total = rooms.reduce((s, r) => s + r.area * (r.count ?? 1), 0);
   return (
-    <PluginPanel icon={Network} title="Bubble diagram" onClose={onClose}>
-      <Section title="Room program" hint={<>One room a line: <code>Name; area</code> or <code>Name; count; m² each</code>. A line without numbers starts a group. You can paste Keystone&apos;s program files too.</>}>
-        <textarea className="input h-32 font-mono text-xs" placeholder={EXAMPLE} value={text} onChange={(e) => setText(e.target.value)} aria-label="Room program" />
+    <PluginPanel icon={Network} title={tr("Bubble diagram")} onClose={onClose}>
+      <Section title={tr("Room program")} hint={trj("One room a line: {a} or {b}. A line without numbers starts a group. You can paste Keystone's program files too.", { a: <code>{tr("Name; area")}</code>, b: <code>{tr("Name; count; m² each")}</code> })}>
+        <textarea className="input h-32 font-mono text-xs" placeholder={tr(EXAMPLE)} value={text} onChange={(e) => setText(e.target.value)} aria-label={tr("Room program")} />
         <button className="btn-primary w-full" disabled={!parsed.length} onClick={addBubbles}>
-          {parsed.length ? `Add ${parsed.length} bubble${parsed.length > 1 ? "s" : ""}` : "Paste or type the rooms"}
+          {parsed.length ? trn(parsed.length, "Add {n} bubble", "Add {n} bubbles") : tr("Paste or type the rooms")}
         </button>
-        {!ctx.boardScale && <p className="text-[11px] text-slate-400">No board scale yet: bubbles are drawn at 1 m = {DEFAULT_PX_PER_METER} px.</p>}
+        {!ctx.boardScale && <p className="text-[11px] text-slate-400">{tr("No board scale yet: bubbles are drawn at 1 m = {DEFAULT_PX_PER_METER} px.", { DEFAULT_PX_PER_METER })}</p>}
       </Section>
 
-      <Section title="Relations" divided hint={selBubbles.length < 2 ? "Select two or more bubbles to link them." : `${selBubbles.length} bubbles selected.`}>
+      <Section title={tr("Relations")} divided hint={selBubbles.length < 2 ? tr("Select two or more bubbles to link them.") : tr("{length} bubbles selected.", { length: selBubbles.length })}>
         <div className="grid gap-1">
           {RELATIONS.map((r) => (
             <button key={r.w} className="btn-outline justify-start" disabled={selBubbles.length < 2} onClick={() => relate(r.w)}>
               <svg width="28" height="8" aria-hidden><line x1="0" y1="4" x2="28" y2="4" stroke={r.stroke} strokeWidth="2.5"
                 strokeDasharray={r.pattern === "dashed" ? "6 4" : r.pattern === "dotted" ? "1.5 4" : undefined} strokeLinecap="round" /></svg>
-              {r.label}
+              {tr(r.label)}
             </button>
           ))}
         </div>
       </Section>
 
-      <Section title="For Keystone" divided
-        hint={bubbles.length ? `${rooms.length} room types, ${Math.round(total)} m² in all, ${relations.length} relation${relations.length === 1 ? "" : "s"}.` : "Add bubbles first."}>
+      <Section title={tr("For Keystone")} divided
+        hint={bubbles.length ? tr("{rooms}, {area} m² in all, {relations}.", { rooms: trn(rooms.length, "{n} room type", "{n} room types"), area: Math.round(total), relations: trn(relations.length, "{n} relation", "{n} relations") }) : tr("Add bubbles first.")}>
         <KeystoneTarget k={ks} value={project} onChange={setProject} />
         {ks.state?.connected && !!ks.state.projects.length && (
           <button className="btn-primary w-full" disabled={!bubbles.length || !project || sending} onClick={send}>
-            {sending ? <><Loader2 size={15} className="animate-spin" /> Sending…</> : <><Send size={15} /> Send to Keystone</>}
+            {sending ? <><Loader2 size={15} className="animate-spin" />{" "}{tr("Sending…")}</> : <><Send size={15} />{" "}{tr("Send to Keystone")}</>}
           </button>
         )}
         {sent && (
           <p className={`text-xs ${sent.error ? "text-rose-600" : "text-emerald-700"}`}>
-            {sent.text} {sent.url && <a className="underline" href={sent.url} target="_blank" rel="noopener noreferrer">Open in Keystone</a>}
+            {sent.text} {sent.url && <a className="underline" href={sent.url} target="_blank" rel="noopener noreferrer">{tr("Open in Keystone")}</a>}
           </p>
         )}
-        <p className="text-[11px] text-slate-400">It becomes the project&apos;s room program, with the relations as its adjacency matrix, so Massing can lay it out. The project&apos;s rooms are replaced; its site and settings stay.</p>
-        <button className="btn-ghost w-full text-xs" disabled={!bubbles.length} onClick={download}><Download size={14} /> Or download the two CSV files</button>
+        <p className="text-[11px] text-slate-400">{tr("It becomes the project's room program, with the relations as its adjacency matrix, so Massing can lay it out. The project's rooms are replaced; its site and settings stay.")}</p>
+        <button className="btn-ghost w-full text-xs" disabled={!bubbles.length} onClick={download}><Download size={14} />{" "}{tr("Or download the two CSV files")}</button>
       </Section>
     </PluginPanel>
   );

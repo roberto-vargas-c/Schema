@@ -7,6 +7,7 @@ import {
   MAP_STYLES, MAP_STYLE_IDS, TILE, cssFilter, formatWidth, fromMercator, isMapStyle, metersPerPx, toMercator, zoomForWidth,
   type MapStyle, type SiteView,
 } from "@/lib/board/siteMap";
+import { tr } from "@/lib/i18n";
 
 const MIN_W = 40, MAX_W = 20000; // meters across
 type Pt = { x: number; y: number };
@@ -135,7 +136,7 @@ export function SiteMapDialog({ el, onApply, onClose }: {
     try {
       await onApply({ lat: c.lat, lon: c.lon, widthM, style, pin: start.pin });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't redraw the map");
+      setError(e instanceof Error ? e.message : tr("Couldn't redraw the map"));
       setBusy(false);
     }
   };
@@ -168,12 +169,12 @@ export function SiteMapDialog({ el, onApply, onClose }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={() => { if (!busy) onClose(); }}>
       <div className="card flex max-w-[96vw] flex-col gap-3 p-4" onPointerDown={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="mr-auto font-semibold">{el.plan?.name ?? "Site map"}</h2>
-          <div className="flex gap-1" role="radiogroup" aria-label="Map style">
+          <h2 className="mr-auto font-semibold">{el.plan?.name ?? tr("Site map")}</h2>
+          <div className="flex gap-1" role="radiogroup" aria-label={tr("Map style")}>
             {MAP_STYLE_IDS.map((id) => (
               <button key={id} role="radio" aria-checked={style === id} onClick={() => setStyle(id)} disabled={busy}
                 className={`rounded-md px-2 py-1 text-sm ${style === id ? "bg-brand-50 text-brand-700 ring-1 ring-brand-500" : "hover:bg-slate-100"}`}>
-                {MAP_STYLES[id].label}
+                {tr(MAP_STYLES[id].label)}
               </button>
             ))}
           </div>
@@ -194,12 +195,12 @@ export function SiteMapDialog({ el, onApply, onClose }: {
               style={{ left: pin.x, top: pin.y }} />
           )}
           <div className="absolute right-2 top-2 flex flex-col gap-1" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-            <button className={mapBtn} title="Zoom in" disabled={busy} onClick={() => zoom !== null && zoomAt(zoom + 0.5)}><Plus size={16} /></button>
-            <button className={mapBtn} title="Zoom out" disabled={busy} onClick={() => zoom !== null && zoomAt(zoom - 0.5)}><Minus size={16} /></button>
-            {start.pin && <button className={mapBtn} title="Back to the site" disabled={busy} onClick={backToSite}><LocateFixed size={16} /></button>}
+            <button className={mapBtn} title={tr("Zoom in")} disabled={busy} onClick={() => zoom !== null && zoomAt(zoom + 0.5)}><Plus size={16} /></button>
+            <button className={mapBtn} title={tr("Zoom out")} disabled={busy} onClick={() => zoom !== null && zoomAt(zoom - 0.5)}><Minus size={16} /></button>
+            {start.pin && <button className={mapBtn} title={tr("Back to the site")} disabled={busy} onClick={backToSite}><LocateFixed size={16} /></button>}
           </div>
           <div className="pointer-events-none absolute bottom-1 left-2 right-2 truncate text-[10px] text-slate-700 [text-shadow:0_0_3px_white]">
-            {def.credit}
+            {tr(def.credit)}
           </div>
           {busy && (
             <div className="absolute inset-0 flex items-center justify-center bg-white/40">
@@ -208,11 +209,11 @@ export function SiteMapDialog({ el, onApply, onClose }: {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-slate-600">{formatWidth(widthM)} across · drag to pan, scroll or pinch to zoom</span>
+          <span className="text-slate-600">{tr("{v0} across · drag to pan, scroll or pinch to zoom", { v0: formatWidth(widthM) })}</span>
           {error && <span className="text-xs text-rose-600">{error}</span>}
           <div className="ml-auto flex gap-2">
-            <button className="btn-outline" onClick={onClose} disabled={busy}>Cancel</button>
-            <button className="btn-primary" onClick={done} disabled={busy || zoom === null}>{busy ? "Drawing…" : "Done"}</button>
+            <button className="btn-outline" onClick={onClose} disabled={busy}>{tr("Cancel")}</button>
+            <button className="btn-primary" onClick={done} disabled={busy || zoom === null}>{busy ? tr("Drawing…") : tr("Done")}</button>
           </div>
         </div>
       </div>

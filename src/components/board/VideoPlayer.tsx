@@ -5,6 +5,7 @@ import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import type { VideoElement } from "@/lib/board/types";
 import { formatTime } from "./CropDialog";
 import { trimRange } from "./VideoTrim";
+import { tr } from "@/lib/i18n";
 
 /** The opened video. A cropped or trimmed one plays only its kept part, with its own controls (the browser's would be
  *  cut off by the crop and would run past the trim); "Show whole video" switches to the original with the browser's controls. */
@@ -17,7 +18,7 @@ export function VideoPlayer({ el, canEdit }: { el: VideoElement; canEdit: boolea
       <div className="space-y-2">
         <video src={el.src} controls autoPlay playsInline className="max-h-[80vh] w-full rounded-lg bg-black"
           controlsList={canEdit ? undefined : "nodownload"} onContextMenu={noSave} />
-        {c && <button className="text-sm text-white/80 underline hover:text-white" onClick={() => setWhole(false)}>{el.crop ? "Show cropped" : "Show trimmed"}</button>}
+        {c && <button className="text-sm text-white/80 underline hover:text-white" onClick={() => setWhole(false)}>{el.crop ? tr("Show cropped") : tr("Show trimmed")}</button>}
       </div>
     );
   }
@@ -71,16 +72,16 @@ function CroppedVideo({ el, crop, onWhole, onContextMenu }: {
         </div>
       </div>
       <div className="flex items-center gap-3 text-white">
-        <button className="rounded-md p-1.5 hover:bg-white/10" aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={toggle}>
+        <button className="rounded-md p-1.5 hover:bg-white/10" aria-label={playing ? tr("Pause") : tr("Play")} title={playing ? tr("Pause") : tr("Play")} onClick={toggle}>
           {playing ? <Pause size={18} /> : <Play size={18} />}
         </button>
-        <input type="range" min={0} max={Math.max(0, (Number.isFinite(end) ? end : 0) - start)} step={0.05} value={Math.max(0, time - start)} aria-label="Position" className="min-w-0 flex-1 accent-brand-500"
+        <input type="range" min={0} max={Math.max(0, (Number.isFinite(end) ? end : 0) - start)} step={0.05} value={Math.max(0, time - start)} aria-label={tr("Position")} className="min-w-0 flex-1 accent-brand-500"
           onChange={(e) => { const t = start + Number(e.target.value); setTime(t); if (ref.current) ref.current.currentTime = t; }} />
         <span className="text-sm tabular-nums">{formatTime(time - start)} / {formatTime(Number.isFinite(end) ? end - start : 0)}</span>
-        <button className="rounded-md p-1.5 hover:bg-white/10" aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"} onClick={() => setMuted((m) => !m)}>
+        <button className="rounded-md p-1.5 hover:bg-white/10" aria-label={muted ? tr("Unmute") : tr("Mute")} title={muted ? tr("Unmute") : tr("Mute")} onClick={() => setMuted((m) => !m)}>
           {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
         </button>
-        <button className="whitespace-nowrap text-sm text-white/80 underline hover:text-white" onClick={onWhole}>Show whole video</button>
+        <button className="whitespace-nowrap text-sm text-white/80 underline hover:text-white" onClick={onWhole}>{tr("Show whole video")}</button>
       </div>
     </div>
   );

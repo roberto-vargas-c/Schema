@@ -5,8 +5,12 @@ import { loadWorkspace } from "@/lib/workspace";
 import { MAX_MCP_SERVERS } from "@/lib/mcp";
 import { mcpResource } from "@/lib/mcpServer/oauth";
 import { McpConnections, type McpServerRow, type McpGrantRow } from "@/components/McpConnections";
+import { getT } from "@/lib/i18n/server";
 
-export const metadata = { title: "MCP connections" };
+export async function generateMetadata() {
+  const t = await getT();
+  return { title: t("MCP connections") };
+}
 
 /**
  * MCP connections: the MCP servers this workspace connected, whose tools AI assist can use on its boards, and the AI

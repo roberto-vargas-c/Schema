@@ -9,6 +9,7 @@ import {
   copyPoster, getMovieSite, getMovieStyle, gridPlaces, loadMovie, missingNote, movieElement, searchMovies, setMovieSite, setMovieStyle,
   type MovieFull, type MovieHit,
 } from "./movieCards";
+import { tr, trj, trn } from "@/lib/i18n";
 
 const STYLES: { id: MovieCardStyle; name: string }[] = [{ id: "details", name: "Card" }, { id: "list", name: "Row" }];
 type Sort = "board" | "title" | "year" | "rating";
@@ -31,7 +32,7 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (!status.tmdb && !status.server) setOpen(true); }, [status.tmdb, status.server]);
-  if (!status.signedIn) return <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">Sign in with edit access to add movies.</p>;
+  if (!status.signedIn) return <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{tr("Sign in with edit access to add movies.")}</p>;
   const save = async () => {
     setBusy(true); setError(null);
     try {
@@ -40,17 +41,17 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
         body: JSON.stringify({ ...(tmdb.trim() && { tmdb: tmdb.trim() }), ...(omdb.trim() && { omdb: omdb.trim() }) }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { setError(j.error ?? "Couldn't save the key"); return; }
+      if (!r.ok) { setError((j.error && tr(j.error)) ?? tr("Couldn't save the key")); return; }
       onChange({ ...status, tmdb: j.tmdb, omdb: j.omdb });
       setTmdb(""); setOmdb(""); setOpen(false);
-      toast("Movie search connected with your key.");
+      toast(tr("Movie search connected with your key."));
     } finally { setBusy(false); }
   };
   const noOmdb = (!!status.tmdb || !!status.server) && !status.omdb && !status.serverOmdb;
   const disconnect = async () => {
     await fetch("/api/me/movie-keys", { method: "DELETE" }).catch(() => {});
     onChange({ ...status, tmdb: null, omdb: null });
-    toast("Your movie keys were removed.");
+    toast(tr("Your movie keys were removed."));
   };
   return (
     <div className="space-y-2 rounded-lg border border-slate-200 p-2.5">
@@ -58,32 +59,32 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
         <span className="flex min-w-0 items-center gap-1.5 text-xs">
           <KeyRound size={14} className="shrink-0 text-slate-500" />
           {!status.tmdb && status.server
-            ? <span className="leading-snug text-slate-600">Using the studio&apos;s TMDB{status.serverOmdb ? " and OMDb" : ""} keys</span>
+            ? <span className="leading-snug text-slate-600">{status.serverOmdb ? tr("Using the studio's TMDB and OMDb keys") : tr("Using the studio's TMDB key")}</span>
             : status.tmdb
-            ? <span className="leading-snug">Your TMDB <span className="whitespace-nowrap text-slate-400">…{status.tmdb}</span>{status.omdb && <> · OMDb <span className="whitespace-nowrap text-slate-400">…{status.omdb}</span></>}</span>
-            : <span className="text-slate-600">Connect your TMDB key to search movies</span>}
+            ? <span className="leading-snug">{tr("Your TMDB")}{" "}<span className="whitespace-nowrap text-slate-400">…{status.tmdb}</span>{status.omdb && <>{" "}{tr("· OMDb")}{" "}<span className="whitespace-nowrap text-slate-400">…{status.omdb}</span></>}</span>
+            : <span className="text-slate-600">{tr("Connect your TMDB key to search movies")}</span>}
         </span>
         {!status.tmdb && status.server && !open && (
-          <button className="btn-ghost shrink-0 px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Use my own</button>
+          <button className="btn-ghost shrink-0 px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>{tr("Use my own")}</button>
         )}
         {status.tmdb && !open && (
           <span className="flex shrink-0 gap-1">
-            <button className="btn-ghost px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>Change</button>
-            <button className="btn-ghost px-1.5 py-1 text-xs" onClick={disconnect}>Disconnect</button>
+            <button className="btn-ghost px-1.5 py-1 text-xs" onClick={() => setOpen(true)}>{tr("Change")}</button>
+            <button className="btn-ghost px-1.5 py-1 text-xs" onClick={disconnect}>{tr("Disconnect")}</button>
           </span>
         )}
       </div>
       {noOmdb && !open && (
         <div className="space-y-1.5 rounded-md bg-amber-50 p-2 text-[11px] text-amber-900">
           <p>
-            <b>IMDb, Rotten Tomatoes and Metacritic scores and the awards need a free OMDb key.</b> Get one at{" "}
-            <a className="underline" href={OMDB_KEYS} target="_blank" rel="noreferrer">omdbapi.com</a> (choose FREE, then click the activation link
-            it emails you) and paste it here. Then use <i>Update scores and details</i> below for the cards already on the board.
+            <b>{tr("IMDb, Rotten Tomatoes and Metacritic scores and the awards need a free OMDb key.")}</b>{" "}
+            {trj("Get one at {site} (choose FREE, then click the activation link it emails you) and paste it here. Then use {update} below for the cards already on the board.", {
+              site: <a className="underline" href={OMDB_KEYS} target="_blank" rel="noreferrer">omdbapi.com</a>, update: <i>{tr("Update scores and details")}</i> })}
           </p>
           <div className="flex gap-1">
-            <input className="input flex-1 py-1 font-mono text-xs" type="password" autoComplete="off" aria-label="OMDb API key"
-              placeholder="OMDb API key" value={omdb} onChange={(e) => setOmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && omdb.trim()) save(); }} />
-            <button className="btn-primary px-2 py-1 text-xs" disabled={!omdb.trim() || busy} onClick={save}>{busy ? "Checking…" : "Add"}</button>
+            <input className="input flex-1 py-1 font-mono text-xs" type="password" autoComplete="off" aria-label={"OMDb API key"}
+              placeholder={"OMDb API key"} value={omdb} onChange={(e) => setOmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && omdb.trim()) save(); }} />
+            <button className="btn-primary px-2 py-1 text-xs" disabled={!omdb.trim() || busy} onClick={save}>{busy ? tr("Checking…") : tr("Add")}</button>
           </div>
           {error && <p className="text-red-700">{error}</p>}
         </div>
@@ -91,26 +92,24 @@ function MovieKeys({ status, onChange, toast }: { status: KeyStatus; onChange: (
       {open && (
         <div className="space-y-1.5">
           <p className="text-[11px] text-slate-500">
-            Each person uses their own free TMDB key. Sign in at TMDB, request one under{" "}
-            <a className="underline" href={TMDB_KEYS} target="_blank" rel="noreferrer">Settings → API</a>, and paste the API key or the read access token.
-            It&apos;s stored encrypted and only used for your searches.
+            {trj("Each person uses their own free TMDB key. Sign in at TMDB, request one under {link}, and paste the API key or the read access token. It's stored encrypted and only used for your searches.", {
+              link: <a className="underline" href={TMDB_KEYS} target="_blank" rel="noreferrer">Settings → API</a> })}
           </p>
-          <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" aria-label="TMDB API key"
-            placeholder={status.tmdb ? `TMDB key (keep …${status.tmdb})` : "TMDB API key or read access token"}
+          <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" aria-label={"TMDB API key"}
+            placeholder={status.tmdb ? tr("TMDB key (keep …{tmdb})", { tmdb: status.tmdb }) : tr("TMDB API key or read access token")}
             value={tmdb} onChange={(e) => setTmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (tmdb.trim() || omdb.trim())) save(); }} />
           <p className="text-[11px] text-slate-500">
-            Optional: your own <a className="underline" href={OMDB_KEYS} target="_blank" rel="noreferrer">OMDb key</a> adds the IMDb, Rotten Tomatoes and
-            Metacritic ratings and the awards{status.serverOmdb ? " (the studio's is used without one)" : ""}.
+            {trj("Optional: your own {link} adds the IMDb, Rotten Tomatoes and Metacritic ratings and the awards", { link: <a className="underline" href={OMDB_KEYS} target="_blank" rel="noreferrer">{tr("OMDb key")}</a> })}{status.serverOmdb ? " " + tr("(the studio's is used without one)") : ""}.
           </p>
-          <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" aria-label="OMDb API key"
-            placeholder={status.omdb ? `OMDb key (keep …${status.omdb})` : "OMDb API key (optional)"}
+          <input className="input py-1.5 font-mono text-xs" type="password" autoComplete="off" aria-label={"OMDb API key"}
+            placeholder={status.omdb ? tr("OMDb key (keep …{omdb})", { omdb: status.omdb }) : tr("OMDb API key (optional)")}
             value={omdb} onChange={(e) => setOmdb(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (tmdb.trim() || omdb.trim())) save(); }} />
           {error && <p className="text-[11px] text-red-700">{error}</p>}
           <div className="flex gap-1">
             <button className="btn-primary flex-1 py-1 text-xs" disabled={(!tmdb.trim() && !omdb.trim()) || (!status.tmdb && !tmdb.trim()) || busy} onClick={save}>
-              {busy ? "Checking…" : "Save"}
+              {busy ? tr("Checking…") : tr("Save")}
             </button>
-            {(status.tmdb || status.server) && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>Cancel</button>}
+            {(status.tmdb || status.server) && <button className="btn-ghost py-1 text-xs" onClick={() => { setOpen(false); setError(null); }}>{tr("Cancel")}</button>}
           </div>
         </div>
       )}
@@ -164,9 +163,9 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
       setSearching(true);
       try {
         const r = await searchMovies(ctx.boardId, share, text);
-        if (n === seq.current) { setHits(r.items); setError(r.items.length ? null : "No movies found"); }
+        if (n === seq.current) { setHits(r.items); setError(r.items.length ? null : tr("No movies found")); }
       } catch (e) {
-        if (n === seq.current) { setHits([]); setError(e instanceof Error ? e.message : "Movie search failed"); }
+        if (n === seq.current) { setHits([]); setError(e instanceof Error ? e.message : tr("Movie search failed")); }
       } finally { if (n === seq.current) setSearching(false); }
     }, 350);
     return () => clearTimeout(t);
@@ -184,22 +183,22 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     const refs: ({ url: string } | { tmdb: number })[] = links.length ? links.map((url) => ({ url })) : [...picked.keys()].map((tmdb) => ({ tmdb }));
     if (!refs.length) return;
     let done = 0;
-    setBusy(`Getting ${refs.length > 1 ? `${refs.length} movies` : "the movie"}…`);
+    setBusy(refs.length > 1 ? tr("Getting {count} movies…", { count: refs.length }) : tr("Getting the movie…"));
     try {
       const got = await pool(refs, 4, async (ref) => {
         const full: MovieFull | null = await loadMovie(ctx.boardId, share, ref).catch(() => null);
         const image = full?.poster ? await copyPoster(ctx.boardId, share, full.poster) : null;
-        setBusy(`Getting movies… ${++done}/${refs.length}`);
+        setBusy(tr("Getting movies… {v0}/{length}", { v0: ++done, length: refs.length }));
         return full && { full, el: movieElement(full, { url: "url" in ref ? ref.url : undefined, site, style, image }) };
       });
       const els = got.flatMap((g) => (g ? [g.el] : []));
       const note = missingNote(got.map((g) => g?.full));
       const missed = refs.length - els.length;
-      if (!els.length) { ctx.toast("Couldn't find those movies"); return; }
+      if (!els.length) { ctx.toast(tr("Couldn't find those movies")); return; }
       const places = gridPlaces(els, style === "list" ? 1 : Math.min(cols, els.length), 0, 0);
       els.forEach((e, i) => { e.x = places[i].x; e.y = places[i].y; });
       // Once the board has movies, new ones come at the same size, so they line up with the list already there.
-      ctx.place(els, { keepSize: all.length > 0, onPlaced: () => ctx.toast(`${els.length} movie${els.length > 1 ? "s" : ""} added${missed ? `; ${missed} couldn't be found` : ""}.${note ? ` ${note}.` : ""}`) });
+      ctx.place(els, { keepSize: all.length > 0, onPlaced: () => ctx.toast(trn(els.length, "{n} movie added", "{n} movies added") + (missed ? tr("; {missed} couldn't be found", { missed }) : "") + "." + (note ? ` ${note}.` : "")) });
       setPicked(new Map());
       if (links.length) setQ("");
       // On a phone the panel covers the board: close it so the cards can be dragged into place.
@@ -214,12 +213,12 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     const list = target.filter((e) => e.meta?.movie?.tmdbId);
     if (!list.length) return;
     let done = 0;
-    setRefreshing(`Updating… 0/${list.length}`);
+    setRefreshing(tr("Updating… 0/{length}", { length: list.length }));
     try {
       // Two at a time: each movie also reads its Letterboxd and MUBI pages, and those sites turn away bursts.
       const got = await pool(list, 2, async (e) => {
         const full = await loadMovie(ctx.boardId, share, { tmdb: e.meta!.movie!.tmdbId! }).catch(() => null);
-        setRefreshing(`Updating… ${++done}/${list.length}`);
+        setRefreshing(tr("Updating… {v0}/{length}", { v0: ++done, length: list.length }));
         return full && { e, full };
       });
       const patches = got.filter((x): x is NonNullable<typeof x> => !!x).map(({ e, full }) => {
@@ -232,7 +231,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
       });
       if (patches.length) ctx.api.updateMany(patches);
       const note = missingNote(got.map((g) => g?.full));
-      ctx.toast(patches.length ? `Updated ${patches.length} movie${patches.length > 1 ? "s" : ""}.${note ? ` ${note}.` : ""}` : "Couldn't update the movies");
+      ctx.toast(patches.length ? trn(patches.length, "Updated {n} movie.", "Updated {n} movies.") + (note ? ` ${note}.` : "") : tr("Couldn't update the movies"));
     } finally { setRefreshing(null); }
   };
 
@@ -250,20 +249,20 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     const patches = order.map((e, i) => ({ id: e.id, patch: { ...places[i], ...sizes[i] } as Partial<BoardElement> }));
     ctx.api.updateMany(patches);
     ctx.focus(order.map((e, i) => ({ ...e, ...patches[i].patch }) as BoardElement));
-    ctx.toast(`${order.length} movie${order.length > 1 ? "s" : ""} arranged as a ${layout}.`);
+    ctx.toast(trn(order.length, "{n} movie arranged as a {layout}.", "{n} movies arranged as a {layout}.", { layout: tr(layout) }));
   };
 
   return (
-    <PluginPanel icon={Clapperboard} title="Movies" onClose={onClose}>
+    <PluginPanel icon={Clapperboard} title={tr("Movies")} onClose={onClose}>
       {keys && <MovieKeys status={keys} onChange={setKeys} toast={ctx.toast} />}
-      {ready && <Section title="Add movies" hint="Search by title (add the year in brackets to narrow it), or paste IMDb, Letterboxd or MUBI links, one or many.">
+      {ready && <Section title={tr("Add movies")} hint={tr("Search by title (add the year in brackets to narrow it), or paste IMDb, Letterboxd or MUBI links, one or many.")}>
         <div className="relative">
           <Search size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input className="input py-1.5 pl-7" type="search" placeholder="Perfect Days (2023)" aria-label="Search movies or paste links"
+          <input className="input py-1.5 pl-7" type="search" placeholder={tr("Perfect Days (2023)")} aria-label={tr("Search movies or paste links")}
             value={q} onChange={(e) => setQ(e.target.value)} autoFocus={!phone} />
         </div>
-        {links.length > 0 && <p className="text-xs text-slate-600">{links.length} movie link{links.length > 1 ? "s" : ""} ready to add.</p>}
-        {searching && !hits.length && <p className="text-xs text-slate-500">Searching…</p>}
+        {links.length > 0 && <p className="text-xs text-slate-600">{trn(links.length, "{n} movie link ready to add.", "{n} movie links ready to add.")}</p>}
+        {searching && !hits.length && <p className="text-xs text-slate-500">{tr("Searching…")}</p>}
         {error && <p className="text-xs text-rose-700">{error}</p>}
         {hits.length > 0 && (
           <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
@@ -279,7 +278,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
                       : <span className="flex h-14 w-10 shrink-0 items-center justify-center rounded bg-slate-100">🎬</span>}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{h.title}</span>
-                      <span className="block text-xs text-slate-500">{h.year ?? "Year unknown"}</span>
+                      <span className="block text-xs text-slate-500">{h.year ?? tr("Year unknown")}</span>
                     </span>
                     <span className={`mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${on ? "border-rose-700 bg-rose-700 text-white" : "border-slate-300"}`}>
                       {on && <Check size={13} />}
@@ -291,7 +290,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
           </ul>
         )}
         <div className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-xs text-slate-500">Card</span>
+          <span className="w-14 shrink-0 text-xs text-slate-500">{tr("Card")}</span>
           <div className="flex flex-1 rounded-md border border-slate-200 p-0.5">
             {STYLES.map((s) => (
               <button key={s.id} onClick={() => setStyle(s.id)}
@@ -300,45 +299,45 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
           </div>
         </div>
         <label className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-xs text-slate-500">Opens</span>
-          <select className="input flex-1 py-1" value={site} onChange={(e) => setSite(e.target.value as MovieSite)} aria-label="Cards open on">
-            <option value="imdb">IMDb</option>
-            <option value="letterboxd">Letterboxd</option>
+          <span className="w-14 shrink-0 text-xs text-slate-500">{tr("Opens")}</span>
+          <select className="input flex-1 py-1" value={site} onChange={(e) => setSite(e.target.value as MovieSite)} aria-label={tr("Cards open on")}>
+            <option value="imdb">{"IMDb"}</option>
+            <option value="letterboxd">{tr("Letterboxd")}</option>
             <option value="tmdb">TMDB</option>
           </select>
         </label>
         <button className="btn-primary w-full" disabled={!count || !!busy} onClick={add}>
-          {busy ?? (count ? `Add ${count} movie${count > 1 ? "s" : ""}` : "Pick movies to add")}
+          {busy ?? (count ? trn(count, "Add {n} movie", "Add {n} movies") : tr("Pick movies to add"))}
         </button>
         {picked.size > 0 && !links.length && (
-          <button className="w-full text-xs text-slate-500 hover:underline" onClick={() => setPicked(new Map())}>Clear the {picked.size} picked</button>
+          <button className="w-full text-xs text-slate-500 hover:underline" onClick={() => setPicked(new Map())}>{tr("Clear the {size} picked", { size: picked.size })}</button>
         )}
       </Section>}
 
-      <Section title="Arrange" divided={ready}
-        hint={all.length ? `${target.length} ${sel.length ? "selected " : ""}movie${target.length > 1 ? "s" : ""}${sel.length ? "" : " on the board"}. Select some to arrange only those.` : "No movies on the board yet."}>
+      <Section title={tr("Arrange")} divided={ready}
+        hint={all.length ? (sel.length ? trn(target.length, "{n} selected movie.", "{n} selected movies.") : trn(target.length, "{n} movie on the board. Select some to arrange only those.", "{n} movies on the board. Select some to arrange only those.")) : tr("No movies on the board yet.")}>
         <div className="flex items-center gap-2">
           <label className="flex flex-1 items-center gap-2">
-            <span className="text-xs text-slate-500">Sort</span>
-            <select className="input flex-1 py-1" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort by">
-              <option value="board">As they are</option>
-              <option value="title">Title</option>
-              <option value="year">Release date</option>
-              <option value="rating">Rating</option>
+            <span className="text-xs text-slate-500">{tr("Sort")}</span>
+            <select className="input flex-1 py-1" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={tr("Sort by")}>
+              <option value="board">{tr("As they are")}</option>
+              <option value="title">{tr("Title")}</option>
+              <option value="year">{tr("Release date")}</option>
+              <option value="rating">{tr("Rating")}</option>
             </select>
           </label>
           <label className="flex items-center gap-1">
-            <span className="text-xs text-slate-500">Columns</span>
-            <input className="input w-14 py-1" type="number" min={1} max={12} value={cols} aria-label="Columns"
+            <span className="text-xs text-slate-500">{tr("Columns")}</span>
+            <input className="input w-14 py-1" type="number" min={1} max={12} value={cols} aria-label={tr("Columns")}
               onChange={(e) => setCols(Math.max(1, Math.min(12, Number(e.target.value) || 1)))} />
           </label>
         </div>
         <div className="flex gap-2">
-          <button className="btn-outline flex-1" disabled={!target.length} onClick={() => arrange("grid")}><LayoutGrid size={15} /> Grid</button>
-          <button className="btn-outline flex-1" disabled={!target.length} onClick={() => arrange("list")}><Rows3 size={15} /> List</button>
+          <button className="btn-outline flex-1" disabled={!target.length} onClick={() => arrange("grid")}><LayoutGrid size={15} />{" "}{tr("Grid")}</button>
+          <button className="btn-outline flex-1" disabled={!target.length} onClick={() => arrange("list")}><Rows3 size={15} />{" "}{tr("List")}</button>
         </div>
         <button className="btn-outline w-full" disabled={!target.length || !ready || !!refreshing} onClick={refresh}>
-          <RefreshCw size={15} /> {refreshing ?? "Update scores and details"}
+          <RefreshCw size={15} /> {refreshing ?? tr("Update scores and details")}
         </button>
         {all.length > 0 && (
           <ul className="max-h-36 space-y-0.5 overflow-y-auto">
@@ -354,8 +353,7 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
       </Section>
 
       <PanelNote>
-        Movie data and posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings from IMDb,
-        Rotten Tomatoes and Metacritic through OMDb, and from the Letterboxd and MUBI pages.
+        {tr("Movie data and posters from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings from IMDb, Rotten Tomatoes and Metacritic through OMDb, and from the Letterboxd and MUBI pages.")}
       </PanelNote>
     </PluginPanel>
   );

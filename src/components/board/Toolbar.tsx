@@ -12,7 +12,9 @@ import { useDarkMode } from "@/components/ThemeToggle";
 import type { Tool } from "./Canvas";
 import type { TableSize } from "@/lib/board/types";
 import { PluginMenu } from "./PluginMenu";
-import { PLUGINS, type PluginId } from "./plugins/registry";
+import { type PluginId } from "./plugins/registry";
+import { localizedCategories, localizedPlugins } from "./plugins/localized";
+import { tr, trn } from "@/lib/i18n";
 
 type Item = { id: Tool; label: string; key: string; icon: typeof Square; edit?: boolean };
 
@@ -46,36 +48,36 @@ function TablePicker({ size, onChange, onPick }: { size: TableSize; onChange: (s
     onChange({ ...size, [k]: Math.min(TABLE_MAX[k], Math.max(1, size[k] + d)) });
   const stepper = (k: keyof TableSize, label: string) => (
     <div className="flex items-center justify-between gap-2 text-sm text-slate-700">
-      <span>{label}</span>
+      <span>{tr(label)}</span>
       <div className="flex items-center gap-1">
         <button className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
-          title={`Fewer ${label.toLowerCase()}`} disabled={size[k] <= 1} onClick={() => step(k, -1)}><Minus size={14} /></button>
+          title={k === "rows" ? tr("Fewer rows") : tr("Fewer columns")} disabled={size[k] <= 1} onClick={() => step(k, -1)}><Minus size={14} /></button>
         <span className="w-7 text-center tabular-nums" data-testid={`table-${k}`}>{size[k]}</span>
         <button className="flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 hover:bg-slate-100 disabled:opacity-40"
-          title={`More ${label.toLowerCase()}`} disabled={size[k] >= TABLE_MAX[k]} onClick={() => step(k, 1)}><Plus size={14} /></button>
+          title={k === "rows" ? tr("More rows") : tr("More columns")} disabled={size[k] >= TABLE_MAX[k]} onClick={() => step(k, 1)}><Plus size={14} /></button>
       </div>
     </div>
   );
   return (
     <div className="flex flex-col gap-2">
       <div className="text-center text-xs font-medium text-slate-500">
-        {shown.rows} {shown.rows === 1 ? "row" : "rows"} × {shown.cols} {shown.cols === 1 ? "column" : "columns"}
+        {trn(shown.rows, "{n} row", "{n} rows")} × {trn(shown.cols, "{n} column", "{n} columns")}
       </div>
       <div className="mx-auto grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${gridCols}, 1.1rem)` }} onPointerLeave={() => setHover(null)}>
         {Array.from({ length: gridRows * gridCols }, (_, i) => {
           const r = Math.floor(i / gridCols) + 1, c = (i % gridCols) + 1;
           const on = r <= shown.rows && c <= shown.cols;
           return (
-            <button key={i} aria-label={`${r} by ${c} table`}
+            <button key={i} aria-label={tr("{r} by {c} table", { r, c })}
               className={`h-[1.1rem] w-[1.1rem] rounded-[3px] border ${on ? "border-brand-600 bg-brand-600/25" : "border-slate-300 bg-white"}`}
               onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover({ rows: r, cols: c }); }}
               onClick={() => onPick({ rows: r, cols: c })} />
           );
         })}
       </div>
-      {stepper("rows", "Rows")}
-      {stepper("cols", "Columns")}
-      <button className="btn-primary justify-center py-1.5 text-sm" onClick={() => onPick(size)}>Place a {size.rows} × {size.cols} table</button>
+      {stepper("rows", tr("Rows"))}
+      {stepper("cols", tr("Columns"))}
+      <button className="btn-primary justify-center py-1.5 text-sm" onClick={() => onPick(size)}>{tr("Place a {rows} × {cols} table", { rows: size.rows, cols: size.cols })}</button>
     </div>
   );
 }
@@ -110,12 +112,12 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
   const inputRef = useRef<HTMLInputElement>(null);
   // Ready to type on a computer; on a phone the keyboard would cover the shapes, so wait for a tap.
   useEffect(() => { if (window.matchMedia?.("(pointer: fine)").matches) inputRef.current?.focus(); }, []);
-  const found = q.trim() ? searchShapes(q) : null;
+  const found = q.trim() ? searchShapes(q, tr) : null;
   const active = (s: PickerShape) => s.tool === "shape" ? tool === "shape" && placingShape === s.id : tool === s.tool;
   const grid = (list: PickerShape[]) => (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(2.6rem,1fr))] gap-0.5">
       {list.map((s, i) => (
-        <button key={`${s.name}-${i}`} title={s.name} aria-label={s.name}
+        <button key={`${s.name}-${i}`} title={tr(s.name)} aria-label={tr(s.name)}
           className={`flex h-10 items-center justify-center rounded-lg transition ${active(s) ? "bg-brand-50 ring-2 ring-brand-600" : "hover:bg-slate-100"}`}
           onClick={() => onPick(s)}>
           <ShapeIcon s={s} style={style} dark={dark} />
@@ -127,20 +129,20 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
     <div className="flex min-h-0 flex-col gap-2">
       <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5 focus-within:border-brand-500">
         <Search size={14} className="shrink-0 text-slate-400" />
-        <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search shapes" aria-label="Search shapes"
+        <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search shapes")} aria-label={tr("Search shapes")}
           className="min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm"
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter" && found?.length) onPick(found[0]);
             if (e.key === "Escape") { if (q) setQ(""); else (e.target as HTMLInputElement).blur(); }
           }} />
-        {q && <button title="Clear" className="text-slate-400 hover:text-slate-600" onClick={() => setQ("")}><X size={14} /></button>}
+        {q && <button title={tr("Clear")} className="text-slate-400 hover:text-slate-600" onClick={() => setQ("")}><X size={14} /></button>}
       </label>
-      <div className="flex items-center justify-between gap-1 px-0.5" role="radiogroup" aria-label="Shape colors">
+      <div className="flex items-center justify-between gap-1 px-0.5" role="radiogroup" aria-label={tr("Shape colors")}>
         {SHAPE_STYLES.map((c) => {
           const on = c.fill === style.fill && c.stroke === style.stroke;
           return (
-            <button key={c.name} role="radio" aria-checked={on} title={`${c.name} shapes`} onClick={() => setStyle({ fill: c.fill, stroke: c.stroke })}
+            <button key={c.name} role="radio" aria-checked={on} title={tr("{name} shapes", { name: tr(c.name) })} onClick={() => setStyle({ fill: c.fill, stroke: c.stroke })}
               className={`h-[1.4rem] w-[1.4rem] shrink-0 rounded-full border-2 transition ${on ? "ring-2 ring-brand-600 ring-offset-1 ring-offset-white" : "hover:scale-110"}`}
               style={{ background: dark ? darkFill(c.fill) : c.fill, borderColor: dark ? darkOutline(c.stroke) : c.stroke }} />
           );
@@ -148,12 +150,12 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
       </div>
       <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1" data-testid="shape-list">
         {found
-          ? found.length ? grid(found) : <p className="py-3 text-center text-xs text-slate-400">No shapes match “{q.trim()}”.</p>
+          ? found.length ? grid(found) : <p className="py-3 text-center text-xs text-slate-400">{tr("No shapes match “{v0}”.", { v0: q.trim() })}</p>
           : SHAPE_SECTIONS.map((sec) => (
             <section key={sec.id} className="mb-1">
               <button className="flex w-full items-center justify-between rounded-md px-1 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700"
                 aria-expanded={!closed[sec.id]} onClick={() => setClosed((c) => ({ ...c, [sec.id]: !c[sec.id] }))}>
-                {sec.name}
+                {tr(sec.name)}
                 <ChevronDown size={14} className={`transition ${closed[sec.id] ? "-rotate-90" : ""}`} />
               </button>
               {!closed[sec.id] && grid(sec.shapes)}
@@ -186,7 +188,7 @@ export function Toolbar({
   const btn = (active: boolean) =>
     `flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition ${active ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`;
   const render = (items: Item[]) => items.filter((t) => !t.edit || canEdit).map((t) => (
-    <button key={t.id} className={btn(tool === t.id || (t.id === "pen" && tool === "eraser"))} title={`${t.label}${t.key ? ` (${t.key})` : ""}`} onClick={() => { setTool(t.id); setShapesOpen(false); setTableOpen(false); setPluginsOpen(false); }}>
+    <button key={t.id} className={btn(tool === t.id || (t.id === "pen" && tool === "eraser"))} title={`${tr(t.label)}${t.key ? ` (${t.key})` : ""}`} onClick={() => { setTool(t.id); setShapesOpen(false); setTableOpen(false); setPluginsOpen(false); }}>
       <t.icon size={18} />
     </button>
   ));
@@ -251,14 +253,14 @@ export function Toolbar({
       {render(TOOLS)}
       {canEdit && (
         <div className="relative">
-          <button ref={shapesBtnRef} className={btn(shapeActive || shapesOpen)} title="Shapes (R rectangle, O ellipse)" onClick={() => { setShapesOpen((o) => !o); setTableOpen(false); setPluginsOpen(false); }}>
+          <button ref={shapesBtnRef} className={btn(shapeActive || shapesOpen)} title={tr("Shapes (R rectangle, O ellipse)")} onClick={() => { setShapesOpen((o) => !o); setTableOpen(false); setPluginsOpen(false); }}>
             <Shapes size={18} />
           </button>
         </div>
       )}
       {render(TOOLS_2)}
       {canEdit && (
-        <button ref={tableBtnRef} className={btn(tool === "table" || tableOpen)} title="Table: pick rows and columns"
+        <button ref={tableBtnRef} className={btn(tool === "table" || tableOpen)} title={tr("Table: pick rows and columns")}
           onClick={() => { setTableOpen((o) => !o); setShapesOpen(false); setPluginsOpen(false); setTool("table"); }}>
           <Table2 size={18} />
         </button>
@@ -266,22 +268,22 @@ export function Toolbar({
       {render(TOOLS_3)}
       {canEdit && (
         <>
-          <button className={btn(false)} title="New document" onClick={onDoc}><FileText size={18} /></button>
-          {onFolder && <button className={btn(false)} title="New folder: files people can open and download" onClick={onFolder}><FolderPlus size={18} /></button>}
-          {onCalendar && <button className={btn(false)} title="New calendar: drop notes and task cards on its days" onClick={onCalendar}><CalendarDays size={18} /></button>}
-          <button className={btn(!!stickersOpen)} title="Stickers, emojis and GIFs" onClick={onStickers}><Smile size={18} /></button>
-          <button className={btn(false)} title="Images, PDFs and videos" onClick={onImage}><ImagePlus size={18} /></button>
-          <button className={btn(false)} title="Embed a link, video, Figma file… (or paste a URL)" onClick={onEmbed}><Link2 size={18} /></button>
-          {onTemplates && <button className={btn(false)} title="Templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
+          <button className={btn(false)} title={tr("New document")} onClick={onDoc}><FileText size={18} /></button>
+          {onFolder && <button className={btn(false)} title={tr("New folder: files people can open and download")} onClick={onFolder}><FolderPlus size={18} /></button>}
+          {onCalendar && <button className={btn(false)} title={tr("New calendar: drop notes and task cards on its days")} onClick={onCalendar}><CalendarDays size={18} /></button>}
+          <button className={btn(!!stickersOpen)} title={tr("Stickers, emojis and GIFs")} onClick={onStickers}><Smile size={18} /></button>
+          <button className={btn(false)} title={tr("Images, PDFs and videos")} onClick={onImage}><ImagePlus size={18} /></button>
+          <button className={btn(false)} title={tr("Embed a link, video, Figma file… (or paste a URL)")} onClick={onEmbed}><Link2 size={18} /></button>
+          {onTemplates && <button className={btn(false)} title={tr("Templates")} onClick={onTemplates}><LayoutTemplate size={18} /></button>}
           {onPlugin && (
-            <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title="Plug-ins: tracing paper, site analysis, movies…" aria-expanded={pluginsOpen}
+            <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title={tr("Plug-ins: tracing paper, site analysis, movies…")} aria-expanded={pluginsOpen}
               onClick={() => { setPluginsOpen((o) => !o); setShapesOpen(false); setTableOpen(false); }}>
               <Puzzle size={18} />
             </button>
           )}
           {/* Pinned plug-ins sit right after the menu, one tap to open or close. */}
-          {onPlugin && (pinned ?? []).map((id) => PLUGINS.find((x) => x.id === id)!).map((pl) => (
-            <button key={pl.id} className={btn(plugin === pl.id)} title={`${pl.name} (pinned)`} aria-pressed={plugin === pl.id} data-pinned-plugin={pl.id}
+          {onPlugin && (pinned ?? []).map((id) => localizedPlugins().find((x) => x.id === id)!).map((pl) => (
+            <button key={pl.id} className={btn(plugin === pl.id)} title={tr("{name} (pinned)", { name: pl.name })} aria-pressed={plugin === pl.id} data-pinned-plugin={pl.id}
               onClick={() => {
                 setShapesOpen(false); setTableOpen(false); setPluginsOpen(false);
                 if (plugin === pl.id && onClosePlugin) onClosePlugin(); else onPlugin(pl.id);
@@ -292,10 +294,10 @@ export function Toolbar({
         </>
       )}
       {onArch && (
-        <button className={`${btn(!!archOpen)} sm:hidden`} title="Plan tools" onClick={onArch}><DraftingCompass size={18} /></button>
+        <button className={`${btn(!!archOpen)} sm:hidden`} title={tr("Plan tools")} onClick={onArch}><DraftingCompass size={18} /></button>
       )}
       {canComment && (
-        <button className={btn(tool === "comment")} title="Comment (C)" onClick={() => setTool("comment")}><MessageSquarePlus size={18} /></button>
+        <button className={btn(tool === "comment")} title={tr("Comment (C)")} onClick={() => setTool("comment")}><MessageSquarePlus size={18} /></button>
       )}
     </div>
     {/* Outside the scrolling bar: iPhone Safari clips and mis-hits fixed panels inside a scroll container,

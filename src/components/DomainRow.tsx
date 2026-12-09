@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { CheckCircle2, Copy, Check, Trash2 } from "lucide-react";
 import { verifyDomain, removeDomain, updateDomain } from "@/app/actions/admin";
+import { tr, trj } from "@/lib/i18n";
 
 export function DomainRow({ d, txt }: {
   d: { id: string; domain: string; verified: boolean; autoJoin: boolean; joinRole: "MEMBER" | "VIEWER" | string };
@@ -16,25 +17,25 @@ export function DomainRow({ d, txt }: {
       <div className="flex items-center gap-2">
         <span className="font-medium">{d.domain}</span>
         {d.verified
-          ? <span className="flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700"><CheckCircle2 size={12} /> Verified</span>
-          : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">Not verified</span>}
-        <button type="button" className="ml-auto rounded p-1 text-slate-400 hover:text-rose-600" title="Remove domain" disabled={pending}
-          onClick={() => { if (window.confirm(`Remove ${d.domain}? SSO and automatic joining stop for this domain.`)) start(() => removeDomain(d.id)); }}>
+          ? <span className="flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-700"><CheckCircle2 size={12} />{" "}{tr("Verified")}</span>
+          : <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">{tr("Not verified")}</span>}
+        <button type="button" className="ml-auto rounded p-1 text-slate-400 hover:text-rose-600" title={tr("Remove domain")} disabled={pending}
+          onClick={() => { if (window.confirm(tr("Remove {domain}? SSO and automatic joining stop for this domain.", { domain: d.domain }))) start(() => removeDomain(d.id)); }}>
           <Trash2 size={14} />
         </button>
       </div>
       {!d.verified && (
         <div className="space-y-2 text-sm">
-          <p className="text-slate-600">Add this TXT record to the DNS of <b>{d.domain}</b>, then press Verify:</p>
+          <p className="text-slate-600">{trj("Add this TXT record to the DNS of {domain}, then press Verify:", { domain: <b>{d.domain}</b> })}</p>
           <div className="flex items-center gap-2 rounded-md bg-slate-50 p-2">
             <code className="min-w-0 flex-1 truncate text-xs">{txt}</code>
             <button type="button" className="btn-outline py-1 text-xs" onClick={() => { navigator.clipboard.writeText(txt); setCopied(true); }}>
-              {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
+              {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? tr("Copied") : tr("Copy")}
             </button>
           </div>
           <button type="button" className="btn-primary py-1 text-sm" disabled={pending}
             onClick={() => start(async () => setMsg((await verifyDomain(d.id)) ?? null))}>
-            {pending ? "Checking…" : "Verify"}
+            {pending ? tr("Checking…") : tr("Verify")}
           </button>
         </div>
       )}
@@ -43,11 +44,11 @@ export function DomainRow({ d, txt }: {
           onChange={(e) => e.currentTarget.requestSubmit()}>
           <label className="flex items-center gap-2">
             <input type="checkbox" name="autoJoin" defaultChecked={d.autoJoin} />
-            People who sign up with an @{d.domain} email join automatically as
+            {tr("People who sign up with an @{domain} email join automatically as", { domain: d.domain })}
           </label>
           <select name="joinRole" defaultValue={d.joinRole} className="rounded-md border border-slate-200 px-1 py-0.5 text-sm">
-            <option value="MEMBER">members</option>
-            <option value="VIEWER">viewers</option>
+            <option value="MEMBER">{tr("members")}</option>
+            <option value="VIEWER">{tr("viewers")}</option>
           </select>
         </form>
       )}

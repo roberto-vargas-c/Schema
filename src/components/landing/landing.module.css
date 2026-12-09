@@ -486,3 +486,11 @@
   max-width: 40rem;
 }
 .howTo strong { color: var(--graphite); font-weight: 500; }
+
+.footLang {
+  margin-top: 1.25rem;
+  color: var(--faint);
+}
+.footLang select {
+  color: inherit;
+}

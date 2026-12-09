@@ -5,8 +5,10 @@ import {
   ArrowLeft, Building2, ChartNoAxesGantt, Compass, GraduationCap, Heart, Lightbulb, ListOrdered, Network, Presentation, Repeat,
   Search, Sparkles, Star, Target, Telescope, UserRound, Users, Workflow, X, type LucideIcon, LayoutTemplate, PenTool, Rocket,
 } from "lucide-react";
-import { TEMPLATES, TEMPLATE_GROUPS, templateMatches, type TemplateCategory, type TemplateId, type TemplateInfo } from "@/lib/board/templates";
+import { TEMPLATES, templateMatches, type TemplateCategory, type TemplateId, type TemplateInfo } from "@/lib/board/templates";
 import { TemplatePreview } from "./TemplatePreview";
+import { localizeTemplate, localizedGroups } from "@/lib/board/templatesLocalized";
+import { tr } from "@/lib/i18n";
 
 const ICONS: Record<TemplateCategory, LucideIcon> = {
   strategize: Compass, plan: ChartNoAxesGantt, research: Telescope, brainstorm: Lightbulb, prioritize: ListOrdered, diagram: Network,
@@ -58,7 +60,7 @@ export function TemplateGallery({ onClose, onInsert, onCreate }: {
     return () => window.removeEventListener("keydown", esc, true);
   }, [onClose]);
 
-  const all = useMemo(() => TEMPLATES.filter((t) => t.id !== "blank"), []);
+  const all = useMemo(() => TEMPLATES.filter((t) => t.id !== "blank").map(localizeTemplate), []);
   const toggleStar = (id: string) => setStars((s) => {
     const next = s.includes(id) ? s.filter((x) => x !== id) : [...s, id];
     writeList(STARS_KEY, next);
@@ -68,22 +70,22 @@ export function TemplateGallery({ onClose, onInsert, onCreate }: {
   const sections: { title: string; items: TemplateInfo[]; empty?: string }[] = useMemo(() => {
     if (query.trim()) {
       const hits = all.filter((t) => templateMatches(t, query));
-      return [{ title: `Results for “${query.trim()}”`, items: hits, empty: "No templates match. Try another word, like plan, vote or site." }];
+      return [{ title: tr("Results for “{v0}”", { v0: query.trim() }), items: hits, empty: tr("No templates match. Try another word, like plan, vote or site.") }];
     }
     if (view === "for-you") {
       const recents = recent.map((id) => all.find((t) => t.id === id)).filter(Boolean) as TemplateInfo[];
       const featured = all.filter((t) => t.featured).sort((a, b) => a.featured! - b.featured!);
       return [
-        ...(recents.length ? [{ title: "Recently used", items: recents }] : []),
-        { title: "Popular to start with", items: featured },
-        { title: "For architecture studios", items: all.filter((t) => t.categories.includes("architecture") && !t.featured) },
-        { title: "Everything else", items: all.filter((t) => !t.featured && !t.categories.includes("architecture")) },
+        ...(recents.length ? [{ title: tr("Recently used"), items: recents }] : []),
+        { title: tr("Popular to start with"), items: featured },
+        { title: tr("For architecture studios"), items: all.filter((t) => t.categories.includes("architecture") && !t.featured) },
+        { title: tr("Everything else"), items: all.filter((t) => !t.featured && !t.categories.includes("architecture")) },
       ];
     }
     if (view === "starred") {
-      return [{ title: "Starred", items: all.filter((t) => stars.includes(t.id)), empty: "Star a template to keep it here." }];
+      return [{ title: tr("Starred"), items: all.filter((t) => stars.includes(t.id)), empty: tr("Star a template to keep it here.") }];
     }
-    const cat = TEMPLATE_GROUPS.flatMap((g) => g.items).find((c) => c.id === view)!;
+    const cat = localizedGroups().flatMap((g) => g.items).find((c) => c.id === view)!;
     return [{ title: cat.name, items: all.filter((t) => t.categories.includes(view)) }];
   }, [all, query, view, stars, recent]);
 
@@ -102,24 +104,24 @@ export function TemplateGallery({ onClose, onInsert, onCreate }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/40 sm:p-6" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Templates"
+      <div role="dialog" aria-modal="true" aria-label={tr("Templates")}
         className="flex h-full w-full max-w-6xl flex-col overflow-hidden bg-white shadow-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-6 sm:px-6 sm:py-4">
-          <h2 className="hidden shrink-0 text-xl font-semibold sm:block sm:w-48">Templates</h2>
+          <h2 className="hidden shrink-0 text-xl font-semibold sm:block sm:w-48">{tr("Templates")}</h2>
           <label className="relative flex-1">
             <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input ref={searchRef} className="input py-2.5 pl-10" placeholder="Find a template" value={query} type="search"
-              onChange={(e) => { setQuery(e.target.value); setOpen(null); }} aria-label="Find a template" />
+            <input ref={searchRef} className="input py-2.5 pl-10" placeholder={tr("Find a template")} value={query} type="search"
+              onChange={(e) => { setQuery(e.target.value); setOpen(null); }} aria-label={tr("Find a template")} />
           </label>
-          <button className="btn-ghost p-2" onClick={onClose} title="Close (Esc)" aria-label="Close"><X size={20} /></button>
+          <button className="btn-ghost p-2" onClick={onClose} title={tr("Close (Esc)")} aria-label={tr("Close")}><X size={20} /></button>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav aria-label="Template categories"
+          <nav aria-label={tr("Template categories")}
             className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-slate-100 px-4 py-2.5 [scrollbar-width:none] sm:w-60 sm:flex-col sm:gap-0.5 sm:overflow-y-auto sm:overflow-x-hidden sm:border-b-0 sm:border-r sm:px-3 sm:py-4">
-            {navItem("for-you", "For you", UserRound)}
-            {navItem("starred", "Starred", Star)}
-            {TEMPLATE_GROUPS.map((g) => (
+            {navItem("for-you", tr("For you"), UserRound)}
+            {navItem("starred", tr("Starred"), Star)}
+            {localizedGroups().map((g) => (
               <div key={g.title} className="contents">
                 <div className="hidden px-2.5 pb-1 pt-4 text-xs font-medium uppercase tracking-wide text-slate-400 sm:block">{g.title}</div>
                 <span className="my-1 w-px shrink-0 bg-slate-200 sm:hidden" />
@@ -152,7 +154,7 @@ export function TemplateGallery({ onClose, onInsert, onCreate }: {
 
 function StarButton({ on, onClick, className = "" }: { on: boolean; onClick: () => void; className?: string }) {
   return (
-    <button type="button" title={on ? "Unstar" : "Star"} aria-label={on ? "Unstar" : "Star"} aria-pressed={on}
+    <button type="button" title={on ? tr("Unstar") : tr("Star")} aria-label={on ? tr("Unstar") : tr("Star")} aria-pressed={on}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
       className={`rounded-lg p-1.5 transition ${on ? "text-amber-500" : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"} ${className}`}>
       <Star size={18} className={on ? "fill-amber-400" : ""} />
@@ -186,10 +188,10 @@ function Card({ t, starred, onStar, onOpen }: { t: TemplateInfo; starred: boolea
 function Detail({ t, starred, onStar, onBack, onInsert, onCreate }: {
   t: TemplateInfo; starred: boolean; onStar: () => void; onBack: () => void; onInsert?: () => void; onCreate?: () => void;
 }) {
-  const cats = TEMPLATE_GROUPS.flatMap((g) => g.items).filter((c) => t.categories.includes(c.id));
+  const cats = localizedGroups().flatMap((g) => g.items).filter((c) => t.categories.includes(c.id));
   return (
     <div className="mx-auto max-w-4xl pb-6">
-      <button className="btn-ghost -ml-2 mb-3 px-2" onClick={onBack}><ArrowLeft size={16} /> All templates</button>
+      <button className="btn-ghost -ml-2 mb-3 px-2" onClick={onBack}><ArrowLeft size={16} />{" "}{tr("All templates")}</button>
       <div className="overflow-hidden rounded-2xl shadow-sm ring-1 ring-slate-200"><Paper t={t} big /></div>
       <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-start">
         <div className="min-w-0 flex-1">
@@ -203,12 +205,12 @@ function Detail({ t, starred, onStar, onBack, onInsert, onCreate }: {
           </div>
         </div>
         <div className="flex shrink-0 flex-col gap-2 sm:w-56">
-          {onInsert && <button className="btn-primary py-2.5" onClick={onInsert}><LayoutTemplate size={16} /> Add to this board</button>}
-          {onCreate && <button className={onInsert ? "btn-outline py-2.5" : "btn-primary py-2.5"} onClick={onCreate}>Use in a new board</button>}
-          {!onInsert && !onCreate && <p className="text-sm text-slate-500">You can look, but you can't edit this board.</p>}
+          {onInsert && <button className="btn-primary py-2.5" onClick={onInsert}><LayoutTemplate size={16} />{" "}{tr("Add to this board")}</button>}
+          {onCreate && <button className={onInsert ? "btn-outline py-2.5" : "btn-primary py-2.5"} onClick={onCreate}>{tr("Use in a new board")}</button>}
+          {!onInsert && !onCreate && <p className="text-sm text-slate-500">{tr("You can look, but you can't edit this board.")}</p>}
         </div>
       </div>
-      <p className="mt-6 text-xs text-slate-400">Everything it adds is ordinary board items: edit, move or delete them freely.</p>
+      <p className="mt-6 text-xs text-slate-400">{tr("Everything it adds is ordinary board items: edit, move or delete them freely.")}</p>
     </div>
   );
 }

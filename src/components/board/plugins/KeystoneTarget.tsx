@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { tr } from "@/lib/i18n";
 
 export type KeystoneProject = { id: string; name: string; city: string | null };
 type State = { configured: boolean; connected: boolean; account?: { name: string | null }; projects: KeystoneProject[]; error?: string };
@@ -14,7 +15,7 @@ export function useKeystoneProjects() {
     try {
       const r = await fetch("/api/keystone/projects", { cache: "no-store" });
       setS((await r.json()) as State);
-    } catch { setS({ configured: true, connected: true, projects: [], error: "Couldn't reach Keystone. Try again" }); }
+    } catch { setS({ configured: true, connected: true, projects: [], error: tr("Couldn't reach Keystone. Try again") }); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -55,30 +56,30 @@ export function KeystoneTarget({ k, value, onChange, fixed }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fixed?.project, projects.length]);
 
-  if (!s) return <p className="flex items-center gap-2 text-xs text-slate-500"><Loader2 size={14} className="animate-spin" /> Looking for your Keystone projects…</p>;
-  if (!s.configured) return <p className="text-xs text-slate-500">Keystone isn&apos;t set up on this Schema.</p>;
+  if (!s) return <p className="flex items-center gap-2 text-xs text-slate-500"><Loader2 size={14} className="animate-spin" />{" "}{tr("Looking for your Keystone projects…")}</p>;
+  if (!s.configured) return <p className="text-xs text-slate-500">{tr("Keystone isn't set up on this Schema.")}</p>;
   if (!s.connected) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">Connect your Keystone account once to send to its projects.</p>
+        <p className="text-xs text-slate-500">{tr("Connect your Keystone account once to send to its projects.")}</p>
         <button type="button" className="btn-outline shrink-0 px-2 py-1 text-xs" disabled={k.connecting} onClick={k.connect}>
-          {k.connecting ? "Connecting…" : "Connect Keystone"}
+          {k.connecting ? tr("Connecting…") : tr("Connect Keystone")}
         </button>
       </div>
     );
   }
   if (s.error) return <p className="text-xs text-rose-600">{s.error}</p>;
-  if (!projects.length) return <p className="text-xs text-slate-500">Your Keystone account has no projects yet. Make one in Keystone first.</p>;
+  if (!projects.length) return <p className="text-xs text-slate-500">{tr("Your Keystone account has no projects yet. Make one in Keystone first.")}</p>;
   const known = !!fixed?.project && projects.some((p) => p.id === fixed.project);
   return (
     <label className="block space-y-1 text-xs">
-      <span className="text-slate-600">Keystone project</span>
-      <select className="w-full rounded-md border border-slate-200 px-1.5 py-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Keystone project">
+      <span className="text-slate-600">{tr("Keystone project")}</span>
+      <select className="w-full rounded-md border border-slate-200 px-1.5 py-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value)} aria-label={tr("Keystone project")}>
         {projects.map((p) => (
-          <option key={p.id} value={p.id}>{p.name}{p.city ? ` · ${p.city}` : ""}{known && p.id === fixed!.project ? " (sheets came from here)" : ""}</option>
+          <option key={p.id} value={p.id}>{p.name}{p.city ? ` · ${p.city}` : ""}{known && p.id === fixed!.project ? " " + tr("(sheets came from here)") : ""}</option>
         ))}
       </select>
-      {fixed?.project && !known && <span className="block text-[11px] text-amber-700">These sheets came from {fixed.projectName ?? fixed.project}, which this Keystone account can&apos;t see.</span>}
+      {fixed?.project && !known && <span className="block text-[11px] text-amber-700">{tr("These sheets came from {v0}, which this Keystone account can't see.", { v0: fixed.projectName ?? fixed.project })}</span>}
     </label>
   );
 }

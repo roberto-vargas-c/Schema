@@ -15,6 +15,7 @@ import {
   Undo2, Redo2, Minus, X, Maximize2, Minimize2, Crosshair,
 } from "lucide-react";
 import { docFragment, type DocElement } from "@/lib/board/types";
+import { tr } from "@/lib/i18n";
 
 /**
  * Side panel editor for a board document. The content lives in a Yjs fragment of the board's own
@@ -46,7 +47,7 @@ export function DocPanel({ doc, el, canEdit, onUpdate, onClose, onLocate, upload
       TaskList,
       TaskItem.configure({ nested: true }),
       Image.configure({ allowBase64: false }),
-      Placeholder.configure({ placeholder: ({ node }) => (node.type.name === "heading" ? "Title" : "Write something, or type # for a heading, - for a list, [] for a checklist") }),
+      Placeholder.configure({ placeholder: ({ node }) => (node.type.name === "heading" ? tr("Title") : tr("Write something, or type # for a heading, - for a list, [] for a checklist")) }),
     ],
     editorProps: { attributes: { class: "doc-editor focus:outline-none" } },
     onUpdate: ({ editor }) => {
@@ -89,12 +90,12 @@ export function DocPanel({ doc, el, canEdit, onUpdate, onClose, onLocate, upload
         if (f && canEdit) { e.preventDefault(); addImage(f); }
       }}>
       <div className="flex items-center gap-2 border-b border-slate-100 px-3 py-2">
-        <span className="truncate text-sm font-medium text-slate-700">{el.title || "Untitled document"}</span>
-        {!canEdit && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">View only</span>}
+        <span className="truncate text-sm font-medium text-slate-700">{el.title || tr("Untitled document")}</span>
+        {!canEdit && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">{tr("View only")}</span>}
         <div className="ml-auto flex items-center gap-0.5">
-          <button className="btn-ghost p-1.5" title="Show on the board" onClick={onLocate}><Crosshair size={16} /></button>
-          <button className="btn-ghost p-1.5" title={wide ? "Narrower" : "Wider"} onClick={() => setWide((w) => !w)}>{wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-          <button className="btn-ghost p-1.5" title="Close (Esc)" onClick={onClose}><X size={16} /></button>
+          <button className="btn-ghost p-1.5" title={tr("Show on the board")} onClick={onLocate}><Crosshair size={16} /></button>
+          <button className="btn-ghost p-1.5" title={wide ? tr("Narrower") : tr("Wider")} onClick={() => setWide((w) => !w)}>{wide ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+          <button className="btn-ghost p-1.5" title={tr("Close (Esc)")} onClick={onClose}><X size={16} /></button>
         </div>
       </div>
       {canEdit && editor && <DocToolbar editor={editor} onImage={() => fileRef.current?.click()} />}
@@ -125,7 +126,7 @@ function preview(editor: Editor) {
     }
     return t;
   }).filter(Boolean).join("\n");
-  return { title: title.slice(0, 120) || "Untitled document", text: rest.slice(0, 600) };
+  return { title: title.slice(0, 120) || tr("Untitled document"), text: rest.slice(0, 600) };
 }
 
 function DocToolbar({ editor, onImage }: { editor: Editor; onImage: () => void }) {
@@ -146,31 +147,31 @@ function DocToolbar({ editor, onImage }: { editor: Editor; onImage: () => void }
   const sep = (k: string) => <span key={k} className="mx-1 h-5 w-px bg-slate-200" />;
   return (
     <div className="flex flex-wrap items-center gap-0.5 border-b border-slate-100 px-2 py-1.5">
-      {b(false, "Undo (Ctrl+Z)", () => c().undo().run(), Undo2)}
-      {b(false, "Redo (Ctrl+Shift+Z)", () => c().redo().run(), Redo2)}
+      {b(false, tr("Undo (Ctrl+Z)"), () => c().undo().run(), Undo2)}
+      {b(false, tr("Redo (Ctrl+Shift+Z)"), () => c().redo().run(), Redo2)}
       {sep("s1")}
-      {b(s.h1, "Heading 1", () => c().toggleHeading({ level: 1 }).run(), Heading1)}
-      {b(s.h2, "Heading 2", () => c().toggleHeading({ level: 2 }).run(), Heading2)}
-      {b(s.h3, "Heading 3", () => c().toggleHeading({ level: 3 }).run(), Heading3)}
+      {b(s.h1, tr("Heading 1"), () => c().toggleHeading({ level: 1 }).run(), Heading1)}
+      {b(s.h2, tr("Heading 2"), () => c().toggleHeading({ level: 2 }).run(), Heading2)}
+      {b(s.h3, tr("Heading 3"), () => c().toggleHeading({ level: 3 }).run(), Heading3)}
       {sep("s2")}
-      {b(s.bold, "Bold (Ctrl+B)", () => c().toggleBold().run(), Bold)}
-      {b(s.italic, "Italic (Ctrl+I)", () => c().toggleItalic().run(), Italic)}
-      {b(s.underline, "Underline (Ctrl+U)", () => c().toggleUnderline().run(), Underline)}
-      {b(s.strike, "Strikethrough", () => c().toggleStrike().run(), Strikethrough)}
-      {b(s.link, "Link", () => {
+      {b(s.bold, tr("Bold (Ctrl+B)"), () => c().toggleBold().run(), Bold)}
+      {b(s.italic, tr("Italic (Ctrl+I)"), () => c().toggleItalic().run(), Italic)}
+      {b(s.underline, tr("Underline (Ctrl+U)"), () => c().toggleUnderline().run(), Underline)}
+      {b(s.strike, tr("Strikethrough"), () => c().toggleStrike().run(), Strikethrough)}
+      {b(s.link, tr("Link"), () => {
         if (editor.isActive("link")) { c().unsetLink().run(); return; }
-        const url = window.prompt("Link address");
+        const url = window.prompt(tr("Link address"));
         if (url) c().extendMarkRange("link").setLink({ href: /^https?:\/\//i.test(url) ? url : `https://${url}` }).run();
       }, Link2)}
       {sep("s3")}
-      {b(s.bullet, "Bulleted list", () => c().toggleBulletList().run(), List)}
-      {b(s.ordered, "Numbered list", () => c().toggleOrderedList().run(), ListOrdered)}
-      {b(s.task, "Checklist", () => c().toggleTaskList().run(), ListChecks)}
-      {b(s.quote, "Quote", () => c().toggleBlockquote().run(), Quote)}
-      {b(s.code, "Code block", () => c().toggleCodeBlock().run(), Code)}
-      {b(false, "Divider", () => c().setHorizontalRule().run(), Minus)}
+      {b(s.bullet, tr("Bulleted list"), () => c().toggleBulletList().run(), List)}
+      {b(s.ordered, tr("Numbered list"), () => c().toggleOrderedList().run(), ListOrdered)}
+      {b(s.task, tr("Checklist"), () => c().toggleTaskList().run(), ListChecks)}
+      {b(s.quote, tr("Quote"), () => c().toggleBlockquote().run(), Quote)}
+      {b(s.code, tr("Code block"), () => c().toggleCodeBlock().run(), Code)}
+      {b(false, tr("Divider"), () => c().setHorizontalRule().run(), Minus)}
       {sep("s4")}
-      {b(false, "Image", onImage, ImagePlus)}
+      {b(false, tr("Image"), onImage, ImagePlus)}
     </div>
   );
 }

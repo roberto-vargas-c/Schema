@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, MessageCircle, Trash2, X } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import { worldToScreenStyle } from "./geometry";
+import { tr } from "@/lib/i18n";
 
 type Author = { id: string; name: string; color: string };
 export type CommentT = {
@@ -74,10 +75,10 @@ export function CommentPanel({
   return (
     <aside className="absolute bottom-3 right-3 top-16 z-20 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="flex items-center justify-between border-b border-slate-100 p-3">
-        <h2 className="font-semibold">Comments</h2>
+        <h2 className="font-semibold">{tr("Comments")}</h2>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1 text-xs text-slate-500">
-            <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> Resolved
+            <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />{" "}{tr("Resolved")}
           </label>
           <button className="btn-ghost p-1" onClick={onClose}><X size={16} /></button>
         </div>
@@ -92,20 +93,20 @@ export function CommentPanel({
             setText(""); setDraft(null);
             if (c) setActiveId(c.id);
           }}>
-          <textarea autoFocus className="input h-20 resize-none" placeholder="Write a comment…" value={text} onChange={(e) => setText(e.target.value)}
+          <textarea autoFocus className="input h-20 resize-none" placeholder={tr("Write a comment…")} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit(); }} />
           <div className="flex justify-end gap-2">
-            <button type="button" className="btn-ghost py-1" onClick={() => setDraft(null)}>Cancel</button>
-            <button className="btn-primary py-1">Comment</button>
+            <button type="button" className="btn-ghost py-1" onClick={() => setDraft(null)}>{tr("Cancel")}</button>
+            <button className="btn-primary py-1">{tr("Comment")}</button>
           </div>
         </form>
       )}
 
-      {!signedIn && <p className="p-3 text-xs text-slate-500">Sign in to add comments.</p>}
+      {!signedIn && <p className="p-3 text-xs text-slate-500">{tr("Sign in to add comments.")}</p>}
 
       <div className="flex-1 overflow-y-auto">
         {visible.length === 0 && !draft && (
-          <p className="p-6 text-center text-sm text-slate-500">No comments yet. Pick the comment tool and click anywhere on the board.</p>
+          <p className="p-6 text-center text-sm text-slate-500">{tr("No comments yet. Pick the comment tool and click anywhere on the board.")}</p>
         )}
         {visible.map((c) => {
           const open = activeId === c.id;
@@ -120,24 +121,24 @@ export function CommentPanel({
                     <div key={r.id} className="group flex items-start gap-1">
                       <div className="flex-1"><CommentBody c={r} small /></div>
                       {r.author.id === meId && (
-                        <button className="opacity-0 group-hover:opacity-100" title="Delete" onClick={() => api.remove(r.id)}><Trash2 size={12} /></button>
+                        <button className="opacity-0 group-hover:opacity-100" title={tr("Delete")} onClick={() => api.remove(r.id)}><Trash2 size={12} /></button>
                       )}
                     </div>
                   ))}
                   {signedIn && (
                     <form onSubmit={async (e) => { e.preventDefault(); if (!reply.trim()) return; await api.send({ body: reply, parentId: c.id }); setReply(""); }}>
-                      <input className="input py-1 text-sm" placeholder="Reply…" value={reply} onChange={(e) => setReply(e.target.value)} />
+                      <input className="input py-1 text-sm" placeholder={tr("Reply…")} value={reply} onChange={(e) => setReply(e.target.value)} />
                     </form>
                   )}
                   <div className="flex gap-2">
                     {(canEdit || c.author.id === meId) && signedIn && (
                       <button className="btn-ghost py-1 text-xs" onClick={() => api.patch(c.id, { resolved: !c.resolved })}>
-                        <Check size={12} /> {c.resolved ? "Reopen" : "Resolve"}
+                        <Check size={12} /> {c.resolved ? tr("Reopen") : tr("Resolve")}
                       </button>
                     )}
                     {c.author.id === meId && (
                       <button className="btn-ghost py-1 text-xs text-rose-600" onClick={() => { api.remove(c.id); setActiveId(null); }}>
-                        <Trash2 size={12} /> Delete
+                        <Trash2 size={12} />{" "}{tr("Delete")}
                       </button>
                     )}
                   </div>

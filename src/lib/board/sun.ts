@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 // Sun position and a sun path diagram for the Site analysis plug-in. Low-precision solar formulas (good to about 0.1°),
 // worked in local solar time so no time zone is needed: 12:00 is when the sun is due south (or north) of the site.
 
@@ -54,7 +55,7 @@ export function dayFacts(year: number, month: number, day: number, lat: number, 
 
 export const formatHours = (h: number) => {
   const m = Math.round(h * 60);
-  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  return tr("{v0} h {v1} min", { v0: Math.floor(m / 60), v1: String(m % 60).padStart(2, "0") });
 };
 
 export const KEY_DAYS: { label: string; month: number; day: number; color: string; darkColor: string }[] = [
@@ -121,9 +122,9 @@ export function sunPathSvg(lat: number, lon: number, year: number, size = 1200, 
   KEY_DAYS.forEach((k, i) => {
     const y = size - size * 0.035 * (KEY_DAYS.length - i);
     parts.push(`<line x1="${size * 0.04}" y1="${f(y)}" x2="${size * 0.09}" y2="${f(y)}" stroke="${dark ? k.darkColor : k.color}" stroke-width="${size * 0.006}"/>`);
-    parts.push(`<text x="${size * 0.1}" y="${f(y)}" font-size="${size * 0.02}" fill="${T.legend}" dominant-baseline="central">${k.label}</text>`);
+    parts.push(`<text x="${size * 0.1}" y="${f(y)}" font-size="${size * 0.02}" fill="${T.legend}" dominant-baseline="central">${tr(k.label)}</text>`);
   });
-  parts.push(`<text x="${size * 0.96}" y="${size * 0.965}" font-size="${size * 0.018}" fill="${T.muted}" text-anchor="end">Local solar time · ${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? "N" : "S"}</text>`);
+  parts.push(`<text x="${size * 0.96}" y="${size * 0.965}" font-size="${size * 0.018}" fill="${T.muted}" text-anchor="end">${tr("Local solar time")} · ${Math.abs(lat).toFixed(2)}° ${lat >= 0 ? "N" : "S"}</text>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif">${parts.join("")}</svg>`;
 }
 
@@ -136,7 +137,7 @@ export async function svgToPng(svg: string, size: number): Promise<Blob> {
     const cv = document.createElement("canvas");
     cv.width = size; cv.height = size;
     cv.getContext("2d")!.drawImage(img, 0, 0, size, size);
-    return await new Promise((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error("Couldn't draw the sun path"))), "image/png"));
+    return await new Promise((ok, fail) => cv.toBlob((b) => (b ? ok(b) : fail(new Error(tr("Couldn't draw the sun path")))), "image/png"));
   } finally {
     URL.revokeObjectURL(url);
   }

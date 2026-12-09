@@ -12,10 +12,12 @@ import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
 import { Avatar } from "@/components/Avatar";
 import { InstallButton } from "@/components/InstallButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LanguagePicker } from "@/components/LanguagePicker";
 import { logout } from "@/app/actions/auth";
 import { toggleStar, toggleFolderStar } from "@/app/actions/workspace";
 import type { SidebarData } from "@/lib/sidebar";
 import { SIDEBAR_COOKIE } from "@/lib/sidebarCookie";
+import { tr } from "@/lib/i18n";
 
 /** Remembers whether the docked sidebar is open, so the server renders it the same way next time. */
 export function rememberSidebar(open: boolean) {
@@ -42,7 +44,7 @@ function StarButton({ starred, onToggle, label }: { starred: boolean; onToggle: 
   const [on, setOn] = useState(starred);
   useEffect(() => setOn(starred), [starred]);
   return (
-    <button type="button" disabled={pending} title={on ? `Unstar ${label}` : `Star ${label}`} aria-label={on ? `Unstar ${label}` : `Star ${label}`}
+    <button type="button" disabled={pending} title={on ? tr("Unstar {label}", { label }) : tr("Star {label}", { label })} aria-label={on ? tr("Unstar {label}", { label }) : tr("Star {label}", { label })}
       className={`shrink-0 rounded p-1 transition hover:bg-slate-200/70 ${on ? "text-amber-500" : "text-slate-400 opacity-0 focus:opacity-100 group-hover:opacity-100"}`}
       onClick={() => { setOn(!on); start(async () => { await onToggle(); }); }}>
       <Star size={14} fill={on ? "currentColor" : "none"} />
@@ -82,7 +84,7 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
       <div className="flex items-center gap-2 px-1">
         <Link href={`/w/${wid}`} className="min-w-0 flex-1" onClick={onNavigate}><Logo /></Link>
         {onCollapse && (
-          <button type="button" className="btn-ghost p-1.5" onClick={onCollapse} title="Hide sidebar (Ctrl+\)" aria-label="Hide sidebar">
+          <button type="button" className="btn-ghost p-1.5" onClick={onCollapse} title={tr("Hide sidebar (Ctrl+\\)")} aria-label={tr("Hide sidebar")}>
             <PanelLeftClose size={18} />
           </button>
         )}
@@ -91,18 +93,18 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
 
       <nav className="-mx-1 mt-3 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="space-y-0.5">
-          {navLink(`/w/${wid}`, "Home", Home, onBoards && !params.get("starred") && !params.get("folder") && !params.get("team") && !params.get("q"))}
-          {navLink(`/w/${wid}?starred=1`, "Starred", Star, onBoards && !!params.get("starred"))}
+          {navLink(`/w/${wid}`, tr("Home"), Home, onBoards && !params.get("starred") && !params.get("folder") && !params.get("team") && !params.get("q"))}
+          {navLink(`/w/${wid}?starred=1`, tr("Starred"), Star, onBoards && !!params.get("starred"))}
           <div className={row(false)} role="button" tabIndex={0} aria-expanded={projectsOpen}
             onClick={() => setProjectsOpen((o) => !o)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setProjectsOpen((o) => !o); } }}>
-            <FolderOpen size={17} className="shrink-0" /> <span className="flex-1">Projects</span>
+            <FolderOpen size={17} className="shrink-0" /> <span className="flex-1">{tr("Projects")}</span>
             {projectsOpen ? <ChevronDown size={14} className="text-slate-400" /> : <ChevronRight size={14} className="text-slate-400" />}
           </div>
           {projectsOpen && (
             <div className="ml-4 space-y-0.5 border-l border-slate-200 pl-2">
               {data.folders.length === 0 && (
                 <Link href={`/w/${wid}`} onClick={onNavigate} className="block px-2.5 py-1 text-xs text-slate-500 hover:text-slate-700">
-                  No projects yet. Use “New folder” on Home to group boards.
+                  {tr("No projects yet. Use “New folder” on Home to group boards.")}
                 </Link>
               )}
               {data.folders.map((f) => (
@@ -117,14 +119,14 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
           )}
           <form action={`/w/${wid}`} className="relative" onSubmit={() => onNavigate?.()}>
             <Search size={17} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-700" />
-            <input ref={searchRef} name="q" defaultValue={onBoards ? params.get("q") ?? "" : ""} placeholder="Search boards"
+            <input ref={searchRef} name="q" defaultValue={onBoards ? params.get("q") ?? "" : ""} placeholder={tr("Search boards")}
               className="w-full rounded-lg border border-transparent bg-transparent py-1.5 pl-9 pr-2 text-sm text-slate-700 placeholder:text-current hover:bg-slate-100 focus:border-brand-300 focus:bg-slate-50 focus:outline-none focus:placeholder:text-slate-400" />
           </form>
         </div>
 
-        {section("Starred")}
+        {section(tr("Starred"))}
         {!hasStarred ? (
-          <p className="px-2.5 text-xs leading-relaxed text-slate-500">Star boards and projects to keep them here.</p>
+          <p className="px-2.5 text-xs leading-relaxed text-slate-500">{tr("Star boards and projects to keep them here.")}</p>
         ) : (
           <div className="space-y-0.5">
             {starredFolders.map((f) => (
@@ -146,29 +148,30 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
           </div>
         )}
 
-        {section("Workspace")}
+        {section(tr("Workspace"))}
         <div className="space-y-0.5">
-          {navLink(`/w/${wid}/teams`, "Teams", Users, pathname === `/w/${wid}/teams`)}
-          {navLink(`/w/${wid}/members`, "Members", UserCog, pathname === `/w/${wid}/members`)}
-          {navLink(`/w/${wid}/plugins`, "Plug-ins", Puzzle, pathname === `/w/${wid}/plugins`)}
-          {navLink(`/w/${wid}/mcp`, "MCP connections", Cable, pathname === `/w/${wid}/mcp`)}
-          {navLink(`/w/${wid}/settings`, "Settings", Settings, pathname === `/w/${wid}/settings`)}
-          {data.isAdmin && navLink(`/w/${wid}/audit`, "Audit log", ScrollText, pathname === `/w/${wid}/audit`)}
+          {navLink(`/w/${wid}/teams`, tr("Teams"), Users, pathname === `/w/${wid}/teams`)}
+          {navLink(`/w/${wid}/members`, tr("Members"), UserCog, pathname === `/w/${wid}/members`)}
+          {navLink(`/w/${wid}/plugins`, tr("Plug-ins"), Puzzle, pathname === `/w/${wid}/plugins`)}
+          {navLink(`/w/${wid}/mcp`, tr("MCP connections"), Cable, pathname === `/w/${wid}/mcp`)}
+          {navLink(`/w/${wid}/settings`, tr("Settings"), Settings, pathname === `/w/${wid}/settings`)}
+          {data.isAdmin && navLink(`/w/${wid}/audit`, tr("Audit log"), ScrollText, pathname === `/w/${wid}/audit`)}
           <InstallButton className="w-full" />
           <ThemeToggle />
+          <LanguagePicker className="px-3 py-1" />
         </div>
       </nav>
 
       <div className="mt-3 flex items-center gap-2 border-t border-slate-200 pt-3">
-        <Link href={`/w/${wid}/profile`} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 hover:bg-slate-50" title="Your profile">
+        <Link href={`/w/${wid}/profile`} onClick={onNavigate} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 hover:bg-slate-50" title={tr("Your profile")}>
           <Avatar name={data.user.name} color={data.user.color} src={data.user.avatar} />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{data.user.name}</div>
-            <div className="text-xs text-slate-500">{data.user.role}</div>
+            <div className="text-xs text-slate-500">{tr(data.user.role)}</div>
           </div>
         </Link>
         <form action={logout}>
-          <button className="btn-ghost p-2" title="Log out" aria-label="Log out"><LogOut size={16} /></button>
+          <button className="btn-ghost p-2" title={tr("Log out")} aria-label={tr("Log out")}><LogOut size={16} /></button>
         </form>
       </div>
     </div>
@@ -205,7 +208,7 @@ export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarD
     else setDrawer((o) => !o);
   });
   const openButton = (onClick: () => void, className = "") => (
-    <button type="button" className={`btn-ghost p-1.5 ${className}`} onClick={onClick} title="Show sidebar (Ctrl+\)" aria-label="Show sidebar">
+    <button type="button" className={`btn-ghost p-1.5 ${className}`} onClick={onClick} title={tr("Show sidebar (Ctrl+\\)")} aria-label={tr("Show sidebar")}>
       <PanelLeftOpen size={18} />
     </button>
   );
@@ -213,11 +216,11 @@ export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarD
     <div className="flex min-h-full flex-col md:flex-row">
       {/* Phones: a slim top bar with a menu button */}
       <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 md:hidden">
-        <button type="button" className="btn-ghost p-1.5" onClick={() => setDrawer(true)} aria-label="Open menu"><Menu size={20} /></button>
+        <button type="button" className="btn-ghost p-1.5" onClick={() => setDrawer(true)} aria-label={tr("Open menu")}><Menu size={20} /></button>
         <Link href={`/w/${data.workspace.id}`} className="flex min-w-0 items-center gap-2">
           <LogoMark size={24} /><span className="truncate text-sm font-semibold">{data.workspace.name}</span>
         </Link>
-        <Link href={`/w/${data.workspace.id}/profile`} className="ml-auto shrink-0" title="Your profile">
+        <Link href={`/w/${data.workspace.id}/profile`} className="ml-auto shrink-0" title={tr("Your profile")}>
           <Avatar name={data.user.name} color={data.user.color} src={data.user.avatar} size={28} />
         </Link>
       </div>
@@ -244,7 +247,7 @@ export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarD
 /** The button inside a board that opens the sidebar. */
 export function SidebarToggleButton({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" className="btn-ghost p-1.5" onClick={onClick} title="Show sidebar (Ctrl+\)" aria-label="Show sidebar">
+    <button type="button" className="btn-ghost p-1.5" onClick={onClick} title={tr("Show sidebar (Ctrl+\\)")} aria-label={tr("Show sidebar")}>
       <PanelLeftOpen size={18} />
     </button>
   );
