@@ -11,6 +11,7 @@ import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
 import { addedPlugins, pinnedShown } from "@/components/board/plugins/registry";
 import { rememberWorkspace } from "@/lib/lastWorkspace";
 import { RememberWorkspace } from "@/components/RememberWorkspace";
+import { asOnboarding } from "@/lib/onboarding/state";
 
 // The board zooms itself, so keep the phone from zooming the page: otherwise iOS zooms in when a text field
 // (like the board title) gets focus and stays zoomed, cropping the top bar.
@@ -48,7 +49,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
     access.canEdit && isMember
       ? db.mcpServer.findMany({ where: { workspaceId: board.workspaceId, enabled: true, lastError: null, checkedAt: { not: null } }, select: { name: true }, orderBy: { createdAt: "asc" } })
       : [],
-    user ? db.user.findUnique({ where: { id: user.id }, select: { pinnedPlugins: true } }) : null,
+    user ? db.user.findUnique({ where: { id: user.id }, select: { pinnedPlugins: true, onboarding: true } }) : null,
     // A board in a workspace the person belongs to counts as being in that workspace, so /w reopens it.
     user && isMember ? rememberWorkspace(user.id, board.workspaceId) : null,
   ]);
@@ -77,6 +78,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         folders={folders}
         plugins={addedPlugins(workspace?.removedPlugins ?? [])}
         pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
+        tips={isMember && access.canEdit && asOnboarding(pins?.onboarding) !== "done"}
         uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket() }}
         details={isMember ? {
           folderId: board.folderId, createdBy: creator?.name ?? null,

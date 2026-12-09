@@ -13,6 +13,7 @@ import { sendMail, APP_URL } from "@/lib/mail";
 import { PRODUCT_NAME } from "@/lib/brand";
 
 import { randomColor } from "@/lib/auth/users";
+import { firstOnboarding } from "@/lib/onboarding/state";
 
 /** Compared against when there's no password, so failed logins take the same time either way. */
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
@@ -55,8 +56,14 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
   if (await db.user.findUnique({ where: { email } })) return { error: "An account with that email already exists" };
   const sso = await ssoRequired(email);
   if (sso) return { error: sso };
+  const next = safeNext(form.get("next"));
   const user = await db.user.create({
-    data: { name, email, passwordHash: await bcrypt.hash(parsed.data.password, 10), color: randomColor() },
+    data: {
+      name, email, passwordHash: await bcrypt.hash(parsed.data.password, 10), color: randomColor(),
+      // Someone signing up to accept an invite goes straight to that workspace, so they skip the welcome page and
+      // only get the board tips.
+      onboarding: firstOnboarding(next),
+    },
   });
   // Every new account gets a personal workspace.
   await db.workspace.create({
@@ -65,7 +72,7 @@ export async function signup(_: FormState, form: FormData): Promise<FormState> {
   // Joining a company workspace by domain waits until the email is confirmed.
   await sendVerification(user);
   await createSession(user);
-  redirect(safeNext(form.get("next")));
+  redirect(next);
 }
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {

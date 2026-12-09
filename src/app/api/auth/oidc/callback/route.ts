@@ -57,7 +57,7 @@ export async function GET(req: Request) {
   // Find the account: by this provider identity, else by email (linking it), else create one.
   const identity = await db.identity.findUnique({ where: { provider_subject: { provider: provider.id, subject: sub } }, include: { user: true } });
   let user = identity?.user ?? (await db.user.findUnique({ where: { email } }));
-  if (!user) user = await createVerifiedUser(email, nameFrom(claims, email), !isSso);
+  if (!user) user = await createVerifiedUser(email, nameFrom(claims, email), !isSso, flow.next);
   if (!identity) await db.identity.create({ data: { provider: provider.id, subject: sub, userId: user.id } });
   if (!user.emailVerifiedAt && user.email === email) {
     user = await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
