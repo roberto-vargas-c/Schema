@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network, MessageCircleQuestion, Cable } from "lucide-react";
+import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network } from "lucide-react";
+import { AiChat } from "./AiChat";
 import type { BoardElement } from "@/lib/board/types";
 
 export type AiItem = { id: string; text: string };
@@ -38,7 +39,7 @@ export function AiPanel({
   const [topic, setTopic] = useState("");
   const [description, setDescription] = useState("");
   const [kind, setKind] = useState<"flowchart" | "mindmap">("flowchart");
-  const [question, setQuestion] = useState("");
+  const [tab, setTab] = useState<"chat" | "tools">("chat");
   const sel = textItems(selected);
 
   const call = async <K extends keyof AiResults>(action: K, payload: Record<string, unknown>, done: (r: AiResults[K]) => void) => {
@@ -59,13 +60,21 @@ export function AiPanel({
   const working = (k: string, label: string) => (busy === k ? "Thinking…" : label);
 
   return (
-    <aside className="absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
-      <div className="flex items-center justify-between border-b border-slate-100 p-3">
-        <h2 className="flex items-center gap-2 font-semibold"><Sparkles size={16} className="text-violet-600" /> AI assist</h2>
-        <button className="btn-ghost p-1" onClick={onClose}><X size={16} /></button>
+    <aside className={`absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] ${tab === "chat" ? "h-[calc(100%-5rem)] w-96" : "w-80"} max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl`}>
+      <div className="flex items-center gap-2 border-b border-slate-100 p-2 pl-3">
+        <h2 className="flex items-center gap-2 font-semibold"><Sparkles size={16} className="text-violet-600" /> AI</h2>
+        <div className="ml-1 flex flex-1 gap-0.5 rounded-lg bg-slate-100 p-0.5 text-sm" role="tablist">
+          {([["chat", "Chat"], ["tools", "Tools"]] as const).map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              className={`flex-1 rounded-md py-1 ${tab === k ? "bg-white font-medium shadow-sm" : "text-slate-600"}`}>{label}</button>
+          ))}
+        </div>
+        <button className="btn-ghost p-1" onClick={onClose} aria-label="Close"><X size={16} /></button>
       </div>
       {!enabled ? (
         <p className="p-4 text-sm text-slate-600">AI isn&apos;t set up on this server yet. An admin needs to add an Anthropic API key (<code>ANTHROPIC_API_KEY</code>).</p>
+      ) : tab === "chat" ? (
+        <AiChat boardId={boardId} q={q} selected={selected} all={all} mcpServers={mcpServers} mcpHref={mcpHref} onAnswer={onAnswer} />
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-sm">
           <section className="space-y-2">
@@ -85,23 +94,6 @@ export function AiPanel({
                 <FileText size={15} /> {working("summarize", "Summarize")}
               </button>
             </div>
-          </section>
-
-          <section className="space-y-2 border-t border-slate-100 pt-3">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Ask</div>
-            <textarea className="input min-h-16 resize-y py-1.5" value={question} onChange={(e) => setQuestion(e.target.value)}
-              placeholder={mcpServers.length ? "e.g. Which of these finishes are in stock, and their lead times?" : "e.g. What should we check before the planning submission?"} />
-            <button className="btn-outline w-full" disabled={!!busy || question.trim().length < 3}
-              onClick={() => call("ask", { question: question.trim(), items: sel.slice(0, 300) }, (r) => { onAnswer(r); setQuestion(""); })}>
-              <MessageCircleQuestion size={15} /> {working("ask", sel.length ? "Ask about the selection" : "Ask")}
-            </button>
-            <p className="flex items-start gap-1.5 text-xs text-slate-500">
-              <Cable size={13} className="mt-0.5 shrink-0" />
-              <span>
-                {mcpServers.length ? <>Can look things up in {mcpServers.join(", ")}. </> : "No MCP servers connected. "}
-                {mcpHref && <a href={mcpHref} className="text-brand-700 underline">MCP connections</a>}
-              </span>
-            </p>
           </section>
 
           <section className="space-y-2 border-t border-slate-100 pt-3">
@@ -131,7 +123,7 @@ export function AiPanel({
           </section>
 
           {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-rose-700">{error}</p>}
-          <p className="text-xs text-slate-400">The text of the items you use is sent to Anthropic&apos;s Claude to answer{mcpServers.length ? ", which may pass parts of it to the connected MCP servers" : ""}. Results are added to the board, and Undo removes them.</p>
+          <p className="text-xs text-slate-400">The text of the items you use is sent to Anthropic&apos;s Claude. Results are added to the board, and Undo removes them.</p>
         </div>
       )}
     </aside>

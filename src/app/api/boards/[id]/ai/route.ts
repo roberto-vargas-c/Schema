@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { AiError, aiEnabled, askWithConnections, clusterItems, generateDiagram, generateIdeas, summarizeItems } from "@/lib/ai";
+import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, generateDiagram, generateIdeas, summarizeItems } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { open } from "@/lib/auth/secretBox";
 import { connectorName } from "@/lib/mcp";
@@ -13,6 +13,12 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("ideas"), topic: z.string().trim().min(1).max(2000), items: z.array(item).max(300) }),
   z.object({ action: z.literal("diagram"), description: z.string().trim().min(3).max(8000), kind: z.enum(["flowchart", "mindmap"]) }),
   z.object({ action: z.literal("ask"), question: z.string().trim().min(3).max(2000), items: z.array(item).max(300) }),
+  z.object({
+    action: z.literal("chat"),
+    turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(8000) })).min(1).max(40),
+    items: z.array(item).max(300),
+    scope: z.enum(["selection", "board"]),
+  }),
 ]);
 
 const MAX_CHARS = 100_000;
@@ -54,6 +60,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (items.reduce((n, i) => n + i.text.length, 0) > MAX_CHARS) {
     return NextResponse.json({ error: "The selected items have too much text for one request. Select fewer." }, { status: 413 });
   }
+  if (b.action === "chat") {
+    const t = b.turns;
+    const alternating = t.every((x, i) => x.role === (i % 2 === 0 ? "user" : "assistant"));
+    if (!alternating || t[t.length - 1].role !== "user") return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    if (t.reduce((n, x) => n + x.text.length, 0) > MAX_CHARS) {
+      return NextResponse.json({ error: "This chat is too long to carry on. Start a new chat." }, { status: 413 });
+    }
+  }
   if ((b.action === "cluster" && items.length < 2) || (b.action === "summarize" && !items.length)) {
     return NextResponse.json({ error: b.action === "cluster" ? "Select at least two notes with text." : "Select items with text to summarize." }, { status: 400 });
   }
@@ -66,6 +80,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "ideas": return NextResponse.json(await generateIdeas(b.topic, items));
       case "diagram": return NextResponse.json(await generateDiagram(b.description, b.kind));
       case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
+      case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId)));
     }
   } catch (e) {
     if (e instanceof AiError) return NextResponse.json({ error: e.message }, { status: e.status });

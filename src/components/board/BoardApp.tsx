@@ -1880,7 +1880,7 @@ export function BoardApp(p: BoardAppProps) {
             {chat.unread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">{chat.unread > 9 ? "9+" : chat.unread}</span>}
           </button>
           {canEdit && (
-            <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title="AI assist: group, summarize, ask, ideas, diagrams"
+            <button className={`btn-ghost p-1.5 ${aiOpen ? "bg-violet-50 text-violet-700" : "text-violet-600"}`} title="AI: chat with your board and MCP connections, group, summarize, ideas, diagrams"
               onClick={() => { setAiOpen((o) => !o); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); }}>
               <Sparkles size={18} />
             </button>
