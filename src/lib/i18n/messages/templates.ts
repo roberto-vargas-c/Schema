@@ -10,6 +10,7 @@ export const TEMPLATES: Catalog = {
   "Diagram": ["Diagramm", "Diagrama"],
   "Reflect": ["Reflektieren", "Reflexionar"],
   "Architecture": ["Architektur", "Arquitectura"],
+  "Start-up": ["Start-up", "Start-up"],
   "Ways of working": ["Arbeitsweisen", "Formas de trabajar"],
   "Agile": ["Agil", "Ágil"],
   "Design thinking": ["Design Thinking", "Design thinking"],

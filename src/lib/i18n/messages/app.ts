@@ -452,6 +452,7 @@ export const APP: Catalog = {
   "Recently used": ["Zuletzt verwendet", "Usadas recientemente"],
   "Popular to start with": ["Beliebt für den Einstieg", "Populares para empezar"],
   "For architecture studios": ["Für Architekturbüros", "Para estudios de arquitectura"],
+  "For start-ups": ["Für Start-ups", "Para start-ups"],
   "Everything else": ["Alles andere", "Todo lo demás"],
   "Star a template to keep it here.": ["Markieren Sie eine Vorlage, um sie hier zu behalten.", "Destaca una plantilla para tenerla aquí."],
   "Find a template": ["Vorlage suchen", "Buscar una plantilla"],
