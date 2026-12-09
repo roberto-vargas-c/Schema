@@ -37,7 +37,7 @@ import {
 } from "@/lib/board/types";
 import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
-import { dayPatch, dueByDay, hiddenByCalendars, layoutDays } from "@/lib/board/calendar";
+import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
 import { smoothPressureStroke, type Smoothing } from "@/lib/board/smoothing";
 import { eventPressure, keptPressures } from "@/lib/board/pressure";
@@ -138,6 +138,8 @@ type Props = {
   onOpenFolder?: (id: string) => void;
   /** Opens a calendar's agenda (double-click), for viewers too. */
   onOpenCalendar?: (id: string) => void;
+  /** Events from the Google calendar each board calendar shows, by calendar id. */
+  googleEvents?: Map<string, GoogleEvent[]>;
   /** An element waiting to be put down: shown as a ghost under the pointer; a click calls onPlace. */
   placing?: BoardElement | null;
   /** Elements that go down with `placing` as one group (a swatch's caption), placed where they sit relative to it. */
@@ -225,6 +227,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const elements = useMemo(() => (offDays.size ? allElements.filter((e) => !offDays.has(e.id)) : allElements), [allElements, offDays]);
   const calendars = useMemo(() => elements.filter((e): e is CalendarElement => e.type === "calendar").sort((a, b) => a.z - b.z), [elements]);
   const dueOnDays = useMemo(() => (calendars.length ? dueByDay(elements) : undefined), [calendars.length, elements]);
+  const gEventsByDay = useMemo(() => {
+    const m = new Map<string, Map<string, GoogleEvent[]>>();
+    if (!props.googleEvents?.size) return m;
+    const ids = new Set(allElements.map((e) => e.id));
+    props.googleEvents.forEach((list, id) => m.set(id, eventsByDay(list, (x) => ids.has(x))));
+    return m;
+  }, [props.googleEvents, allElements]);
   const wheelMode = props.wheelMode ?? "auto";
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -1779,7 +1788,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
                 zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
                 draggable={canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting}
-                hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined}
+                hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
                 onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
             );
           })}

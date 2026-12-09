@@ -17,7 +17,7 @@ import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
-import { bands, cells, dayNumberBand, periodLabel, today as todayOf, WEEKDAYS, type DueChip } from "@/lib/board/calendar";
+import { bands, cells, dayNumberBand, periodLabel, today as todayOf, WEEKDAYS, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
 
 function useImage(src: string) {
@@ -225,7 +225,7 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
 }
 
 /** A calendar: its title band, the weekday names, and a box per day with its number, today ringed, and task cards due. */
-function CalendarShape({ el, dark, due }: { el: CalendarElement; dark: boolean; due?: Map<string, DueChip[]> }) {
+function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: boolean; due?: Map<string, DueChip[]>; gevents?: Map<string, GoogleEvent[]> }) {
   const P = dark ? SURFACE.dark : SURFACE.light;
   const accent = dark ? "#2dd4bf" : "#0f8573";
   const { head, names } = bands(el);
@@ -256,7 +256,18 @@ function CalendarShape({ el, dark, due }: { el: CalendarElement; dark: boolean; 
       {days.map((c) => {
         const wd = new Date(`${c.day}T12:00:00Z`).getUTCDay();
         const isToday = c.day === now;
-        const list = c.inMonth ? due?.get(c.day) ?? [] : [];
+        // Google events first (all-day, then by time), then task cards due.
+        const gcolor = dark ? "#7aa7f7" : "#1a73e8";
+        const list: { key: string; text: string; color: string; bg: string; done: boolean }[] = [
+          ...(gevents?.get(c.day) ?? []).map((g) => ({
+            key: `g:${g.id}`, text: g.time ? `${g.time} ${g.title}` : g.title, color: gcolor, bg: dark ? `${gcolor}2e` : "#e8f0fe", done: false,
+          })),
+          ...(c.inMonth ? due?.get(c.day) ?? [] : []).map((d) => {
+            const st = CARD_STATUS[d.status] ?? CARD_STATUS.todo;
+            const color = dark ? darkInk(st.color) : st.color;
+            return { key: d.id, text: d.text, color, bg: dark ? `${color}2e` : st.bg, done: d.done };
+          }),
+        ];
         const band = dayNumberBand(c);
         const maxChips = Math.max(0, Math.floor((c.height - band - 6) / (chipH + 3)));
         const shown = list.length > maxChips ? list.slice(0, Math.max(0, maxChips - 1)) : list;
@@ -272,20 +283,16 @@ function CalendarShape({ el, dark, due }: { el: CalendarElement; dark: boolean; 
             <Text x={band * 0.12} y={band * 0.12} width={numSize * (num.length > 1 ? 1.9 : 1.6)} height={numSize * 1.5} align="center" verticalAlign="middle"
               text={num} fontSize={numSize} fontStyle={isToday ? "700" : "600"}
               fill={isToday ? "#ffffff" : c.inMonth ? P.ink : P.faint} />
-            {shown.map((d, i) => {
-              const st = CARD_STATUS[d.status] ?? CARD_STATUS.todo;
-              const color = dark ? darkInk(st.color) : st.color;
-              return (
-                <Group key={d.id} x={4} y={band + 2 + i * (chipH + 3)}>
-                  <Rect width={c.width - 8} height={chipH} cornerRadius={4} fill={dark ? `${color}2e` : st.bg} />
-                  <Rect width={3} height={chipH} cornerRadius={[4, 0, 0, 4]} fill={color} />
-                  <Text x={7} width={c.width - 18} height={chipH} verticalAlign="middle" text={d.text} fontSize={chipH * 0.6}
-                    fill={P.ink} wrap="none" ellipsis textDecoration={d.done ? "line-through" : ""} />
-                </Group>
-              );
-            })}
+            {shown.map((d, i) => (
+              <Group key={d.key} x={4} y={band + 2 + i * (chipH + 3)}>
+                <Rect width={c.width - 8} height={chipH} cornerRadius={4} fill={d.bg} />
+                <Rect width={3} height={chipH} cornerRadius={[4, 0, 0, 4]} fill={d.color} />
+                <Text x={7} width={c.width - 18} height={chipH} verticalAlign="middle" text={d.text} fontSize={chipH * 0.6}
+                  fill={P.ink} wrap="none" ellipsis textDecoration={d.done ? "line-through" : ""} />
+              </Group>
+            ))}
             {more > 0 && (
-              <Text x={7} y={band + 2 + shown.length * (chipH + 3)} height={chipH} verticalAlign="middle" text={`+${more} more due`}
+              <Text x={7} y={band + 2 + shown.length * (chipH + 3)} height={chipH} verticalAlign="middle" text={`+${more} more`}
                 fontSize={chipH * 0.58} fill={P.muted} />
             )}
           </Group>
@@ -508,6 +515,8 @@ type Props = {
   onDblClick: (id: string) => void;
   /** Calendars: task cards due, by day. */
   due?: Map<string, DueChip[]>;
+  /** Calendars: events from the Google calendar it shows, by day. */
+  gevents?: Map<string, GoogleEvent[]>;
 };
 
 type TextBase = { x: number; y: number; width?: number; height?: number; fontSize: number };
@@ -559,7 +568,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.clear();
 }
 
-export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due }: Props) {
+export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const textHitHeight = useMemo(
     () => (el.type === "text" ? Math.max(el.height, labelHeight(el)) : el.height),
@@ -709,7 +718,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     case "calendar":
       return (
         <Group {...common}>
-          <CalendarShape el={el as CalendarElement} dark={!!dark} due={due} />
+          <CalendarShape el={el as CalendarElement} dark={!!dark} due={due} gevents={gevents} />
         </Group>
       );
     case "folder":

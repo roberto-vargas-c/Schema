@@ -55,27 +55,29 @@ model User {
   identities Identity[]
   authTokens AuthToken[]
 
-  memberships WorkspaceMember[]
-  teamMembers TeamMember[]
-  boards      Board[]           @relation("BoardCreator")
-  comments    Comment[]
-  chatMessages ChatMessage[]
-  invitesSent Invite[]          @relation("InviteSender")
-  stars       BoardStar[]
-  folderStars FolderStar[]
-  miro        MiroConnection[]
-  appTokens   AppToken[]
-  mcpGrants   McpGrant[]
-  keystone    KeystoneConnection?
-  magnific    MagnificConnection?
-  movieKeys   MovieKeys?
-  renderUses  RenderUse[]
+  memberships         WorkspaceMember[]
+  teamMembers         TeamMember[]
+  boards              Board[]                   @relation("BoardCreator")
+  comments            Comment[]
+  chatMessages        ChatMessage[]
+  invitesSent         Invite[]                  @relation("InviteSender")
+  stars               BoardStar[]
+  folderStars         FolderStar[]
+  miro                MiroConnection[]
+  googleCalendar      GoogleCalendarConnection?
+  googleCalendarLinks BoardGoogleCalendar[]
+  appTokens           AppToken[]
+  mcpGrants           McpGrant[]
+  keystone            KeystoneConnection?
+  magnific            MagnificConnection?
+  movieKeys           MovieKeys?
+  renderUses          RenderUse[]
 }
 
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  name           String
+  createdAt      DateTime @default(now())
   /// Plug-ins the workspace's admins took out of the Plug-ins menu (see src/components/board/plugins/registry.ts).
   removedPlugins String[] @default([])
 
@@ -102,8 +104,8 @@ model WorkspaceMember {
   restricted  Boolean       @default(false)
   createdAt   DateTime      @default(now())
 
-  workspace    Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   folderAccess MemberFolderAccess[]
   boardAccess  MemberBoardAccess[]
 
@@ -204,16 +206,17 @@ model Board {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
-  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  team      Team?          @relation(fields: [teamId], references: [id], onDelete: SetNull)
-  folder    Folder?        @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  createdBy User           @relation("BoardCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  comments  Comment[]
-  chat      ChatMessage[]
-  assets    Asset[]
-  stars     BoardStar[]
-  versions  BoardVersion[]
-  memberAccess MemberBoardAccess[]
+  workspace       Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  team            Team?                 @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  folder          Folder?               @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  createdBy       User                  @relation("BoardCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  comments        Comment[]
+  chat            ChatMessage[]
+  assets          Asset[]
+  stars           BoardStar[]
+  versions        BoardVersion[]
+  memberAccess    MemberBoardAccess[]
+  googleCalendars BoardGoogleCalendar[]
 
   @@index([workspaceId])
 }
@@ -288,9 +291,9 @@ model Folder {
   name        String
   createdAt   DateTime @default(now())
 
-  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  boards    Board[]
-  stars     FolderStar[]
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  boards       Board[]
+  stars        FolderStar[]
   memberAccess MemberFolderAccess[]
 
   @@index([workspaceId])
@@ -597,4 +600,38 @@ model McpGrant {
   client McpClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// "Connect Google Calendar": one Google account per person, for calendars on boards.
+model GoogleCalendarConnection {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  email           String?
+  /// Sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
+  accessTokenEnc  String
+  refreshTokenEnc String?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A calendar on a board showing one of its linker's Google calendars. Everyone who can open the board sees its events.
+model BoardGoogleCalendar {
+  id           String   @id @default(cuid())
+  boardId      String
+  /// The calendar item on the board
+  elementId    String
+  /// Whose Google account it reads (and adds events to)
+  userId       String
+  calendarId   String
+  calendarName String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, elementId])
 }

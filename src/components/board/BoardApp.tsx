@@ -63,7 +63,8 @@ import { PdfViewer } from "./PdfViewer";
 import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
 import { FolderPanel } from "./FolderPanel";
 import { CalendarPanel, calendarActions } from "./CalendarPanel";
-import { layoutDays } from "@/lib/board/calendar";
+import { useGoogleAutoSync, useGoogleEvents } from "./googleCalendarClient";
+import { inPeriod, layoutDays, periodLabel, today } from "@/lib/board/calendar";
 import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
@@ -671,6 +672,9 @@ export function BoardApp(p: BoardAppProps) {
     const next = { ...cal, ...patch } as CalendarElement;
     api.updateMany([{ id: cal.id, patch: patch as Partial<BoardElement> }, ...layoutDays(next, elements)]);
   };
+  // Google Calendar: events of the Google calendars shown on board calendars, and their items added to them.
+  const gcal = useGoogleEvents(p.boardId, p.shareToken, elements);
+  useGoogleAutoSync(p.boardId, p.shareToken, elements, gcal.links, api, canEdit && !preview, (msg) => setError(`Google Calendar: ${msg}`));
   const selectedCalendar = selected.length === 1 && selected[0].type === "calendar" ? (selected[0] as CalendarElement) : null;
   /** Uploads files into a folder as they are (pictures aren't made lighter: a folder keeps originals), each added once it's up. */
   const addToFolder = async (id: string, list: File[]) => {
@@ -1682,6 +1686,7 @@ export function BoardApp(p: BoardAppProps) {
         onOpenVideo={(el) => setPlayingVideo(el)}
         onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); setOpenCalendar(null); }}
         onOpenFolder={(id) => setOpenFolder(id)}
+        googleEvents={gcal.events}
         onOpenCalendar={(id) => { setOpenCalendar(id); setOpenFolderState(null); setOpenDoc(null); }}
         placing={placing}
         placingWith={placingState?.with}
@@ -1982,7 +1987,7 @@ export function BoardApp(p: BoardAppProps) {
         onSelect={setSelection}
         onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
         pdf={selectedPdf}
-        calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
+        calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, label: periodLabel(selectedCalendar), showsToday: inPeriod(selectedCalendar, today()), onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
       {/* Zoom */}
@@ -2224,7 +2229,9 @@ export function BoardApp(p: BoardAppProps) {
           uploadImage={(f) => uploadBlob(f, f.name)} />
       )}
       {openCalendarEl && (
-        <CalendarPanel key={openCalendarEl.id} el={openCalendarEl} all={elements} canEdit={canEdit}
+        <CalendarPanel key={openCalendarEl.id} el={openCalendarEl} all={elements} canEdit={canEdit} signedIn={!!p.user}
+          boardId={p.boardId} shareToken={p.shareToken} api={api}
+          google={{ link: gcal.links.get(openCalendarEl.id), events: gcal.events.get(openCalendarEl.id), reload: gcal.reload }}
           onClose={() => setOpenCalendar(null)}
           onChange={(patch) => changeCalendar(openCalendarEl, patch)}
           onLocate={() => { const b = elBounds(openCalendarEl); if (canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); }}

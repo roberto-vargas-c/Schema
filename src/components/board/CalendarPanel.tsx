@@ -1,34 +1,28 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X, Crosshair, ChevronLeft, ChevronRight, CalendarDays, SquareKanban } from "lucide-react";
+import { X, Crosshair, ChevronLeft, ChevronRight, CalendarDays, SquareKanban, ExternalLink } from "lucide-react";
 import type { BoardElement, CalendarElement, CardElement } from "@/lib/board/types";
-import { agenda, inPeriod, periodLabel, periodStart as startFor, shortDay, stepPeriod, today } from "@/lib/board/calendar";
+import { agenda, eventsByDay, inPeriod, itemLabel, periodLabel, periodStart as startFor, shortDay, stepPeriod, today, type GoogleEvent } from "@/lib/board/calendar";
 import { CARD_STATUS } from "./ElementNode";
-
-/** What an item on a day says, in one line. */
-function itemLabel(e: BoardElement): string {
-  const t = (e.text ?? "").replace(/\s+/g, " ").trim();
-  if (t) return t;
-  switch (e.type) {
-    case "image": return "Picture";
-    case "doc": return (e as { title?: string }).title || "Document";
-    case "folder": return (e as { title?: string }).title || "Folder";
-    case "embed": return (e as { title?: string; url?: string }).title || (e as { url?: string }).url || "Link";
-    case "sticker": return "Sticker";
-    case "video": return "Video";
-    default: return "Item";
-  }
-}
+import { GoogleSection } from "./GoogleCalendarSection";
+import type { GoogleLink } from "./googleCalendarClient";
+import type { BoardApi } from "./useBoard";
 
 /**
  * Side panel for a calendar on the board: its days as an agenda (the items on each day and the task cards due), to step
  * through months or weeks and switch between them, and to jump to an item. Editors can name it and pick the first day of the week.
  */
-export function CalendarPanel({ el, all, canEdit, onChange, onClose, onLocate, onShow }: {
+export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken, api, google, onChange, onClose, onLocate, onShow }: {
   el: CalendarElement;
   all: BoardElement[];
   canEdit: boolean;
+  signedIn: boolean;
+  boardId: string;
+  shareToken?: string | null;
+  api: BoardApi;
+  /** The Google calendar it shows (undefined until known), its events, and a way to fetch them again. */
+  google: { link: GoogleLink | null | undefined; events: GoogleEvent[] | undefined; reload: () => void };
   /** Changes the calendar (and moves the items on its days to match). */
   onChange: (patch: Partial<CalendarElement>) => void;
   onClose: () => void;
@@ -43,9 +37,13 @@ export function CalendarPanel({ el, all, canEdit, onChange, onClose, onLocate, o
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  const days = useMemo(() => agenda(el, all), [el, all]);
+  const gByDay = useMemo(() => {
+    const ids = new Set(all.map((e) => e.id));
+    return eventsByDay(google.events, (x) => ids.has(x));
+  }, [google.events, all]);
+  const days = useMemo(() => agenda(el, all).map((d) => ({ ...d, google: gByDay.get(d.day) ?? [] })), [el, all, gByDay]);
   const now = today();
-  const busy = days.filter((d) => d.items.length || d.due.length);
+  const busy = days.filter((d) => d.items.length || d.due.length || d.google.length);
   const showsToday = inPeriod(el, now);
   const saveTitle = () => {
     const t = title.trim().slice(0, 80);
@@ -109,6 +107,17 @@ export function CalendarPanel({ el, all, canEdit, onChange, onClose, onLocate, o
                   {shortDay(d.day)}{d.day === now ? " · Today" : ""}
                 </div>
                 <ul className="space-y-1">
+                  {d.google.map((g) => (
+                    <li key={`g-${g.id}`}>
+                      <a href={g.link} target="_blank" rel="noopener noreferrer" title="Open in Google Calendar"
+                        className="flex w-full items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-2.5 py-1.5 text-left text-sm hover:bg-blue-50">
+                        <span className="h-3.5 w-1 shrink-0 rounded-full bg-[#1a73e8]" />
+                        {g.time && <span className="shrink-0 tabular-nums text-xs text-slate-500">{g.time}</span>}
+                        <span className="min-w-0 flex-1 truncate text-slate-800">{g.title}</span>
+                        {g.link && <ExternalLink size={13} className="shrink-0 text-slate-400" />}
+                      </a>
+                    </li>
+                  ))}
                   {d.items.map((e) => {
                     const card = e.type === "card" ? (e as CardElement) : null;
                     const st = card ? CARD_STATUS[card.status] ?? CARD_STATUS.todo : null;
@@ -142,9 +151,8 @@ export function CalendarPanel({ el, all, canEdit, onChange, onClose, onLocate, o
           </ol>
         )}
       </div>
-      <div className="flex items-center gap-2 border-t border-slate-200 px-4 py-2 text-xs text-slate-500">
-        <span>Items on other {el.view === "week" ? "weeks" : "months"} are put away and come back when you go to their day.</span>
-      </div>
+      <GoogleSection el={el} all={all} canEdit={canEdit} signedIn={signedIn} boardId={boardId} shareToken={shareToken} api={api}
+        link={google.link} reload={google.reload} />
     </aside>
   );
 }
