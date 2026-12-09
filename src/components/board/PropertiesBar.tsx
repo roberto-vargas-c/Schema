@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket } from "lucide-react";
+import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { QUALITIES, type Quality } from "./imageQuality";
@@ -13,7 +14,7 @@ import type { BoardApi } from "./useBoard";
 import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, members = [],
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -27,10 +28,13 @@ export function PropertiesBar({
   /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
   pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
   members?: { id: string; name: string; color: string }[];
+  /** The cell last clicked in a table: the one its row, column and cell colors go to. */
+  tableCell?: { id: string; r: number; c: number } | null;
   /** A calendar is selected: step through months or weeks, go back to today, switch view, open its agenda. */
   calendar?: { view: "month" | "week"; label: string; showsToday: boolean; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
 }) {
   const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
+  const [paintTarget, setPaintTarget] = useState<"header" | "row" | "col" | "cell">("header");
   const [open, setOpenRaw] = useState<string | null>(null);
   const setOpen = (v: string | null) => { setOpenRaw(v); setWheelFor(null); };
   const barRef = useRef<HTMLDivElement>(null);
@@ -264,11 +268,70 @@ export function PropertiesBar({
         return (
           <Drop id="table" open={open} setOpen={setOpen} title="Rows and columns" trigger={<Table2 size={16} />}>
             <div className="w-52 p-1">
-              <button className={item} onClick={() => set([...t.cells, Array(cols).fill("")], { height: t.height + t.height / rows })}>Add a row</button>
-              <button className={item} disabled={rows <= 1} onClick={() => set(t.cells.slice(0, -1), { height: t.height - t.height / rows })}>Remove the last row</button>
-              <button className={item} onClick={() => set(t.cells.map((r) => [...r, ""]), { width: t.width + t.width / cols })}>Add a column</button>
-              <button className={item} disabled={cols <= 1} onClick={() => set(t.cells.map((r) => r.slice(0, -1)), { width: t.width - t.width / cols })}>Remove the last column</button>
+              <button className={item} onClick={() => { const g = addTrack(t.rowHeights, rows, t.height); set([...t.cells, Array(cols).fill("")], { height: g.length, rowHeights: g.shares }); }}>Add a row</button>
+              <button className={item} disabled={rows <= 1} onClick={() => { const g = removeLastTrack(t.rowHeights, rows, t.height); set(t.cells.slice(0, -1), { height: g.length, rowHeights: g.shares }); }}>Remove the last row</button>
+              <button className={item} onClick={() => { const g = addTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => [...r, ""]), { width: g.length, colWidths: g.shares }); }}>Add a column</button>
+              <button className={item} disabled={cols <= 1} onClick={() => { const g = removeLastTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => r.slice(0, -1)), { width: g.length, colWidths: g.shares }); }}>Remove the last column</button>
+              <button className={item} disabled={!t.colWidths && !t.rowHeights} onClick={() => api.update(t.id, { colWidths: undefined, rowHeights: undefined } as Partial<BoardElement>)}>Make rows and columns even</button>
               <label className={item}><input type="checkbox" checked={t.header} onChange={(e) => api.update(t.id, { header: e.target.checked } as Partial<BoardElement>)} /> Header row</label>
+            </div>
+          </Drop>
+        );
+      })()}
+      {only("table") && selected.length === 1 && (() => {
+        const t = first as TableElement;
+        const cell = tableCell && tableCell.id === t.id && t.cells[tableCell.r]?.[tableCell.c] !== undefined ? tableCell : null;
+        const target = paintTarget === "header" ? (t.header ? "header" : null) : cell ? paintTarget : null;
+        const where: TablePlace | null = target === "header" ? { header: true as const } : target === "row" ? { row: cell!.r } : target === "col" ? { col: cell!.c } : target === "cell" ? { cell: [cell!.r, cell!.c] as [number, number] } : null;
+        const current: TablePaint | undefined = !where ? undefined : "header" in where ? t.colors?.header : "row" in where ? t.colors?.rows?.[where.row]
+          : "col" in where ? t.colors?.cols?.[where.col] : t.colors?.cells?.[where.cell.join(",")];
+        const paint = (p: TablePaint) => where && api.update(t.id, { colors: withPaint(t.colors, where, p) ?? null } as unknown as Partial<BoardElement>);
+        const none = (active: boolean, onClick: () => void, title: string) => (
+          <button key="none" title={title} onClick={onClick}
+            className={`relative h-6 w-6 overflow-hidden rounded-full border bg-white ${active ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}>
+            <span className="absolute left-1/2 top-[-2px] h-[28px] w-[1.5px] -translate-x-1/2 rotate-45 bg-red-500" />
+          </button>
+        );
+        const tabs = [["header", "Header"], ["row", cell ? `Row ${cell.r + 1}` : "Row"], ["col", cell ? `Column ${cell.c + 1}` : "Column"], ["cell", "Cell"]] as const;
+        return (
+          <Drop id="table-colors" open={open} setOpen={setOpen} title="Table colors" trigger={<PaintBucket size={16} />}>
+            <div className="w-72 p-1">
+              {label("Style")}
+              <div className="grid grid-cols-4 gap-1 px-1 pb-1">
+                {TABLE_STYLES.map((st) => {
+                  const active = (t.style ?? "plain") === st.id;
+                  return (
+                    <button key={st.id} title={st.label} onClick={() => api.update(t.id, { style: st.id === "plain" ? undefined : st.id } as Partial<BoardElement>)}
+                      className={`overflow-hidden rounded border text-[10px] ${active ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}>
+                      <div className="h-2.5" style={{ background: st.header.fill ?? "#f1f5f9" }} />
+                      <div className="h-1.5 bg-white" /><div className="h-1.5" style={{ background: st.band ?? "#ffffff" }} />
+                      <div className="py-0.5 text-slate-600">{st.label}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              {label("Color")}
+              <div className="mx-1 mb-1 grid grid-cols-4 gap-0.5 rounded-md bg-slate-100 p-0.5 text-xs">
+                {tabs.map(([k, l]) => (
+                  <button key={k} disabled={k === "header" ? !t.header : !cell} onClick={() => setPaintTarget(k)}
+                    className={`truncate rounded px-1 py-1 disabled:opacity-40 ${paintTarget === k ? "bg-white shadow-sm" : "hover:bg-white/60"}`}>{l}</button>
+                ))}
+              </div>
+              {!where ? (
+                <p className="px-2 py-1 text-xs text-slate-500">{paintTarget === "header" ? "Turn on the header row to color it." : "Click a cell in the table to pick its row, column or cell."}</p>
+              ) : (<>
+                <div className="px-2 pt-1 text-xs text-slate-500">Fill</div>
+                <div className="flex flex-wrap gap-1.5 px-2 py-1">
+                  {none(!current?.fill, () => paint({ fill: undefined }), "No fill")}
+                  {TABLE_FILLS.map((c) => sw(c, current?.fill === c, () => paint({ fill: c })))}
+                </div>
+                <div className="px-2 pt-1 text-xs text-slate-500">Text</div>
+                <div className="flex flex-wrap gap-1.5 px-2 py-1">
+                  {none(!current?.ink, () => paint({ ink: undefined }), "Automatic text color")}
+                  {TABLE_INKS.map((c) => sw(c, current?.ink === c, () => paint({ ink: c })))}
+                </div>
+              </>)}
+              <button className={item} disabled={!t.colors && !t.style} onClick={() => api.update(t.id, { colors: null, style: undefined } as unknown as Partial<BoardElement>)}>Clear all colors</button>
             </div>
           </Drop>
         );

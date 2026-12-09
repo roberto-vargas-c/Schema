@@ -93,7 +93,9 @@ function slim(e: BoardElement): BoardElement | null {
       if (!Array.isArray(t.cells) || !t.cells.length) return null;
       // Every row and column keeps its place (the grid is drawn whole); only the text in them is cut.
       const cells = t.cells.slice(0, 40).map((row) => (Array.isArray(row) ? row.slice(0, 16).map((c) => cut(c, 24) ?? "") : []));
-      return add({ cells, header: !!t.header });
+      return add({ cells, header: !!t.header, ...(t.colWidths && t.cells[0]?.length <= 16 ? { colWidths: t.colWidths } : {}),
+        ...(t.rowHeights && t.cells.length <= 40 ? { rowHeights: t.rowHeights } : {}),
+        ...(t.style ? { style: t.style } : {}), ...(t.colors && JSON.stringify(t.colors).length <= 2000 ? { colors: t.colors } : {}) });
     }
     case "doc":
       return add({ title: cut((e as DocElement).title, 60) ?? "" });

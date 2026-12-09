@@ -12,6 +12,7 @@ import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabe
 import type {
   BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
+import { drawnPaint, tableGrid } from "@/lib/board/table";
 import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
@@ -837,23 +838,31 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     }
     case "table": {
       const t = el as TableElement;
-      const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
-      const rh = el.height / rows, cw = el.width / cols;
+      const { xs, ys } = tableGrid(t);
       const fs = el.fontSize ?? 14;
+      // Chosen colors; in dark mode pale fills turn into a dark tone of their hue and text is lifted to stay readable.
+      const paints = t.cells.map((row, r) => row.map((_, c) => drawnPaint(t, r, c, !!dark)));
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={P.paper} stroke={el.stroke} strokeWidth={1.2} cornerRadius={4} />
-          {t.header && <Rect width={el.width} height={rh} fill={P.header} cornerRadius={[4, 4, 0, 0]} listening={false} />}
-          {Array.from({ length: rows - 1 }, (_, r) => (
-            <Line key={`r${r}`} points={[0, (r + 1) * rh, el.width, (r + 1) * rh]} stroke={el.stroke} strokeWidth={1} listening={false} />
+          <Group listening={false} clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, el.width, el.height, 4); ctx.closePath(); }}>
+            {t.header && <Rect width={el.width} height={ys[1]} fill={P.header} />}
+            {paints.map((row, r) => row.map((p, c) => p.fill && (
+              <Rect key={`f${r}-${c}`} x={xs[c]} y={ys[r]} width={xs[c + 1] - xs[c]} height={ys[r + 1] - ys[r]} fill={p.fill} />
+            )))}
+          </Group>
+          {ys.slice(1, -1).map((y, r) => (
+            <Line key={`r${r}`} points={[0, y, el.width, y]} stroke={el.stroke} strokeWidth={1} listening={false} />
           ))}
-          {Array.from({ length: cols - 1 }, (_, c) => (
-            <Line key={`c${c}`} points={[(c + 1) * cw, 0, (c + 1) * cw, el.height]} stroke={el.stroke} strokeWidth={1} listening={false} />
+          {xs.slice(1, -1).map((x, c) => (
+            <Line key={`c${c}`} points={[x, 0, x, el.height]} stroke={el.stroke} strokeWidth={1} listening={false} />
           ))}
+          {/* Words wrap onto more lines when the cell is too narrow; only what runs past the cell's height is cut. */}
           {t.cells.map((row, r) => row.map((cell, c) => (
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
-              <Text key={`${r}-${c}`} x={c * cw + 8} y={r * rh} width={cw - 16} height={rh} text={cell} fontSize={fs} verticalAlign="middle"
-                fontStyle={t.header && r === 0 ? "bold" : "normal"} fill={P.ink} ellipsis wrap="none" listening={false} />
+              <Text key={`${r}-${c}`} x={xs[c] + 8} y={ys[r] + 4} width={Math.max(1, xs[c + 1] - xs[c] - 16)} height={Math.max(1, ys[r + 1] - ys[r] - 8)}
+                text={cell} fontSize={fs} lineHeight={1.25} verticalAlign="middle"
+                fontStyle={t.header && r === 0 ? "bold" : "normal"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
             )
           )))}
         </Group>
