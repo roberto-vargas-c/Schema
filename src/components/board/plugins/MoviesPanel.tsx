@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clapperboard, KeyRound, LayoutGrid, RefreshCw, Rows3, Search } from "lucide-react";
 import type { BoardElement, EmbedElement } from "@/lib/board/types";
-import { movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
+import { mergeMovie, movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
 import { PanelNote, PluginPanel, Section, boxOf, usePhone, type PluginContext } from "./shared";
 import {
   copyPoster, getMovieSite, getMovieStyle, gridPlaces, loadMovie, movieElement, searchMovies, setMovieSite, setMovieStyle,
@@ -215,17 +215,19 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     let done = 0;
     setRefreshing(`Updating… 0/${list.length}`);
     try {
-      const got = await pool(list, 4, async (e) => {
+      // Two at a time: each movie also reads its Letterboxd and MUBI pages, and those sites turn away bursts.
+      const got = await pool(list, 2, async (e) => {
         const full = await loadMovie(ctx.boardId, share, { tmdb: e.meta!.movie!.tmdbId! }).catch(() => null);
         setRefreshing(`Updating… ${++done}/${list.length}`);
         return full && { e, full };
       });
       const patches = got.filter((x): x is NonNullable<typeof x> => !!x).map(({ e, full }) => {
+        const movie = mergeMovie(e.meta!.movie!, full.movie);
         const wide = e.width > e.height * 1.15;
-        const want = movieCardSize(full.movie, wide ? "list" : "details");
+        const want = movieCardSize(movie, wide ? "list" : "details");
         // Upright cards keep their width and get the height their details need (never shorter than they are).
         const size = wide ? {} : { height: Math.max(e.height, Math.round(want.height * (e.width / want.width))) };
-        return { id: e.id, patch: { ...size, meta: { ...e.meta, movie: full.movie } } as Partial<BoardElement> };
+        return { id: e.id, patch: { ...size, meta: { ...e.meta, movie } } as Partial<BoardElement> };
       });
       if (patches.length) ctx.api.updateMany(patches);
       ctx.toast(patches.length ? `Updated ${patches.length} movie${patches.length > 1 ? "s" : ""}.` : "Couldn't update the movies");

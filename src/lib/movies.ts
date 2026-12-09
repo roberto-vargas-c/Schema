@@ -186,12 +186,16 @@ export const mubiSlug = (title: string) =>
 const UA = "Mozilla/5.0 (compatible; SchemaLinkPreview/1.0)";
 
 /** A public page, read like a link preview: its HTML, or null when it isn't there. */
-async function page(url: string): Promise<string | null> {
+async function page(url: string, retry = true): Promise<string | null> {
   try {
     const { res } = await fetchPublic(new URL(url), { timeoutMs: 8000, headers: { "user-agent": UA, accept: "text/html" } });
-    if (!res.ok) { res.body?.cancel().catch(() => {}); return null; }
-    return (await res.text()).slice(0, 600_000);
-  } catch { return null; }
+    if (res.ok) return (await res.text()).slice(0, 600_000);
+    res.body?.cancel().catch(() => {});
+    // A page that isn't there is an answer; being turned away (too many requests, a bot check, a hiccup) is worth one more try.
+    if (res.status === 404 || !retry) return null;
+  } catch { if (!retry) return null; }
+  await new Promise((r) => setTimeout(r, 1500));
+  return page(url, false);
 }
 
 const letterboxdPage = async (where: string) => {
