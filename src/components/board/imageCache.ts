@@ -38,7 +38,9 @@ export function loadImage(src: string): Promise<HTMLImageElement | null> {
       if (ok) rememberImage(src, i);
       resolve(ok ? i : null);
     };
-    i.onload = () => done(true);
+    // Decoded before it is handed over: otherwise the browser decodes it in the middle of the first frame that draws it,
+    // which is a stutter when a pan or zoom brings a big picture into view.
+    i.onload = () => { if (i.decode) i.decode().then(() => done(true), () => done(true)); else done(true); };
     i.onerror = () => done(false);
     i.src = src;
   });

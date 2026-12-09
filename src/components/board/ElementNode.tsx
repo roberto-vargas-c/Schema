@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Konva from "konva";
 import { trimRange } from "./VideoTrim";
 import { loadGif, type GifFrames } from "./gif";
+import { gifFrameNow, playGif } from "./gifClock";
 import { loadImage, loadStill, loadThumb, peekImage, peekThumb, storeStill, type Picture } from "./imageCache";
 import { isKeystoneEmbed } from "./embeds";
 import { PenStroke } from "./PenStroke";
@@ -70,9 +71,8 @@ function useStill(src: string) {
 function useGifFrame(src: string, enabled: boolean, nodeRef: React.RefObject<Konva.Image | null>) {
   const [gif, setGif] = useState<GifFrames | null>(null);
   const [failed, setFailed] = useState(false);
-  const [frame, setFrame] = useState(0);
   useEffect(() => {
-    setGif(null); setFailed(false); setFrame(0);
+    setGif(null); setFailed(false);
     if (!enabled) return;
     let alive = true;
     loadGif(src).then((g) => {
@@ -83,19 +83,9 @@ function useGifFrame(src: string, enabled: boolean, nodeRef: React.RefObject<Kon
     });
     return () => { alive = false; };
   }, [src, enabled]);
-  useEffect(() => {
-    if (!gif) return;
-    let i = 0, t: ReturnType<typeof setTimeout>;
-    const step = () => {
-      i = (i + 1) % gif.frames.length;
-      setFrame(i);
-      nodeRef.current?.getLayer()?.batchDraw();
-      t = setTimeout(step, gif.delays[i]);
-    };
-    t = setTimeout(step, gif.delays[0]);
-    return () => clearTimeout(t);
-  }, [gif, nodeRef]);
-  return { frame: gif ? gif.frames[frame] ?? null : null, failed };
+  // The board's GIF clock puts each next frame on the node itself: no render here, and only the GIF's patch is redrawn.
+  useEffect(() => (gif ? playGif(nodeRef, gif) : undefined), [gif, nodeRef]);
+  return { frame: gif ? gifFrameNow(gif) : null, failed };
 }
 
 /**
@@ -171,7 +161,7 @@ function FolderSheet({ file, x, y, width, height, rotation, paper, line }: {
   return (
     <Group x={x} y={y} rotation={rotation} listening={false}>
       <Rect width={width} height={height} fill={paper} cornerRadius={4} stroke={line} strokeWidth={1}
-        shadowColor="#0f172a" shadowOpacity={0.12} shadowBlur={6} shadowOffsetY={1} />
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.12} shadowBlur={6} shadowOffsetY={1} />
       {pic ? (
         <KImage image={pic} crop={crop} x={pad} y={pad} width={width - pad * 2} height={height - pad * 2} cornerRadius={2} />
       ) : (
@@ -208,7 +198,7 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
   const titleSize = Math.max(12, Math.min(20, w * 0.07));
   return (
     <>
-      <Path data={back} fill={shade(color, -0.16)} shadowColor="#0f172a" shadowOpacity={dark ? 0.4 : 0.18} shadowBlur={16} shadowOffsetY={6} />
+      <Path data={back} fill={shade(color, -0.16)} shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={dark ? 0.4 : 0.18} shadowBlur={16} shadowOffsetY={6} />
       {sheets.map((f, i) => {
         const s = sheets.length === 1 ? slots[2] : sheets.length === 2 ? slots[i] : slots[i];
         return <FolderSheet key={f.id} file={f} x={w / 2 + s.dx * w - sw / 2} y={tabH + 10 + (i === 2 ? 4 : 0)} width={sw} height={sh}
@@ -216,7 +206,7 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
       })}
       {!files.length && <FolderSheet x={w / 2 - sw / 2} y={tabH + 12} width={sw} height={sh} rotation={-2} paper={paper} line={line} />}
       <Path data={fr} fillLinearGradientStartPoint={{ x: 0, y: front }} fillLinearGradientEndPoint={{ x: 0, y: h }}
-        fillLinearGradientColorStops={[0, shade(color, 0.14), 1, color]} shadowColor="#0f172a" shadowOpacity={0.14} shadowBlur={8} shadowOffsetY={-2} />
+        fillLinearGradientColorStops={[0, shade(color, 0.14), 1, color]} shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.14} shadowBlur={8} shadowOffsetY={-2} />
       <Line points={[r, front + 1, w - r, front + 1]} stroke="#ffffff" strokeWidth={1.5} opacity={0.45} listening={false} />
       <Text x={18} y={h - titleSize * 1.25 - 34} width={w - 36} text={el.title || tr("Folder")} fontSize={titleSize} fontStyle="700" fill={ink}
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
@@ -243,7 +233,7 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
   return (
     <>
       <Rect width={el.width} height={el.height} fill={P.paper} stroke={P.rule} strokeWidth={1.5} cornerRadius={10}
-        shadowColor="#0f172a" shadowOpacity={dark ? 0.35 : 0.08} shadowBlur={14} shadowOffsetY={4} />
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={dark ? 0.35 : 0.08} shadowBlur={14} shadowOffsetY={4} />
       <Text x={head * 0.4} y={0} height={head} verticalAlign="middle" text={periodLabel(el)} fontSize={titleSize} fontStyle="700" fill={P.ink}
         listening={false} fontFamily={fontFamily()} />
       {el.title && (
@@ -614,7 +604,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={el.fill} cornerRadius={3}
-            shadowColor="#0f172a" shadowOpacity={0.18} shadowBlur={12} shadowOffsetY={4} />
+            shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.18} shadowBlur={12} shadowOffsetY={4} />
           <Label el={el} editing={editing} />
           {showAuthor && el.author && (
             <Text name="author" x={10} y={el.height - 20} width={el.width - 20} text={el.author.name} fontSize={11} fill={textColorFor(el.fill)}
@@ -657,7 +647,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={el.fill} stroke={el.stroke} strokeWidth={1.5} cornerRadius={6} listening={false}
-            shadowColor="#0f172a" shadowOpacity={0.06} shadowBlur={8} />
+            shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.06} shadowBlur={8} />
           {/* The border: an invisible band about 12 screen pixels wide, whatever the zoom. */}
           <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
             hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
@@ -684,7 +674,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         <Group {...common}>
           {doc && !doc.expanded && [2, 1].map((i) => (
             <Rect key={i} x={off * i} y={off * i} width={el.width} height={el.height} fill="#ffffff" stroke="#cbd5e1" strokeWidth={1}
-              shadowColor="#0f172a" shadowOpacity={0.1} shadowBlur={6} listening={false} />
+              shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.1} shadowBlur={6} listening={false} />
           ))}
           <ImageShape el={el as ImageElement} small={!!small} />
           {doc && (() => {
@@ -693,7 +683,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
             const w = label.length * badge * 0.36 + badge * 0.44;
             return (
               <KLabel x={el.width - w - badge * 0.3} y={el.height - badge * 1.3} listening={false}>
-                <Tag fill="#e5484d" cornerRadius={badge * 0.3} shadowColor="#0f172a" shadowOpacity={0.25} shadowBlur={4} />
+                <Tag fill="#e5484d" cornerRadius={badge * 0.3} shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.25} shadowBlur={4} />
                 <Text text={label} fontSize={badge * 0.62} fontStyle="600" fill="#ffffff" padding={badge * 0.22} />
               </KLabel>
             );
@@ -707,7 +697,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Path data={`M0 0 H${el.width - fold} L${el.width} ${fold} V${el.height} H0 Z`} fill={P.paper} stroke={P.rule} strokeWidth={1}
-            shadowColor="#0f172a" shadowOpacity={0.12} shadowBlur={14} shadowOffsetY={4} />
+            shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.12} shadowBlur={14} shadowOffsetY={4} />
           <Path data={`M${el.width - fold} 0 V${fold} H${el.width} Z`} fill={P.line} stroke={P.rule} strokeWidth={1} />
           <Rect x={pad} y={pad} width={26} height={30} cornerRadius={4} fill="#2563eb" listening={false} />
           <Rect x={pad + 6} y={pad + 9} width={14} height={2.5} fill="#fff" listening={false} />
@@ -815,7 +805,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={P.paper} cornerRadius={8} stroke={P.line}
-            shadowColor="#0f172a" shadowOpacity={0.1} shadowBlur={10} shadowOffsetY={3} />
+            shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.1} shadowBlur={10} shadowOffsetY={3} />
           <Rect width={6} height={el.height} fill={c.accent ?? st.color} cornerRadius={[8, 0, 0, 8]} />
           {!editing && (
             <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || tr("Untitled task")} fontSize={el.fontSize ?? 16}
@@ -876,7 +866,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} cornerRadius={Math.min(el.height / 2, 28)} fill={root ? el.fill : P.paper}
-            stroke={el.stroke} strokeWidth={root ? 0 : 2} shadowColor="#0f172a" shadowOpacity={root ? 0.15 : 0.06} shadowBlur={8} shadowOffsetY={2} />
+            stroke={el.stroke} strokeWidth={root ? 0 : 2} shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={root ? 0.15 : 0.06} shadowBlur={8} shadowOffsetY={2} />
           <Label el={{ ...el, fill: root ? el.fill : P.paper, type: "rect" } as BoardElement} editing={editing} />
         </Group>
       );
@@ -945,7 +935,7 @@ function MovieCard({ el: e, movie: m, P }: { el: EmbedElement; movie: Movie; P: 
   return (
     <>
       <Rect width={e.width} height={e.height} fill={P.paper} stroke={e.stroke} cornerRadius={10}
-        shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
       {po.height > 0 && (
         <Group x={po.x} y={po.y} listening={false}
           clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, po.width, po.height, 6); ctx.closePath(); }}>
@@ -996,7 +986,7 @@ function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
   return (
     <>
       <Rect width={e.width} height={e.height} fill={P.paper} stroke={e.stroke} cornerRadius={10}
-        shadowColor="#0f172a" shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
       {pic ? (
         <Group x={12} y={12} listening={false}
           clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, thumbW, side, 8); ctx.closePath(); }}>
