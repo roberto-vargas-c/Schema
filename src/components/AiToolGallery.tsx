@@ -13,7 +13,7 @@ export function AiToolGallery({ serverUrl }: { serverUrl: string }) {
         {MCP_CLIENT_GUIDES.map((g) => (
           <li key={g.id}>
             <button type="button" onClick={() => setOpen(g)}
-              className="group flex h-full w-full flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-brand-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 dark:bg-slate-900">
+              className="group flex h-full w-full flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-brand-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400">
               <div className="flex items-center gap-3">
                 <Mark g={g} />
                 <div className="min-w-0 flex-1">
@@ -98,14 +98,14 @@ function CodeBlock({ code, label }: { code: string; label?: string }) {
     navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
   };
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 dark:bg-slate-800">
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
       <div className="flex items-center justify-between border-b border-slate-200 px-3 py-1 text-xs text-slate-500">
         <span className="font-mono">{label ?? ""}</span>
         <button type="button" className="flex items-center gap-1 hover:text-slate-800" onClick={copy}>
           {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre className="overflow-x-auto px-3 py-2 font-mono text-xs text-slate-800 dark:text-slate-100"><code>{code}</code></pre>
+      <pre className="overflow-x-auto px-3 py-2 font-mono text-xs text-slate-800"><code>{code}</code></pre>
     </div>
   );
 }

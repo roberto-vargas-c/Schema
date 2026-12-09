@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { Cable, ChevronRight, Puzzle } from "lucide-react";
 import { atLeast } from "@/lib/permissions";
 import { loadWorkspace } from "@/lib/workspace";
 import { deleteWorkspace, renameWorkspace } from "@/app/actions/workspace";
@@ -21,6 +23,25 @@ export default async function SettingsPage({ params }: { params: Promise<{ wid: 
         <input className="input" id="name" name="name" defaultValue={workspace.name} disabled={!isAdmin} />
         {isAdmin && <button className="btn-primary">Save</button>}
       </form>
+      <section className="card divide-y divide-slate-100 p-0">
+        <h2 className="px-5 pb-2 pt-4 font-semibold">Integrations</h2>
+        <Link href={`/w/${wid}/mcp`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
+          <Cable size={18} className="shrink-0 text-brand-600" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">MCP connections and AI tools</span>
+            <span className="block text-xs text-slate-500">Connect Claude, ChatGPT, Cursor and others to your boards, and MCP servers to AI assist</span>
+          </span>
+          <ChevronRight size={16} className="text-slate-400" />
+        </Link>
+        <Link href={`/w/${wid}/plugins`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
+          <Puzzle size={18} className="shrink-0 text-brand-600" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">Plug-ins</span>
+            <span className="block text-xs text-slate-500">Tools that add panels to your boards</span>
+          </span>
+          <ChevronRight size={16} className="text-slate-400" />
+        </Link>
+      </section>
       {isAdmin && <DomainsAndSso wid={wid} />}
       {role === "OWNER" && (
         <section className="card space-y-3 border-rose-200 p-5">

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Accessibility, BoxSelect, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Expand, Eye, FileDown, FileImage, FileSpreadsheet, Grid3x3, History,
   Import, Keyboard, LayoutDashboard, LayoutTemplate, MessageSquare, MousePointer2, PenLine, Redo2, RotateCcw, Ruler, Shrink, SlidersHorizontal,
-  Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon, ImagePlus,
+  Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon,
+  Cable,
 } from "lucide-react";
 import type { BoardPrefs, GridStyle } from "./boardPrefs";
 import { PERF_CHOICES, levelLabel, type PerfLevel } from "@/lib/board/performance";
@@ -69,8 +70,6 @@ export type BoardActions = {
   onStartView?: (set: boolean) => void;
   onHistory?: () => void;
   onDetails?: () => void;
-  /** Pick the picture on the board's card in the boards list. */
-  onCover?: () => void;
 };
 
 export const BACKGROUNDS: { color: string | null; name: string }[] = [
@@ -86,8 +85,10 @@ export const BACKGROUNDS: { color: string | null; name: string }[] = [
 export function BoardMenu({
   prefs, setPref, perfLevel, board, onExport, onImportCsv, onImportMiro, onSaveTemplate, onShortcuts,
   onUndo, onRedo, onSelectAll, onDuplicate, onDelete,
-  canEdit, canTemplate, frameCount, hasSelection, dark, onToggleDark,
+  canEdit, canTemplate, frameCount, hasSelection, dark, onToggleDark, aiToolsHref,
 }: {
+  /** The workspace's MCP connections page, where AI tools such as Claude connect to boards (null for guests). */
+  aiToolsHref?: string | null;
   prefs: BoardPrefs; setPref: <K extends keyof BoardPrefs>(k: K, v: BoardPrefs[K]) => void;
   /** The performance level in use (what "Automatic" picked, or the person's choice). */
   perfLevel?: PerfLevel;
@@ -193,7 +194,6 @@ export function BoardMenu({
         {action("Use the current view", <ScanEye size={16} />, () => board.onStartView!(true), { hint: "Everyone opens the board here" })}
         {action("Open on the whole board", <Maximize size={16} />, () => board.onStartView!(false), { disabled: !board.hasStartView })}
       </>)}
-      {board.onCover && action("Cover picture…", <ImagePlus size={16} />, board.onCover, { hint: "Shown on its card in the boards list" })}
       {board.onHistory && action("Version history", <History size={16} />, board.onHistory)}
       {board.onDetails && action("Details", <Info size={16} />, board.onDetails)}
       {(canEdit || canTemplate) && divider}
@@ -263,6 +263,11 @@ export function BoardMenu({
                 {x.icon}<span className="flex-1">{x.label}</span><ChevronRight size={14} className="text-slate-400" />
               </button>
             ))}
+            {aiToolsHref && (
+              <a href={aiToolsHref} role="menuitem" className="btn-ghost w-full justify-start gap-2 border-t border-slate-100 text-left">
+                <Cable size={16} /><span className="flex-1">Connect AI tools</span>
+              </a>
+            )}
           </div>
           {sub && (
             <div role="menu" aria-label={subLabel} className="card max-h-[calc(100dvh-11rem)] overflow-y-auto p-1 sm:mt-[var(--sub-top)] sm:max-h-[calc(100dvh-8rem-var(--sub-top))] sm:w-72"

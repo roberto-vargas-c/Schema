@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Pin, PinOff, Store, X } from "lucide-react";
+import { Pin, PinOff, Store, X, Cable } from "lucide-react";
 import { PLUGINS, PLUGIN_CATEGORIES, type PluginId } from "./plugins/registry";
 
 /**
@@ -66,6 +66,11 @@ export function PluginMenu({ plugin, onPlugin, plugins, browseHref, onClose, pin
       {browseHref && (
         <Link href={browseHref} className="mt-1 flex items-center justify-center gap-1.5 rounded-lg border-t border-slate-200 p-2 text-sm text-brand-700 hover:bg-slate-100">
           <Store size={15} /> Browse all plug-ins
+        </Link>
+      )}
+      {browseHref && (
+        <Link href={browseHref.replace(/\/plugins$/, "/mcp")} className="flex items-center justify-center gap-1.5 rounded-lg p-2 text-sm text-brand-700 hover:bg-slate-100">
+          <Cable size={15} /> Connect AI tools (MCP)
         </Link>
       )}
     </>
