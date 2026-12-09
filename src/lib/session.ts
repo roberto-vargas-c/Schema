@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "./db";
 import { signSession, verifySession } from "./token";
+import { touchSeen } from "./activity";
 
 export const SESSION_COOKIE = "mr_session";
 
@@ -40,11 +41,13 @@ export async function currentUser() {
   if (!claims) return null;
   const user = await db.user.findUnique({
     where: { id: claims.sub },
-    select: { id: true, name: true, email: true, color: true, emailVerifiedAt: true, sessionVersion: true, avatarVersion: true },
+    select: { id: true, name: true, email: true, color: true, emailVerifiedAt: true, sessionVersion: true, avatarVersion: true, lastSeenAt: true },
   });
   // Sessions issued before a password reset (or "sign out everywhere") are no longer valid.
   if (!user || user.sessionVersion !== claims.sv) return null;
-  return user;
+  await touchSeen(user);
+  const { lastSeenAt: _seen, ...rest } = user;
+  return rest;
 }
 
 export async function requireUser(next?: string) {

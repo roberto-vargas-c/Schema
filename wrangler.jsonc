@@ -34,7 +34,10 @@
     "KEYSTONE_URL": "https://keystone.robert-en-var.workers.dev",
     // Accounts (comma-separated emails) whose movie searches use the server's TMDB_API_KEY and OMDB_API_KEY secrets; everyone
     // else connects their own TMDB key in the Movies plug-in
-    "MOVIES_SERVER_KEY_EMAILS": "robert.en.var@gmail.com"
+    "MOVIES_SERVER_KEY_EMAILS": "robert.en.var@gmail.com",
+    // Super admins (comma-separated emails, verified accounts only) who can open the stats page at /admin; it is linked from
+    // nowhere and answers "Not found" to everyone else. Empty: nobody.
+    "SUPER_ADMIN_EMAILS": "robert.en.var@gmail.com"
   },
   "observability": { "enabled": true }
 }

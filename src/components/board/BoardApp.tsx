@@ -1237,7 +1237,7 @@ export function BoardApp(p: BoardAppProps) {
       setError(pin ? tr("Couldn't pin that plug-in. Try again.") : tr("Couldn't unpin that plug-in. Try again."));
     });
   } : undefined;
-  const openPlugin = (id: PluginId) => { setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
+  const openPlugin = (id: PluginId) => { countPluginOpen(id); setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
   useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen]);
   /** Downloads a picture named in pasted HTML (data: links are read in the browser); null when it isn't a picture. */
   const fetchImage = useCallback(async (src: string): Promise<File | null> => {
@@ -2383,6 +2383,13 @@ export function BoardApp(p: BoardAppProps) {
       )}
     </div>
   );
+}
+
+/** Counts a plug-in being opened, for the site's usage stats (only which plug-in, by whom, when). Fire and forget. */
+function countPluginOpen(id: PluginId) {
+  try {
+    void fetch("/api/usage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: `plugin.${id}` }), keepalive: true }).catch(() => {});
+  } catch { /* never mind */ }
 }
 
 function dedupePeers<T extends { name: string; color: string }>(peers: T[]) {

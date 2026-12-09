@@ -4,6 +4,7 @@ import { boardAndAccess } from "@/lib/boardAccess";
 import { miroBoardId } from "@/lib/board/miro";
 import { MiroError, miroBoardAccess } from "@/lib/miroAuth";
 import { readMiroBoard } from "@/lib/miroImport";
+import { recordUse } from "@/lib/usage";
 
 const Body = z.object({ link: z.string().min(3).max(500), token: z.string().min(10).max(500).optional() });
 
@@ -24,6 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const { token, board } = await miroBoardAccess(r.user.id, boardId, parsed.data.token);
     const result = await readMiroBoard(token, boardId);
+    await recordUse("miro.board_import", r.user.id);
     return NextResponse.json({ name: board.name ?? "Miro board", miroBoardId: boardId, ...result });
   } catch (e) {
     if (e instanceof MiroError) return NextResponse.json({ error: e.message, needsConnect: e.needsConnect || undefined }, { status: e.status });

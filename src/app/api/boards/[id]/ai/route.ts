@@ -5,6 +5,7 @@ import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterIte
 import { db } from "@/lib/db";
 import { open } from "@/lib/auth/secretBox";
 import { connectorName } from "@/lib/mcp";
+import { recordUse } from "@/lib/usage";
 
 const item = z.object({ id: z.string().max(64), text: z.string().max(4000) });
 const body = z.discriminatedUnion("action", [
@@ -72,6 +73,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: b.action === "cluster" ? "Select at least two notes with text." : "Select items with text to summarize." }, { status: 400 });
   }
   if (!allow(r.user.id)) return NextResponse.json({ error: `You've used AI ${PER_HOUR} times in the last hour. Try again later.` }, { status: 429 });
+  await recordUse(`ai.${b.action}`, r.user.id);
 
   try {
     switch (b.action) {
