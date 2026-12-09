@@ -18,17 +18,20 @@ const PLACE = "absolute left-3 top-[4.25rem] z-10 sm:left-16 sm:top-1/2 sm:ml-2 
  * Side palette for the pen and highlighter: tips, the eraser, colors, a color wheel with eyedropper,
  * stroke widths, smoothing and stylus pressure. `tip` is "eraser" while the eraser is on (it has no colors, widths or smoothing).
  */
-export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing, pressure = true, setPressure, eraserMode = "precise", setEraserMode }: {
+export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoothing = "off", setSmoothing, pressure = true, setPressure, eraserMode = "precise", setEraserMode, boardColors = [] }: {
   tip: PenTip | "eraser"; setTip: (t: PenTip | "eraser") => void;
   color: string; setColor: (c: string) => void; width: number; setWidth: (w: number) => void;
   smoothing?: Smoothing; setSmoothing?: (s: Smoothing) => void;
   pressure?: boolean; setPressure?: (on: boolean) => void;
   eraserMode?: EraserMode; setEraserMode?: (m: EraserMode) => void;
+  /** The board's swatch colors and colors picked lately (see boardColors.ts). */
+  boardColors?: string[];
 }) {
   const [wheel, setWheel] = useState(false);
   const erasing = tip === "eraser";
   const def = TIP_BY_ID[erasing ? "pen" : tip];
-  const custom = !SWATCHES.includes(color.toLowerCase());
+  const extra = boardColors.filter((c) => !SWATCHES.includes(c.toLowerCase())).slice(0, 6);
+  const custom = !SWATCHES.includes(color.toLowerCase()) && !extra.includes(color.toLowerCase());
   // Scale the width dots so each tip's range fills the column.
   const k = Math.min(4, 22 / Math.max(...def.widths));
   // The ink as the board will show it (dark mode lifts dark ink so it reads on the dark board).
@@ -98,6 +101,11 @@ export function PenPalette({ tip, setTip, color, setColor, width, setWidth, smoo
           {SWATCHES.map((c) => (
             <button key={c} title={c} onClick={() => setColor(c)}
               className={`h-6 w-6 rounded-full border border-slate-200 ${color.toLowerCase() === c ? "ring-2 ring-brand-500 ring-offset-1" : ""}`} style={{ background: c }} />
+          ))}
+          {extra.length > 0 && <div className="col-span-2 my-0.5 h-px bg-slate-100" title="Board colors" />}
+          {extra.map((c) => (
+            <button key={c} title={`Board color ${c.toUpperCase()}`} onClick={() => setColor(c)}
+              className={`h-6 w-6 rounded-md border border-slate-200 ${color.toLowerCase() === c ? "ring-2 ring-brand-500 ring-offset-1" : ""}`} style={{ background: c }} />
           ))}
           <button title="More colors" onClick={() => setWheel((w) => !w)}
             className={`col-span-2 mx-auto h-6 w-6 rounded-full ${custom || wheel ? "ring-2 ring-brand-500 ring-offset-1" : ""}`}

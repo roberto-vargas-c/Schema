@@ -11,7 +11,7 @@ import { shareMeta } from "@/lib/shareMeta";
 
 export const metadata: Metadata = shareMeta(
   "Extensions · Schematrace",
-  "Tracing paper, site analysis, bubble diagrams, room schedules, material boards, the crit wall, precedents, AI renders and Keystone: extensions made for architects.",
+  "Tracing paper, site analysis, bubble diagrams, room schedules, material boards, the crit wall, precedents, color swatches, AI renders and Keystone: extensions made for architects.",
 );
 
 type Extension = {
@@ -95,6 +95,18 @@ const EXTENSIONS: Extension[] = [
     shot: { src: "/landing/clips/render.webp", clip: "/landing/clips/render", alt: "A pencil sketch of a house is selected and rendered at dusk from the AI render panel, and the render lands next to it with its caption", caption: "Sketch → render · Dusk" },
   },
   {
+    id: "color-swatches",
+    name: "Color swatches",
+    tagline: <>The palette of a place, <em>in one click.</em></>,
+    body: "Select a site photo, a render or a material sample and get its five to eight main colors as a strip of swatches under it. Or take the eyedropper to anything on the board. Every swatch shows its HEX and RGB, ready to copy into your rendering, CAD or layout software.",
+    points: [
+      "The main colors of any picture, most used first",
+      "An eyedropper with a magnifier, on a computer and on a phone",
+      "HEX and RGB on every swatch, copied with a tap",
+      "Picked colors join the board's color menus",
+    ],
+  },
+  {
     id: "movies",
     name: "Movies",
     tagline: <>Film references, <em>with their posters.</em></>,
@@ -144,7 +156,7 @@ export default function ExtensionsPage() {
                   <p className={styles.body}>{e.body}</p>
                   <ul className={styles.points}>{e.points.map((p) => <li key={p}>{p}</li>)}</ul>
                 </div>
-                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : e.id === "movies" ? <MovieSheet /> : <SiteSheet />}
+                {e.shot ? <Shot {...e.shot} tilt={flip ? "right" : "left"} /> : e.id === "movies" ? <MovieSheet /> : e.id === "color-swatches" ? <SwatchSheet /> : <SiteSheet />}
               </div>
             </section>
           );
@@ -229,6 +241,31 @@ function SiteSheet() {
 }
 
 /** Movies has no screenshot yet: a drawn grid of three movie cards, each a poster, a title line and rating chips. */
+function SwatchSheet() {
+  const colors = [["#c9b79c", "201, 183, 156", "#111827"], ["#6f7a6a", "111, 122, 106", "#fff"], ["#3d4651", "61, 70, 81", "#fff"], ["#e8e2d6", "232, 226, 214", "#111827"], ["#a4522f", "164, 82, 47", "#fff"]];
+  return (
+    <figure className={`${styles.shot} ${styles.tiltRight}`} style={{ padding: "1.5rem" }}>
+      <span className={styles.tape} aria-hidden />
+      <svg viewBox="0 0 480 300" role="img" aria-label="A photo of a brick and timber facade with a strip of five color swatches under it, each with its HEX and RGB" style={{ display: "block", width: "100%", height: "auto" }}>
+        <rect x="18" y="8" width="444" height="150" rx="4" fill="#e8e2d6" />
+        <rect x="18" y="98" width="444" height="60" fill="#6f7a6a" />
+        <rect x="60" y="30" width="170" height="128" fill="#a4522f" />
+        <rect x="250" y="44" width="180" height="114" fill="#c9b79c" />
+        <rect x="290" y="70" width="44" height="88" fill="#3d4651" />
+        <rect x="360" y="64" width="50" height="40" fill="#3d4651" />
+        {colors.map(([c, rgb, ink], i) => (
+          <g key={c} transform={`translate(${18 + i * 90} 170)`}>
+            <rect width="84" height="118" fill={c} stroke="#cbd5e1" />
+            <text x="7" y="96" fontFamily="ui-monospace, monospace" fontSize="11" fill={ink}>{c.toUpperCase()}</text>
+            <text x="7" y="110" fontFamily="ui-monospace, monospace" fontSize="8.5" fill={ink}>RGB {rgb}</text>
+          </g>
+        ))}
+      </svg>
+      <figcaption className={styles.shotMeta}>Site photo · palette</figcaption>
+    </figure>
+  );
+}
+
 function MovieSheet() {
   const posters = ["#1e3a5f", "#7c2d12", "#365314"];
   const chips = ["#f5c518", "#202830", "#001489", "#fa320a"];

@@ -122,6 +122,8 @@ export interface PluginMeta {
   render?: { kind: "render" | "variation" | "edit" | "upscale"; prompt: string; style?: string; of?: string };
   /** When this sheet's markup was last sent to Keystone (ISO time). */
   sentToKeystone?: string;
+  /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
+  swatch?: { hex: string; rgb: [number, number, number]; of?: string };
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
   day?: { cal: string; date: string; dx: number; dy: number };
 }

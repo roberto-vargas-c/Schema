@@ -1910,6 +1910,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   return (
     <div
       ref={containerRef}
+      data-board-canvas
       className="absolute inset-0 overflow-hidden"
       style={{
         cursor,
