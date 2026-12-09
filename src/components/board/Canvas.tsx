@@ -6,7 +6,7 @@ import { copyItems, itemsBox, itemsToCopy, readClip, writeClip, type Clip, type 
 import { useDarkMode } from "@/components/ThemeToggle";
 import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText } from "react-konva";
+import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText, Label as KLabel, Tag } from "react-konva";
 import Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
 import { DD } from "konva/lib/DragAndDrop";
@@ -60,6 +60,7 @@ import {
   cssNum,
   connectorPath,
   connectorTarget,
+  pathMiddle,
   connectionPoints,
   contains,
   intersects,
@@ -2040,12 +2041,23 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               const c = el as ConnectorElement;
               const { points: pts, bezier, dash } = connectorView(c);
               const sel = selection.includes(c.id);
-              return (
+              const arrow = (
                 <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
                   dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
                   strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
                   pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
               );
+              if (!c.text) return arrow;
+              // A caption (from Miro, say) sits on the middle of the line, on a patch of the board's color.
+              const mid = pathMiddle(pts, bezier), fs = c.fontSize ?? 14;
+              return [
+                arrow,
+                <KLabel key={`${c.id}-caption`} x={mid.x} y={mid.y} offsetY={fs * 0.75} listening={false}
+                  ref={(l) => { if (l) l.offsetX(l.getText().width() / 2); }}>
+                  <Tag fill={dark ? DARK_BOARD : props.background ?? "#f8fafc"} cornerRadius={3} />
+                  <KText text={c.text} fontSize={fs} padding={3} fill={c.textColor ?? (dark ? "#e2e8f0" : "#1a1a1a")} align="center" />
+                </KLabel>,
+              ];
             }
             return (
               <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}

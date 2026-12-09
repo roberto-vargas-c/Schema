@@ -3,7 +3,7 @@ import { createDbAsset } from "@/lib/assetBytes";
 import { randomBytes } from "node:crypto";
 import { db } from "./db";
 import { DB_MAX_BYTES, BUCKET_MAX_BYTES, IMAGE_TYPES, mediaBucket } from "./media";
-import { mapMiroBoard, type MiroConnector, type MiroDocument, type MiroItem } from "./board/miro";
+import { mapMiroBoard, type MiroConnector, type MiroDocument, type MiroGroup, type MiroItem } from "./board/miro";
 import type { BoardElement } from "./board/types";
 import { MIRO_API as API, MiroError } from "./miroAuth";
 
@@ -75,7 +75,18 @@ export async function readMiroBoard(token: string, miroBoardId: string): Promise
     if (it?.position) refs.push(it);
   }
 
-  const result = mapMiroBoard(items, connectors, { refs });
+  // Groups, and what mind map nodes say (the board listing leaves their words out). Both are extras: a failure
+  // (an older plan, the experimental API moving) leaves the board as the listing had it.
+  const experimental = API.replace(/\/v2\/?$/, "/v2-experimental");
+  const optional = async <T,>(path: string): Promise<T[]> => {
+    try { return await all<T>(path); } catch (e) { if (e instanceof MiroError && e.status === 429) budget = 0; return []; }
+  };
+  const [groups, mindmap] = await Promise.all([
+    optional<MiroGroup>(`/boards/${b}/groups`),
+    items.some((i) => i.type === "mindmap_node") ? optional<MiroItem>(`${experimental}/boards/${b}/mindmap_nodes`) : Promise.resolve([]),
+  ]);
+
+  const result = mapMiroBoard(items, connectors, { refs, groups, mindmap });
   return {
     elements: result.elements, images: result.images, documents: result.documents, skipped: result.skipped, placeholders: result.placeholders, truncated: items.length >= MAX_ITEMS,
   };

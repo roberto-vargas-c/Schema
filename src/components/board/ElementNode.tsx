@@ -646,7 +646,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           {/* The whole box is a handle, also where the words run past the stored height (imported or guessed sizes). */}
-          <Rect width={el.width} height={textHitHeight} fill="rgba(0,0,0,0)" />
+          {/* A background, when it has one (text imported from Miro can); otherwise see-through. */}
+          <Rect width={el.width} height={textHitHeight} fill={el.fill && el.fill !== "transparent" ? el.fill : "rgba(0,0,0,0)"} />
           <Label el={el} editing={editing} />
         </Group>
       );
@@ -814,7 +815,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={P.paper} cornerRadius={8} stroke={P.line}
             shadowColor="#0f172a" shadowOpacity={0.1} shadowBlur={10} shadowOffsetY={3} />
-          <Rect width={6} height={el.height} fill={st.color} cornerRadius={[8, 0, 0, 8]} />
+          <Rect width={6} height={el.height} fill={c.accent ?? st.color} cornerRadius={[8, 0, 0, 8]} />
           {!editing && (
             <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || "Untitled task"} fontSize={el.fontSize ?? 16}
               fontStyle="600" fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
