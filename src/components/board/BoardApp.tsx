@@ -1699,6 +1699,7 @@ export function BoardApp(p: BoardAppProps) {
         onDrawStart={closePenMenu}
         connectorStyle={connectorStyle}
         wheelMode={wheelMode}
+        panGlide={prefs.panGlide && !prefs.reduceMotion}
         onOpenVideo={(el) => setPlayingVideo(el)}
         onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); setOpenCalendar(null); }}
         onOpenFolder={(id) => setOpenFolder(id)}

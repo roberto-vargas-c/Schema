@@ -5,7 +5,7 @@ import {
   Accessibility, BoxSelect, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Expand, Eye, FileDown, FileImage, FileSpreadsheet, Grid3x3, History,
   Import, Keyboard, LayoutDashboard, LayoutTemplate, MessageSquare, MousePointer2, PenLine, Redo2, RotateCcw, Ruler, Shrink, SlidersHorizontal,
   Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon,
-  Cable,
+  Cable, MoveRight,
 } from "lucide-react";
 import type { BoardPrefs, GridStyle } from "./boardPrefs";
 import { PERF_CHOICES, levelLabel, type PerfLevel } from "@/lib/board/performance";
@@ -229,6 +229,8 @@ export function BoardMenu({
       {heading("Scroll wheel")}
       {WHEEL_CHOICES.map((w) => choice(w.label, prefs.wheelMode === w.id, () => setPref("wheelMode", w.id), w.hint))}
       <p className="px-3 pb-1 pt-1 text-xs text-slate-500">Pinch always zooms.</p>
+      {toggle("Glide after a fast pan", <MoveRight size={16} />, prefs.panGlide, (v) => setPref("panGlide", v),
+        "When you let go of a fast drag, the board keeps sliding and slows down, like a puck on an air hockey table")}
       {divider}
       {toggle("Lighter pictures on big boards", <ImageDown size={16} />, prefs.autoImageQuality, (v) => setPref("autoImageQuality", v),
         "New pictures and PDF pages are made smaller as the board fills up: over 30 up to 2560 px, over 100 up to 1600 px, over 250 up to 1024 px")}

@@ -161,6 +161,8 @@ type Props = {
   writeDoc?: (id: string, body: DocNode[]) => void;
   /** What the scroll wheel does: auto (mouse zooms, trackpad pans), always zoom, or always pan. */
   wheelMode?: WheelMode;
+  /** A fast drag pan keeps gliding after it is let go and slows down to a stop (on unless turned off). */
+  panGlide?: boolean;
   /** Connector style for new connectors. */
   connectorStyle?: ConnectorStyle;
   /** Architecture: board fallback scale, display unit, symbol being placed, calibrate callback. */
@@ -568,6 +570,57 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       });
     }
   }, [setCamera, showLive, endLive, drawPanned]);
+  // ── Glide: a pan let go of while moving fast keeps going and slows down, like a puck on an air hockey table ──
+  const panGlideRef = useRef(props.panGlide ?? true);
+  panGlideRef.current = props.panGlide ?? true;
+  /** Where the pointer (or the middle of two fingers) was lately while panning, in the board's box. */
+  const panTrail = useRef<{ t: number; x: number; y: number; s?: number }[]>([]);
+  const glide = useRef(0);
+  const stopGlide = useCallback(() => { cancelAnimationFrame(glide.current); glide.current = 0; }, []);
+  useEffect(() => stopGlide, [stopGlide]);
+  const trackPan = (x: number, y: number, scale?: number) => {
+    const t = performance.now(), trail = panTrail.current;
+    trail.push({ t, x, y, s: scale });
+    while (trail.length > 2 && t - trail[0].t > 100) trail.shift();
+  };
+  const startGlide = useCallback(() => {
+    const trail = panTrail.current;
+    panTrail.current = [];
+    stopGlide();
+    if (!panGlideRef.current || trail.length < 2) return;
+    const now = performance.now(), last = trail[trail.length - 1];
+    // Held still before letting go: no glide.
+    if (now - last.t > 50) return;
+    const first = trail.find((p) => last.t - p.t <= 100) ?? trail[0];
+    const dt = last.t - first.t;
+    if (dt < 8) return;
+    // Two fingers that were also pinching zoom, not pan: no glide.
+    if (first.s && last.s && Math.abs(last.s / first.s - 1) > 0.03) return;
+    let vx = (last.x - first.x) / dt, vy = (last.y - first.y) / dt; // px per ms
+    const speed = Math.hypot(vx, vy);
+    if (speed < 0.35) return;
+    // Very fast flicks are capped, so a board can't fly away out of sight.
+    const cap = 6;
+    if (speed > cap) { vx *= cap / speed; vy *= cap / speed; }
+    let prev = now;
+    const step = (t: number) => {
+      const ms = Math.min(50, t - prev);
+      prev = t;
+      // Friction: the speed halves about every 225 ms, so a flick glides for under a second.
+      const k = Math.exp(-ms / 325);
+      // The distance covered in this frame at a speed that falls off smoothly.
+      const travel = 325 * (1 - k);
+      liveCamera((c) => ({ ...c, x: c.x + vx * travel, y: c.y + vy * travel }));
+      vx *= k; vy *= k;
+      glide.current = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    };
+    glide.current = requestAnimationFrame(step);
+  }, [liveCamera, stopGlide]);
+  const startGlideRef = useRef(startGlide);
+  startGlideRef.current = startGlide;
+  const stopGlideRef = useRef(stopGlide);
+  stopGlideRef.current = stopGlide;
+
   /** Pans by a distance on screen, without re-rendering the board (see liveCamera). */
   const livePan = useCallback((dx: number, dy: number) => liveCamera((c) => ({ ...c, x: c.x - dx, y: c.y - dy })), [liveCamera]);
   // React placed the text editor at the new camera: rescale it from there. The canvas follows when Konva draws (below).
@@ -623,13 +676,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }, [liveCamera]);
   const zoomAround = useCallback(
     (factor: number, sx: number, sy: number) => {
+      stopGlide();
       queueCamera((c) => {
         const scale = clampScale(c.scale * factor);
         const wx = (sx - c.x) / c.scale, wy = (sy - c.y) / c.scale;
         return { scale, x: sx - wx * scale, y: sy - wy * scale };
       });
     },
-    [queueCamera],
+    [queueCamera, stopGlide],
   );
 
   /** A pointer's place in the board's box (which, unlike the canvas, never moves on screen mid-gesture). */
@@ -718,6 +772,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     // The point under the pointer on screen (the canvas may be scaled on screen mid-zoom, so not Konva's pointer position).
     const box = containerRef.current?.getBoundingClientRect();
     if (!box) return;
+    stopGlide();
     onManualCamera?.();
     const sx = ev.clientX - box.left, sy = ev.clientY - box.top;
     // Pinch on a trackpad arrives as ctrl+wheel. Otherwise the setting decides: "auto" zooms with a
@@ -761,8 +816,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setGesture(null);
       cancelItemGestures.current();
       onManualCamera?.();
+      stopGlideRef.current();
+      panTrail.current = [];
     };
     const down = (e: PointerEvent) => {
+      stopGlideRef.current();
       if (e.pointerType !== "touch") return;
       pinch.current.pts.set(e.pointerId, local(e));
       if (pinch.current.pts.size === 2) begin();
@@ -780,6 +838,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const scale = clampScale(st.cam.scale * (d / st.d));
       const wx = (st.mx - st.cam.x) / st.cam.scale, wy = (st.my - st.cam.y) / st.cam.scale;
       liveCamera(() => ({ scale, x: mx - wx * scale, y: my - wy * scale }));
+      trackPan(mx, my, d);
     };
     const up = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return;
@@ -790,6 +849,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         // Swallow the leftover finger so it doesn't start a selection.
         pinch.current.pts.clear();
         pinchEnded.current = performance.now();
+        // Two fingers flicked across the board glide on, like a drag pan.
+        startGlideRef.current();
       }
     };
     // Safari on a Mac sends trackpad pinches as gesture events instead of ctrl+wheel.
@@ -992,6 +1053,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (tool === "hand" || spaceDown || e.evt.button === 1 || e.evt.button === 2) {
       onManualCamera?.();
       const at = boxPoint(e.evt);
+      panTrail.current = [];
+      trackPan(at.x, at.y);
       setGesture({ kind: "pan", startX: at.x, startY: at.y, cam: live.current?.cam ?? camera });
       return;
     }
@@ -1002,6 +1065,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       // Clicking empty space while voting pans the board.
       onManualCamera?.();
       const at = boxPoint(e.evt);
+      panTrail.current = [];
+      trackPan(at.x, at.y);
       setGesture({ kind: "pan", startX: at.x, startY: at.y, cam: live.current?.cam ?? camera });
       return;
     }
@@ -1098,6 +1163,12 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   // A pan with the right or middle button can end outside the board (or the window).
   const panning = gesture?.kind === "pan";
+  // Let go of a pan however it ends (over the board, outside it, or the window losing focus): glide if it was moving fast.
+  const wasPanning = useRef(false);
+  useEffect(() => {
+    if (wasPanning.current && !panning && !pinch.current.start) startGlide();
+    wasPanning.current = panning;
+  }, [panning, startGlide]);
   useEffect(() => {
     if (!panning) return;
     const end = () => setGesture(null);
@@ -1183,6 +1254,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       case "pan": {
         // From the pointer's place on the page: the canvas itself may be moved on screen mid-pan.
         const at = e ? boxPoint(e.evt) : sp;
+        trackPan(at.x, at.y);
         liveCamera(() => ({ ...gesture.cam, x: gesture.cam.x + at.x - gesture.startX, y: gesture.cam.y + at.y - gesture.startY }));
         break;
       }

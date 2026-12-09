@@ -18,6 +18,8 @@ export type BoardPrefs = {
   showAuthors: boolean;
   wheelMode: WheelMode;
   reduceMotion: boolean;
+  /** A fast drag pan glides on after it is let go and slows down to a stop. */
+  panGlide: boolean;
   /** Make new pictures and PDF pages lighter as the board fills up. */
   autoImageQuality: boolean;
   /** How much pen strokes are smoothed (set in the pen menu). */
@@ -40,6 +42,7 @@ export const DEFAULT_PREFS: BoardPrefs = {
   showAuthors: false,
   wheelMode: "auto",
   reduceMotion: false,
+  panGlide: true,
   autoImageQuality: true,
   penSmoothing: "off",
   penPressure: true,
