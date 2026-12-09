@@ -2,10 +2,10 @@
 
 import { snapResize } from "./snap";
 import { withGroups, makeGroupId } from "./arrange";
-import { copyItems, itemsBox, itemsToCopy, readClip, writeClip, type Clip, type DocNode } from "./clip";
+import { copyItems, itemsBox, itemsToCopy, itemsToDragCopy, readClip, writeClip, type Clip, type DocNode } from "./clip";
 import { useDarkMode } from "@/components/ThemeToggle";
 import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText, Label as KLabel, Tag } from "react-konva";
 import Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
@@ -384,7 +384,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     window.addEventListener("keyup", f);
     return () => { window.removeEventListener("keydown", f); window.removeEventListener("keyup", f); };
   }, []);
-  const dragState = useRef<{ start: Map<string, { x: number; y: number }>; children: Map<string, string[]> } | null>(null);
+  const dragState = useRef<{
+    start: Map<string, { x: number; y: number }>; children: Map<string, string[]>;
+    /** Set when the drag began with Alt (Option on a Mac) held: it drops a copy and leaves the originals where they were. */
+    dup?: { src: BoardElement[]; picked: string[]; dropped: boolean };
+  } | null>(null);
+  /** Alt (Option) was held when the pointer went down: a drag that starts from here duplicates. */
+  const altAtDown = useRef(false);
+  /**
+   * During an Alt-drag, the items being copied (connectors included): a still copy of them stays drawn where they started while
+   * the dragged ones move, so it looks like the copy is being pulled off the original.
+   */
+  const [dupGhost, setDupGhost] = useState<Set<string> | null>(null);
   /** Where dragged items are right now, before the drop is saved; connectors attached to them are drawn from here. */
   const liveRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
@@ -1038,6 +1049,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const minZ = () => elements.reduce((m, e) => Math.min(m, e.z), 0);
 
   const onPointerDown = (e: KonvaEventObject<PointerEvent>) => {
+    altAtDown.current = e.evt.altKey;
     if (pinching()) return;
     const p = pointerWorld();
     if (p && props.placing && canEdit && e.evt.button === 0) {
@@ -1541,8 +1553,20 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   // ── Drag & transform ─────────────────────────────────────────────────────
-  const onDragStart = (id: string) => {
-    if (!dragState.current) dragState.current = { start: new Map(), children: new Map() };
+  const onDragStart = (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => {
+    if (!dragState.current) {
+      dragState.current = { start: new Map(), children: new Map() };
+      // Alt-drag (Option-drag on a Mac) duplicates: the copy is what moves, the originals stay put. Decided once, when the drag
+      // begins, for every item in it (Konva starts the other selected items' drags without the key state).
+      if (canEdit && (altAtDown.current || (!!evt && "altKey" in evt && evt.altKey))) {
+        const ids = selection.includes(id) ? selection : withGroups([id], elements);
+        const src = itemsToDragCopy(ids, elements);
+        if (src.length) {
+          dragState.current.dup = { src, picked: ids, dropped: false };
+          setDupGhost(new Set(src.map((e) => e.id)));
+        }
+      }
+    }
     const ds = dragState.current;
     const el = byId.get(id);
     if (!el) return;
@@ -1554,7 +1578,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       kids.forEach((k) => ds.start.set(k.id, { x: k.x, y: k.y }));
       if (kids.length) setPinned((p) => new Set([...(p ?? []), ...kids.map((k) => k.id)]));
     }
-    if (el.type === "calendar") {
+    if (el.type === "calendar" && !ds.dup) {
       // A calendar takes along the items on its days (those of other months too) and anything else lying on it.
       const fb = bounds(el);
       const kids = allElements.filter((o) => o.id !== id && !selection.includes(o.id) && !o.locked
@@ -1569,11 +1593,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const onDragMove = (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => {
     const ds = dragState.current;
     const node = stageRef.current?.findOne(`#${id}`);
-    // Smart guides: a single dragged item snaps to the edges and centers of other items (Alt drags freely).
-    if (node && selection.length <= 1 && !(evt && "altKey" in evt && evt.altKey)) {
+    // Smart guides: a single dragged item snaps to the edges and centers of other items. Ctrl/⌘ drags freely, and so does Alt
+    // when it wasn't held at the start (an Alt-drag duplicates, so Alt stays down the whole time and snapping stays on).
+    const free = !!evt && ((evt.altKey && !ds?.dup) || evt.ctrlKey || evt.metaKey);
+    if (node && selection.length <= 1 && !free) {
       const el = byId.get(id);
       if (el && !el.rotation) {
-        const snap = snapToOthers({ x: node.x(), y: node.y(), width: el.width, height: el.height }, elements, id, 6 / camera.scale);
+        // A copy also lines up with its original, which is still where it was.
+        const snap = snapToOthers({ x: node.x(), y: node.y(), width: el.width, height: el.height }, elements, ds?.dup ? "" : id, 6 / camera.scale);
         if (snap.dx || snap.dy) node.position({ x: node.x() + snap.dx, y: node.y() + snap.dy });
         setGuides(snap.guides);
       }
@@ -1610,6 +1637,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (e.type !== "connector") continue;
       const c = e as ConnectorElement;
       if (!live.has(c.from.id ?? "") && !live.has(c.to.id ?? "")) continue;
+      // While duplicating, a line to an item left behind stays on the original; lines between copied items move with the copy.
+      if (ds.dup && !ds.dup.src.some((s) => s.id === c.id)) continue;
       const arrow = stage.findOne(`#${c.id}`);
       if (!arrow) continue;
       const { points, bezier } = connectorPath(c, at);
@@ -1623,6 +1652,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const ds = dragState.current;
     const node = stage?.findOne(`#${id}`);
     if (!node) return;
+    if (ds?.dup) { endDuplicate(id, node); return; }
     if (cancellingItems.current) {
       // A pinch took over: the item and what it carries go back to where the drag started, and nothing is saved.
       for (const k of [id, ...(ds?.children.get(id) ?? [])]) {
@@ -1660,6 +1690,43 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ds && ds.start.size === 0) dragState.current = null;
     if (!dragState.current) liveRef.current = null;
     // Konva fires dragend for every node in a multi-selection; clear state once the last one ends.
+    queueMicrotask(() => {
+      if (dragState.current && !stage?.isDragging?.()) dragState.current = null;
+      if (!dragState.current) liveRef.current = null;
+    });
+  };
+
+  /**
+   * The end of an Alt-drag. The first item to end drops the copy for all of them: the dragged items go back where they started,
+   * and copies (made like a paste) are added where they were let go, in one step, so one undo takes the copy away. Konva then ends
+   * the drag of each other selected item, which only clears its state.
+   */
+  const endDuplicate = (id: string, node: Konva.Node) => {
+    const ds = dragState.current!;
+    const dup = ds.dup!;
+    const stage = stageRef.current;
+    if (!dup.dropped) {
+      dup.dropped = true;
+      const s0 = ds.start.get(id);
+      const dx = s0 ? node.x() - s0.x : 0, dy = s0 ? node.y() - s0.y : 0;
+      for (const [k, at] of ds.start) stage?.findOne(`#${k}`)?.position(at);
+      followConnectors();
+      liveRef.current = null;
+      setDupGhost(null);
+      if ([...ds.children.values()].some((ks) => ks.length)) setPinned(null);
+      // A pinch that takes over (or a drag that went nowhere) leaves the board as it was.
+      if (!cancellingItems.current && (dx || dy)) {
+        // Adding puts a copy dropped on a calendar's day on that day.
+        const copies = copyItems(dup.src, dx, dy);
+        dup.src.forEach((s, i) => { if (s.type === "doc") props.onCopyDoc?.(s.id, copies[i].id); });
+        api.add(copies);
+        // The copies of what was selected end up selected, ready to be dragged again (a frame's contents go along with it).
+        setSelection(copies.filter((_, i) => dup.picked.includes(dup.src[i].id)).map((c) => c.id));
+      }
+    }
+    ds.children.delete(id);
+    ds.start.delete(id);
+    if (ds.start.size === 0) dragState.current = null;
     queueMicrotask(() => {
       if (dragState.current && !stage?.isDragging?.()) dragState.current = null;
       if (!dragState.current) liveRef.current = null;
@@ -1838,7 +1905,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   // ── Render ───────────────────────────────────────────────────────────────
   const lineCursor = gesture?.kind === "tableLine" ? gesture.axis : lineHover;
-  const cursor = lineCursor ? (lineCursor === "col" ? "col-resize" : "row-resize") : gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
+  const cursor = dupGhost ? "copy" : lineCursor ? (lineCursor === "col" ? "col-resize" : "row-resize") : gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
   const s = camera.scale;
   // Grid dots shrink with the zoom, and the spacing doubles when they'd get too dense.
   const gridSize = gridStep(s);
@@ -1861,7 +1928,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const handlers = useRef({ onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit, resizeBound });
   handlers.current = { onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit, resizeBound };
   const stable = useMemo(() => ({
-    onDragStart: (id: string) => handlers.current.onDragStart(id),
+    onDragStart: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => handlers.current.onDragStart(id, evt),
     onDragMove: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => handlers.current.onDragMove(id, evt),
     onDragEnd: (id: string) => handlers.current.onDragEnd(id),
     onTransformEnd: (id: string) => handlers.current.onTransformEnd(id),
@@ -1886,11 +1953,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const connectorCache = useRef(new Map<string, { c: ConnectorElement; a?: BoardElement; b?: BoardElement; v: { points: number[]; bezier: boolean; dash?: number[] } }>());
   const connectorView = (c: ConnectorElement) => {
     // Ends are read from liveById, so a redraw mid-drag keeps the connector on the dragged items.
-    const a = c.from.id ? liveById.get(c.from.id) : undefined, b = c.to.id ? liveById.get(c.to.id) : undefined;
+    // While duplicating, only lines between copied items follow the drag; the rest stay on the originals.
+    const ends = dupGhost && !dupGhost.has(c.id) ? byId : liveById;
+    const a = c.from.id ? ends.get(c.from.id) : undefined, b = c.to.id ? ends.get(c.to.id) : undefined;
     const hit = connectorCache.current.get(c.id);
     if (hit && hit.c === c && hit.a === a && hit.b === b) return hit.v;
     const w = (c.weight ?? 2) / 2;
-    const v = { ...connectorPath(c, liveById), dash: c.pattern === "dashed" ? [10 * w, 7 * w] : c.pattern === "dotted" ? [0.1, 6 * w] : undefined };
+    const v = { ...connectorPath(c, ends), dash: c.pattern === "dashed" ? [10 * w, 7 * w] : c.pattern === "dotted" ? [0.1, 6 * w] : undefined };
     if (connectorCache.current.size > 5000) connectorCache.current.clear();
     connectorCache.current.set(c.id, { c, a, b, v });
     return v;
@@ -1916,6 +1985,37 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const c = (el as ImageElement).crop;
     const shown = Math.max(el.width / (c?.width || 1), el.height / (c?.height || 1));
     return shown * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+  };
+  /**
+   * During an Alt-drag, an item being copied is drawn twice: a still copy where it started (not listening, so clicks go through it),
+   * just under the one the pointer is pulling away. The still copy looks like the original, which is what it will be once dropped.
+   */
+  const withStill = (raw: BoardElement, drawnItem: React.ReactNode) => {
+    // Always the same shape (still copy or nothing, then the item), so starting a drag never remounts the node being dragged.
+    let still: React.ReactNode = null;
+    const el = dupGhost?.has(raw.id) ? shown(raw) : null;
+    if (!el || (el.type === "connector" && props.showConnectors === false)) { /* nothing left behind */ }
+    else if (el.type === "connector") {
+      const c = el as ConnectorElement;
+      const { points, bezier } = connectorPath(c, byId);
+      const w = (c.weight ?? 2) / 2;
+      still = (
+        <Arrow key={`${c.id}~still`} listening={false} points={points} bezier={bezier} lineJoin="round" lineCap="round"
+          dash={c.pattern === "dashed" ? [10 * w, 7 * w] : c.pattern === "dotted" ? [0.1, 6 * w] : undefined}
+          stroke={c.stroke} fill={c.stroke} strokeWidth={c.weight ?? 2} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
+          pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} />
+      );
+    } else {
+      still = (
+        <Group key={`${el.id}~still`} listening={false}>
+          <ElementNode el={{ ...el, id: `${el.id}~still` } as BoardElement} dark={dark} measure={measureLabel(el)}
+            zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} selected={false} draggable={false} editing={false}
+            due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
+            onDragStart={noop} onDragMove={noop} onDragEnd={noop} onTransformEnd={noop} onDblClick={noop} />
+        </Group>
+      );
+    }
+    return <Fragment key={raw.id}>{still}{drawnItem}</Fragment>;
   };
 
   // ── Table lines ──────────────────────────────────────────────────────────
@@ -2023,7 +2123,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         onContextMenu={(e) => e.evt.preventDefault()}
       >
         <Layer ref={mainLayerRef}>
-          {drawn.map((raw) => {
+          {drawn.map((raw) => withStill(raw, (() => {
             if (erasing?.has(raw.id)) {
               if (!preciseEraser || gesture?.kind !== "erase") return null;
               // Precise eraser: show what will be left of the stroke as the eraser moves over it.
@@ -2068,7 +2168,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
                 hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
                 onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
             );
-          })}
+          })()))}
           {tableLines}
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
@@ -2289,6 +2389,8 @@ type Box = { x: number; y: number; width: number; height: number };
  * Snaps a box to the left/center/right and top/middle/bottom lines of the other items when one is within
  * `thr`. Returns the nudge and the guide lines to draw (each [x1, y1, x2, y2]).
  */
+const noop = () => {};
+
 function snapToOthers(b: Box, all: BoardElement[], skip: string, thr: number): { dx: number; dy: number; guides: number[][] } {
   const others = all.filter((o) => o.id !== skip && o.type !== "connector" && !o.rotation && o.type !== "pen");
   const xs = [b.x, b.x + b.width / 2, b.x + b.width], ys = [b.y, b.y + b.height / 2, b.y + b.height];
