@@ -55,6 +55,11 @@ model User {
   /// (src/lib/lastWorkspace.ts). Not a foreign key: it is checked against their memberships when read, so a
   /// workspace that was deleted or that they were removed from falls back to the default.
   lastWorkspaceId String?
+  /// First-time onboarding (src/lib/onboarding): "welcome" until the welcome page is done or skipped, then "tips" until
+  /// the board tips are finished or skipped, then "done". Accounts made before onboarding existed get "done".
+  onboarding      String    @default("done")
+  /// What the person said they design on the welcome page: architecture, interior, product, graphic or other.
+  designFocus     String?
 
   identities Identity[]
   authTokens AuthToken[]

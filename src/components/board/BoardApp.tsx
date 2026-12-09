@@ -77,6 +77,10 @@ import { AiPanel, textItems, type AiResults } from "./AiPanel";
 import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
 import { TemplateGallery } from "@/components/TemplateGallery";
 import { templateElements, type TemplateInfo } from "@/lib/board/templates";
+import { BoardTips } from "@/components/onboarding/BoardTips";
+import { onboardingCopy } from "@/lib/onboarding/copy";
+import { START_FRAME_PREFIX } from "@/lib/onboarding/welcomeBoard";
+import { finishTips } from "@/app/actions/onboarding";
 import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
@@ -114,6 +118,8 @@ export type BoardAppProps = {
   plugins?: PluginId[];
   /** The plug-ins the signed-in person pinned to the toolbar; null when they can't pin (not signed in). */
   pinnedPlugins?: PluginId[] | null;
+  /** First-time onboarding: show the board tips once (src/components/onboarding/BoardTips). */
+  tips?: boolean;
 };
 
 export function BoardApp(p: BoardAppProps) {
@@ -187,6 +193,19 @@ export function BoardApp(p: BoardAppProps) {
   };
   const [folderId, setFolderId] = useState(p.details?.folderId ?? null);
   const [infoDialog, setInfoDialog] = useState<"shortcuts" | "details" | "cover" | null>(null);
+  // First-time board tips: once the board has loaded and its buttons are laid out. Finishing or skipping them is
+  // saved, so they don't come back; Board menu › Show tips again replays them.
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const tipsPending = useRef(!!p.tips);
+  useEffect(() => {
+    if (!synced || !tipsPending.current) return;
+    const t = setTimeout(() => setTipsOpen(true), 900);
+    return () => clearTimeout(t);
+  }, [synced]);
+  const closeTips = useCallback(() => {
+    setTipsOpen(false);
+    if (tipsPending.current) { tipsPending.current = false; finishTips().catch(() => {}); }
+  }, []);
   const [connectorStyle, setConnectorStyle] = useState<ConnectorStyle>("curved");
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
@@ -455,7 +474,15 @@ export function BoardApp(p: BoardAppProps) {
     const tryFit = () => {
       if (!canvasRef.current) return void setTimeout(tryFit, 50);
       fitted.current = true;
-      if (session.startView) setCamera(cameraForViewport(session.startView));
+      // A first-timer's sample board opens on its "Start here" frame, the width of the screen, from the top.
+      const start = p.tips ? elementsRef.current.find((e) => e.type === "frame" && e.id.startsWith(START_FRAME_PREFIX)) : undefined;
+      if (start) {
+        const s = canvasRef.current.size();
+        const phone = s.width < 640;
+        const scale = Math.min((s.width - (phone ? 24 : 180)) / start.width, 0.8);
+        // Below the top bar, leaving room for the frame's title above it.
+        setCamera({ scale, x: s.width / 2 - (start.x + start.width / 2) * scale, y: (phone ? 96 : 110) - start.y * scale });
+      } else if (session.startView) setCamera(cameraForViewport(session.startView));
       else canvasRef.current.fitContent();
     };
     tryFit();
@@ -1860,7 +1887,7 @@ export function BoardApp(p: BoardAppProps) {
               </div>
             )}
           </div>
-          <button className={`btn-ghost p-1.5 sm:hidden ${moreOpen ? "bg-slate-100" : ""}`} title="More" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal size={18} /></button>
+          <button className={`btn-ghost p-1.5 sm:hidden ${moreOpen ? "bg-slate-100" : ""}`} title="More" data-tour="more" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal size={18} /></button>
           {/* On phones these live in the "More" menu; on wider screens they sit in the bar. */}
           <div className={`${moreOpen ? "card absolute right-0 top-12 flex w-[min(19rem,calc(100vw-24px))] flex-wrap items-center gap-1 p-1.5" : "hidden"} sm:static sm:flex sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-none sm:border-0 sm:p-0 sm:shadow-none`}
             onClick={(e) => { if (isPhone && (e.target as HTMLElement).closest("button[title]") && !(e.target as HTMLElement).closest("[data-keep-open]")) setTimeout(() => setMoreOpen(false), 0); }}>
@@ -1888,7 +1915,7 @@ export function BoardApp(p: BoardAppProps) {
           <button className={`btn-ghost p-1.5 ${commentsOpen ? "bg-slate-100" : ""}`} title="Comments" onClick={() => { setCommentsOpen((o) => !o); setChatOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <MessageSquare size={18} />
           </button>
-          <button className={`btn-ghost relative p-1.5 ${chatOpen ? "bg-slate-100" : ""}`} title="Chat" onClick={() => { setChatOpen((o) => !o); setCommentsOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
+          <button className={`btn-ghost relative p-1.5 ${chatOpen ? "bg-slate-100" : ""}`} title="Chat" data-tour="chat" onClick={() => { setChatOpen((o) => !o); setCommentsOpen(false); setVoteOpen(false); setHistoryOpen(false); setAiOpen(false); }}>
             <MessagesSquare size={18} />
             {chat.unread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-semibold leading-none text-white">{chat.unread > 9 ? "9+" : chat.unread}</span>}
           </button>
@@ -1910,9 +1937,10 @@ export function BoardApp(p: BoardAppProps) {
             onUndo={api.undo} onRedo={api.redo} onSelectAll={() => setSelection(elements.map((e) => e.id))}
             onDuplicate={duplicateSelected} onDelete={() => { api.remove(selection); setSelection([]); }}
             canEdit={canEdit} canTemplate={canEditBoard && !!p.user && !!p.workspaceId} frameCount={frames.length} hasSelection={selected.length > 0}
-            aiToolsHref={p.user && p.workspaceId ? `/w/${p.workspaceId}/mcp` : null} /></div>
+            aiToolsHref={p.user && p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
+            onTips={() => setTipsOpen(true)} tipsLabel={onboardingCopy().tips.menu} /></div>
           </div>
-          {p.sharing && <button className="btn-primary px-2.5 py-1.5 sm:px-4" title="Share" onClick={() => setShareOpen(true)}><Share2 size={16} /> <span className="hidden sm:inline">Share</span></button>}
+          {p.sharing && <button className="btn-primary px-2.5 py-1.5 sm:px-4" title="Share" data-tour="share" onClick={() => setShareOpen(true)}><Share2 size={16} /> <span className="hidden sm:inline">Share</span></button>}
         </div>
       </header>
 
@@ -2075,6 +2103,7 @@ export function BoardApp(p: BoardAppProps) {
         <button className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-rose-600 px-3 py-2 text-sm text-white" onClick={() => setError(null)}>{error}</button>
       )}
 
+      {tipsOpen && !presenting && !preview && <BoardTips copy={onboardingCopy().tips} onFinish={closeTips} />}
       {chatOpen && !presenting && <ChatPanel chat={chat} meId={p.user?.id ?? null} signedIn={!!p.user} onClose={() => setChatOpen(false)} />}
 
       {/* The call: stays up while presenting. On phones a side panel covers it, but the sound keeps playing. */}

@@ -247,7 +247,7 @@ export function Toolbar({
 
   return (
     <>
-    <div ref={barRef} style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined} className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg [scrollbar-width:none] sm:bottom-[4.25rem] sm:right-auto sm:top-[4.25rem] sm:my-auto sm:h-fit sm:max-h-[calc(100%-8.5rem)] sm:flex-col sm:overflow-y-auto sm:overflow-x-hidden">
+    <div ref={barRef} data-tour="toolbar" style={fade ? { maskImage: fade, WebkitMaskImage: fade } : undefined} className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg [scrollbar-width:none] sm:bottom-[4.25rem] sm:right-auto sm:top-[4.25rem] sm:my-auto sm:h-fit sm:max-h-[calc(100%-8.5rem)] sm:flex-col sm:overflow-y-auto sm:overflow-x-hidden">
       {render(TOOLS)}
       {canEdit && (
         <div className="relative">
@@ -272,9 +272,9 @@ export function Toolbar({
           <button className={btn(!!stickersOpen)} title="Stickers, emojis and GIFs" onClick={onStickers}><Smile size={18} /></button>
           <button className={btn(false)} title="Images, PDFs and videos" onClick={onImage}><ImagePlus size={18} /></button>
           <button className={btn(false)} title="Embed a link, video, Figma file… (or paste a URL)" onClick={onEmbed}><Link2 size={18} /></button>
-          {onTemplates && <button className={btn(false)} title="Templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
+          {onTemplates && <button className={btn(false)} title="Templates" data-tour="templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
           {onPlugin && (
-            <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title="Plug-ins: tracing paper, site analysis, movies…" aria-expanded={pluginsOpen}
+            <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title="Plug-ins: tracing paper, site analysis, movies…" aria-expanded={pluginsOpen} data-tour="plugins"
               onClick={() => { setPluginsOpen((o) => !o); setShapesOpen(false); setTableOpen(false); }}>
               <Puzzle size={18} />
             </button>

@@ -5,7 +5,7 @@ import {
   Accessibility, BoxSelect, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Expand, Eye, FileDown, FileImage, FileSpreadsheet, Grid3x3, History,
   Import, Keyboard, LayoutDashboard, LayoutTemplate, MessageSquare, MousePointer2, PenLine, Redo2, RotateCcw, Ruler, Shrink, SlidersHorizontal,
   Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon,
-  Cable, MoveRight,
+  Cable, MoveRight, Lightbulb,
 } from "lucide-react";
 import type { BoardPrefs, GridStyle } from "./boardPrefs";
 import { PERF_CHOICES, levelLabel, type PerfLevel } from "@/lib/board/performance";
@@ -85,8 +85,10 @@ export const BACKGROUNDS: { color: string | null; name: string }[] = [
 export function BoardMenu({
   prefs, setPref, perfLevel, board, onExport, onImportCsv, onImportMiro, onSaveTemplate, onShortcuts,
   onUndo, onRedo, onSelectAll, onDuplicate, onDelete,
-  canEdit, canTemplate, frameCount, hasSelection, dark, onToggleDark, aiToolsHref,
+  canEdit, canTemplate, frameCount, hasSelection, dark, onToggleDark, aiToolsHref, onTips, tipsLabel,
 }: {
+  /** Replays the first-time board tips. */
+  onTips?: () => void; tipsLabel?: string;
   /** The workspace's MCP connections page, where AI tools such as Claude connect to boards (null for guests). */
   aiToolsHref?: string | null;
   prefs: BoardPrefs; setPref: <K extends keyof BoardPrefs>(k: K, v: BoardPrefs[K]) => void;
@@ -269,6 +271,12 @@ export function BoardMenu({
               <a href={aiToolsHref} role="menuitem" className="btn-ghost w-full justify-start gap-2 border-t border-slate-100 text-left">
                 <Cable size={16} /><span className="flex-1">Connect AI tools</span>
               </a>
+            )}
+            {onTips && (
+              <button role="menuitem" className={`btn-ghost w-full justify-start gap-2 text-left ${aiToolsHref ? "" : "border-t border-slate-100"}`}
+                onClick={() => { setOpen(false); onTips(); }}>
+                <Lightbulb size={16} /><span className="flex-1">{tipsLabel ?? "Show tips again"}</span>
+              </button>
             )}
           </div>
           {sub && (
