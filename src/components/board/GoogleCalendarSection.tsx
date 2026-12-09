@@ -48,7 +48,11 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
 }) {
   const linked = !!el.google && !!link;
   const [cals, setCals] = useState<Calendars | null>(null);
-  const [pick, setPick] = useState("");
+  /** The calendars ticked to show, and the one notes and task cards go to ("" for none). */
+  const [pick, setPick] = useState<string[] | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  /** Changing which calendars a linked calendar shows. */
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
 
@@ -58,13 +62,22 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
       const j = (await res.json()) as Calendars & { error?: string };
       if (!res.ok) throw new Error(j.error ?? "Couldn't reach Google Calendar");
       setCals(j);
-      const own = j.calendars.find((c) => c.primary) ?? j.calendars[0];
-      setPick((p) => p || own?.id || "");
     } catch (e) {
       setNote({ text: e instanceof Error ? e.message : "Couldn't reach Google Calendar", bad: true });
     }
   }, []);
-  const needCalendars = canEdit && signedIn && (!linked || (link?.mine && link.broken));
+  const needCalendars = canEdit && signedIn && (!linked || editing || (link?.mine && link.broken));
+  // Start from what it shows now, or from the person's main calendar.
+  useEffect(() => {
+    if (!cals || pick) return;
+    const ids = new Set(cals.calendars.map((c) => c.id));
+    const now = linked && link ? link.calendars.map((c) => c.id).filter((id) => ids.has(id)) : [];
+    const main = cals.calendars.find((c) => c.primary) ?? cals.calendars[0];
+    setPick(now.length ? now : main ? [main.id] : []);
+    const writable = (id: string) => cals.calendars.some((c) => c.id === id && c.canWrite);
+    const was = linked && link && el.google?.target !== null && writable(link.calendarId) ? link.calendarId : "";
+    setTarget(linked ? was : main && main.canWrite ? main.id : "");
+  }, [cals, pick, linked, link, el.google?.target]);
   useEffect(() => { if (needCalendars && !cals) void loadCalendars(); }, [needCalendars, cals, loadCalendars]);
 
   const connect = async () => {
@@ -77,22 +90,30 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
     if (link?.broken) reload();
   };
   const show = async () => {
-    const cal = cals?.calendars.find((c) => c.id === pick);
-    if (!cal) return;
+    if (!cals || !pick?.length) return;
+    const tgt = target && pick.includes(target) ? cals.calendars.find((c) => c.id === target && c.canWrite) : undefined;
     setBusy("link");
     setNote(null);
     try {
       const res = await fetch(withShare(`/api/boards/${boardId}/google-calendar`, shareToken), {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ elementId: el.id, calendarId: cal.id }),
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ elementId: el.id, calendarIds: pick, targetId: tgt?.id ?? null }),
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error ?? "Couldn't connect that calendar");
-      // A calendar shown before keeps no record of events added to another one.
-      api.update(el.id, { google: { name: cal.name, push: el.google?.push ?? cal.canWrite, sent: {} } } as Partial<BoardElement>);
-      if (!cal.canWrite) setNote({ text: "You can only read this calendar, so notes and task cards can't be added to it." });
+      if (!res.ok) throw new Error(j.error ?? "Couldn't connect those calendars");
+      const names = pick.map((id) => cals.calendars.find((c) => c.id === id)?.name ?? "").filter(Boolean);
+      // Items added to another calendar before stay there; this one starts its own record.
+      const sameTarget = !!tgt && linked && link?.calendarId === tgt.id && el.google?.target !== null;
+      api.update(el.id, {
+        google: {
+          name: names.join(", ").slice(0, 200), target: tgt?.name ?? null,
+          push: tgt ? el.google?.push ?? true : false, sent: sameTarget ? el.google?.sent ?? {} : {},
+        },
+      } as Partial<BoardElement>);
+      setEditing(false);
       reload();
     } catch (e) {
-      setNote({ text: e instanceof Error ? e.message : "Couldn't connect that calendar", bad: true });
+      setNote({ text: e instanceof Error ? e.message : "Couldn't connect those calendars", bad: true });
     } finally {
       setBusy(null);
     }
@@ -126,16 +147,64 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
   const btn = "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50";
   const primary = "inline-flex items-center gap-1.5 rounded-lg bg-[#1a73e8] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1765cc] disabled:opacity-50";
 
+  const toggle = (id: string, on: boolean) => {
+    setPick((p) => { const next = on ? [...new Set([...(p ?? []), id])] : (p ?? []).filter((x) => x !== id); return next.slice(0, 10); });
+    if (!on && target === id) setTarget("");
+  };
+  const writable = cals?.calendars.filter((c) => c.canWrite && pick?.includes(c.id)) ?? [];
+  const picker = cals && pick && (
+    <>
+      <p className="text-xs text-slate-600">Tick the calendars to show (up to 10). Everyone who can open this board will see their events.</p>
+      <ul className="mt-2 max-h-44 space-y-0.5 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1">
+        {cals.calendars.map((c) => (
+          <li key={c.id}>
+            <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs text-slate-700 hover:bg-slate-50">
+              <input type="checkbox" checked={pick.includes(c.id)} disabled={!pick.includes(c.id) && pick.length >= 10}
+                onChange={(e) => toggle(c.id, e.target.checked)} />
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: c.color || "#1a73e8" }} />
+              <span className="min-w-0 flex-1 truncate">{c.name}</span>
+              {c.primary && <span className="shrink-0 text-[10px] text-slate-400">main</span>}
+              {!c.canWrite && <span className="shrink-0 text-[10px] text-slate-400">read only</span>}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <label className="mt-2 flex items-center gap-2 text-xs text-slate-700">
+        <span className="shrink-0">Add notes and task cards to</span>
+        <select className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs" value={target && pick.includes(target) ? target : ""}
+          onChange={(e) => setTarget(e.target.value)} aria-label="Calendar to add notes and task cards to">
+          <option value="">No calendar</option>
+          {writable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </label>
+      <div className="mt-2 flex items-center gap-2">
+        <button className={primary} disabled={!!busy || !pick.length} onClick={show}>
+          {busy === "link" ? <Loader2 size={13} className="animate-spin" /> : null} {linked ? "Save" : "Show"}
+        </button>
+        {editing && <button className={btn} disabled={!!busy} onClick={() => { setEditing(false); setPick(null); }}>Cancel</button>}
+      </div>
+    </>
+  );
+
   let body: React.ReactNode;
   if (el.google && link === undefined) {
     body = <p className="text-xs text-slate-500">Loading Google Calendar…</p>;
+  } else if (linked && editing) {
+    body = picker ?? <p className="text-xs text-slate-500">Loading your calendars…</p>;
   } else if (linked) {
+    const canAdd = el.google!.target !== null;
     body = (
       <>
         <p className="text-xs text-slate-600">
-          Showing <b className="font-medium text-slate-800">{link!.calendarName ?? el.google!.name}</b>
-          {link!.mine ? " from your Google account." : ` from ${link!.by}'s Google account.`} Everyone who can open this board sees its events.
+          Showing {link!.mine ? "from your Google account" : `from ${link!.by}'s Google account`}. Everyone who can open this board sees these events.
         </p>
+        <ul className="mt-1.5 flex flex-wrap gap-1.5">
+          {link!.calendars.map((c) => (
+            <li key={c.id} className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-700">
+              <span className="h-2 w-2 rounded-full" style={{ background: c.color || "#1a73e8" }} />{c.name}
+            </li>
+          ))}
+        </ul>
         {link!.broken && (
           <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
             {link!.mine ? "Your Google Calendar connection expired, so its events can't show." : `${link!.by}'s Google Calendar connection expired. They can connect it again from this panel.`}
@@ -144,14 +213,21 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
         )}
         {canEdit && (
           <>
-            <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
-              <input type="checkbox" className="mt-0.5" checked={!!el.google!.push}
-                onChange={(e) => api.update(el.id, { google: { ...el.google!, push: e.target.checked } } as Partial<BoardElement>)} />
-              <span>Also add the notes and task cards on its days to this Google calendar, as all-day events
-                {link!.mine ? " (kept up to date while you have the board open)" : ""}</span>
-            </label>
+            {canAdd ? (
+              <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
+                <input type="checkbox" className="mt-0.5" checked={!!el.google!.push}
+                  onChange={(e) => api.update(el.id, { google: { ...el.google!, push: e.target.checked } } as Partial<BoardElement>)} />
+                <span>Add the notes and task cards on its days to <b className="font-medium">{link!.calendarName}</b>, as all-day events
+                  {link!.mine ? " (kept up to date while you have the board open)" : ""}</span>
+              </label>
+            ) : (
+              <p className="mt-2 text-xs text-slate-500">Notes and task cards aren&apos;t added to Google Calendar.</p>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              {el.google!.push && (
+              {link!.mine && (
+                <button className={btn} disabled={!!busy} onClick={() => { setPick(null); setEditing(true); }}>Change calendars</button>
+              )}
+              {el.google!.push && canAdd && (
                 <button className={btn} disabled={!!busy || !waiting || link!.broken} onClick={syncNow}>
                   {busy === "sync" ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
                   {waiting ? `Add ${waiting} change${waiting > 1 ? "s" : ""} now` : "Up to date"}
@@ -183,15 +259,7 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
   } else {
     body = (
       <>
-        <p className="text-xs text-slate-600">Pick which calendar this one shows. Everyone who can open this board will see its events.</p>
-        <div className="mt-2 flex items-center gap-2">
-          <select className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs" value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Google calendar">
-            {cals.calendars.map((c) => <option key={c.id} value={c.id}>{c.name}{c.primary ? " (main)" : ""}{c.canWrite ? "" : " (read only)"}</option>)}
-          </select>
-          <button className={primary} disabled={!!busy || !pick} onClick={show}>
-            {busy === "link" ? <Loader2 size={13} className="animate-spin" /> : null} Show
-          </button>
-        </div>
+        {picker}
         <p className="mt-1.5 text-[11px] text-slate-400">Connected as {cals.email ?? "your Google account"}.</p>
       </>
     );

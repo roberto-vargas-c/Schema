@@ -260,7 +260,11 @@ export interface CalendarElement extends BaseElement {
    * Shows a Google calendar (linked on the server, see BoardGoogleCalendar): its name, whether the items on its days are also
    * added to it as all-day events, and the events added so far, by item id.
    */
-  google?: { name: string; push?: boolean; sent?: Record<string, GoogleSent> };
+  google?: {
+    name: string; push?: boolean; sent?: Record<string, GoogleSent>;
+    /** The calendar its items are added to; null when none was picked (missing on calendars linked before: the one shown). */
+    target?: string | null;
+  };
 }
 /** An item added to a Google calendar: the event, and the day and title it was given (sent again when they change). */
 export type GoogleSent = { event: string; date: string; title: string };

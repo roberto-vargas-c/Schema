@@ -6,7 +6,13 @@ import { gridRange, pendingGoogle, type GoogleEvent } from "@/lib/board/calendar
 import type { BoardApi } from "./useBoard";
 
 /** How a board calendar's Google calendar is linked, as the server knows it. */
-export type GoogleLink = { calendarName: string | null; by: string; mine: boolean; broken?: boolean };
+export type GoogleLink = {
+  /** The calendar notes and task cards are added to. */
+  calendarName: string | null; calendarId: string;
+  /** Every calendar it shows. */
+  calendars: { id: string; name: string; color?: string }[];
+  by: string; mine: boolean; broken?: boolean;
+};
 
 const withShare = (url: string, share?: string | null) => (share ? `${url}${url.includes("?") ? "&" : "?"}share=${encodeURIComponent(share)}` : url);
 const timeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
@@ -94,7 +100,7 @@ export function useGoogleAutoSync(boardId: string, share: string | null | undefi
   const due = useMemo(() => {
     if (!canEdit) return "";
     return elements
-      .filter((e): e is CalendarElement => e.type === "calendar" && !!(e as CalendarElement).google?.push && !!links.get(e.id)?.mine && !links.get(e.id)?.broken)
+      .filter((e): e is CalendarElement => e.type === "calendar" && !!(e as CalendarElement).google?.push && (e as CalendarElement).google?.target !== null && !!links.get(e.id)?.mine && !links.get(e.id)?.broken)
       .filter((c) => { const p = pendingGoogle(c, elements); return p.put.length || p.remove.length; })
       .map((c) => c.id).join(",");
   }, [elements, links, canEdit]);
