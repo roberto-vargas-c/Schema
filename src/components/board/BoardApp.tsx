@@ -45,6 +45,7 @@ import { TimerWidget, VotePanel, PrivateModeButton, ReactionPicker, tallyVotes, 
 import type { CanvasHandle, Tool, WheelMode } from "./Canvas";
 import type { Camera } from "./geometry";
 import { Toolbar } from "./Toolbar";
+import { BoardTabStrip, BoardTabsButton, takeTabCamera, useOpenBoards, useRememberCamera, useTabShortcuts } from "./BoardTabs";
 import { PenMenuButton, PenPalette } from "./PenPalette";
 import { PEN_TIPS, type PenTip } from "@/lib/board/penTips";
 import { assetIdOf, loadBlobPicture, loadCorsPicture, primeThumb, setThumbUploader, thumbFromBlob } from "./imageCache";
@@ -455,11 +456,20 @@ export function BoardApp(p: BoardAppProps) {
     const tryFit = () => {
       if (!canvasRef.current) return void setTimeout(tryFit, 50);
       fitted.current = true;
-      if (session.startView) setCamera(cameraForViewport(session.startView));
+      // Back on this board through its tab: the view it was left on.
+      const back = takeTabCamera(p.boardId);
+      if (back) setCamera(back);
+      else if (session.startView) setCamera(cameraForViewport(session.startView));
       else canvasRef.current.fitContent();
     };
     tryFit();
   }, [synced]);
+  useRememberCamera(p.boardId, camera, synced && fitted.current);
+  // Board tabs, for workspace members: the boards open in this browser, to go between without the boards list.
+  const tabsOn = !!p.user && !!p.workspaceId;
+  const openBoards = useOpenBoards(tabsOn ? p.user!.id : null, { id: p.boardId, title });
+  useTabShortcuts(openBoards);
+  const boardsHome = p.workspaceId ? `/w/${p.workspaceId}` : "/w";
 
   // Drop selection of elements that were deleted (possibly by someone else).
   useEffect(() => {
@@ -1823,10 +1833,12 @@ export function BoardApp(p: BoardAppProps) {
               <Star size={16} fill={starred ? "currentColor" : "none"} />
             </button>
           )}
+          {tabsOn && <BoardTabsButton boards={openBoards} currentId={p.boardId} workspaceId={p.workspaceId!} fallback={boardsHome} />}
           <span className={`mx-1 h-2 w-2 shrink-0 rounded-full ${status === "connected" ? "bg-emerald-500" : "bg-amber-400"}`}
             title={status === "connected" ? "Live" : "Reconnecting…"} />
           {!canEdit && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">View only</span>}
         </div>
+        {tabsOn && <BoardTabStrip boards={openBoards} currentId={p.boardId} workspaceId={p.workspaceId!} fallback={boardsHome} />}
         <div className="relative ml-auto flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-lg sm:gap-2 sm:px-2">
           {!isPhone && <TimerWidget timer={session.timer} canEdit={canEdit} me={me?.name ?? ""} onChange={(t) => api.setSession("timer", t)} />}
           <div className="flex -space-x-2">

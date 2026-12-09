@@ -943,7 +943,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         setSelection(copies.map((c) => c.id));
         return;
       }
-      if (e.key.startsWith("Arrow") && selection.length) {
+      if (e.key.startsWith("Arrow") && !(e.altKey && e.shiftKey) && selection.length) {
         e.preventDefault();
         const d = e.shiftKey ? 20 : 2;
         const dx = e.key === "ArrowLeft" ? -d : e.key === "ArrowRight" ? d : 0;

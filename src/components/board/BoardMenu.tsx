@@ -308,6 +308,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl/⌘ + Z", "Undo"], ["Ctrl/⌘ + Shift + Z, Ctrl + Y", "Redo"], ["Ctrl/⌘ + A", "Select all"], ["Ctrl/⌘ + D", "Duplicate"],
   ["Ctrl/⌘ + C, V", "Copy and paste"], ["Delete", "Delete selection"], ["Arrow keys", "Nudge (Shift for more)"],
   ["Shift + drag", "Keep angles at 45°"], ["Esc", "Cancel or finish editing"],
+  ["Alt + Shift + → / ←", "Next or previous board tab"],
 ];
 
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {

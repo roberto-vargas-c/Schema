@@ -55,7 +55,9 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
   return (
     <>
       {user && isMember && <RememberWorkspace userId={user.id} workspaceId={board.workspaceId} />}
+      {/* Keyed by board, so going to another board (its tab, the sidebar) starts that board afresh. */}
       <BoardApp
+        key={board.id}
         boardId={board.id}
         title={board.title}
         workspaceId={isMember ? board.workspaceId : null}
