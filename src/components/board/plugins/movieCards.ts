@@ -4,7 +4,20 @@ import { makeElement, type BoardElement, type EmbedElement, type Movie } from "@
 import { movieCardSize, movieUrl, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
 
 /** What the server answers about one movie. */
-export type MovieFull = { movie: Movie; poster: string | null; overview?: string };
+export type MovieMissing = { source: "OMDb" | "Letterboxd" | "MUBI"; why: string };
+export type MovieFull = { movie: Movie; poster: string | null; overview?: string; missing?: MovieMissing[] };
+
+const SCORES: Record<MovieMissing["source"], string> = { OMDb: "IMDb and Rotten Tomatoes", Letterboxd: "Letterboxd", MUBI: "MUBI" };
+
+/** One line on the scores that didn't come back, by site, with the reason the site gave: "" when every site answered. */
+export function missingNote(fulls: (MovieFull | null | undefined)[]): string {
+  const by = new Map<MovieMissing["source"], { n: number; why: Set<string> }>();
+  for (const m of fulls.flatMap((f) => f?.missing ?? [])) {
+    const b = by.get(m.source) ?? { n: 0, why: new Set<string>() };
+    b.n++; b.why.add(m.why); by.set(m.source, b);
+  }
+  return [...by].map(([s, b]) => `${SCORES[s]} missing for ${b.n} (${s === "OMDb" ? "OMDb: " : ""}${[...b.why].join(", ")})`).join("; ");
+}
 export type MovieHit = { tmdbId: number; title: string; year?: string; poster: string | null; overview?: string };
 
 const shareQ = (share?: string | null) => (share ? `&share=${encodeURIComponent(share)}` : "");

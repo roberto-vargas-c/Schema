@@ -25,7 +25,9 @@ const IMG = "https://image.tmdb.org/t/p";
 export const isTmdbImage = (u: URL) => u.protocol === "https:" && u.hostname === "image.tmdb.org" && u.pathname.startsWith("/t/p/");
 
 export type MovieHit = { tmdbId: number; title: string; year?: string; poster: string | null; overview?: string };
-export type MovieFull = { movie: Movie; poster: string | null; overview?: string };
+/** A site whose score didn't come back this time, and why (shown to the person, so they know it isn't the movie). */
+export type MovieMissing = { source: "OMDb" | "Letterboxd" | "MUBI"; why: string };
+export type MovieFull = { movie: Movie; poster: string | null; overview?: string; missing?: MovieMissing[] };
 
 async function tmdb<T>(key: string, path: string, params: Record<string, string> = {}): Promise<T> {
   const u = new URL(TMDB + path);
@@ -140,14 +142,36 @@ export function addOmdb(m: Movie, o: RawOmdb) {
 const ORDER: MovieRating["source"][] = ["IMDb", "Letterboxd", "MUBI", "Rotten Tomatoes", "Metacritic", "TMDB"];
 
 async function omdb(imdbId: string, key: string | null | undefined): Promise<RawOmdb | null> {
-  if (!key) return null;
+  return key ? (await omdbAsk(imdbId, key)).o ?? null : null;
+}
+
+/** One OMDb answer, or why there was none: OMDb's own message ("Request limit reached!", "Invalid API key!"), or the HTTP status. */
+async function omdbAsk(imdbId: string, key: string, retry = true): Promise<{ o?: RawOmdb; why?: string }> {
+  let why: string;
   try {
     const u = new URL(process.env.OMDB_API_URL || "https://www.omdbapi.com/");
     u.searchParams.set("i", imdbId);
     u.searchParams.set("apikey", key);
     const res = await fetch(u, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000) });
-    return res.ok ? ((await res.json()) as RawOmdb) : null;
-  } catch { return null; }
+    // OMDb answers a spent or wrong key with 401 and a JSON body that says which.
+    const j = (await res.json().catch(() => null)) as (RawOmdb & { Error?: string }) | null;
+    if (res.ok && j?.Response === "True") return { o: j };
+    why = j?.Error || `HTTP ${res.status}`;
+    if (j?.Error === "Incorrect IMDb ID." || j?.Error === "Movie not found!") return { why: "doesn't have this movie" };
+    if (res.status < 500 || !retry) return { why };
+  } catch { why = "couldn't be reached"; if (!retry) return { why }; }
+  await new Promise((r) => setTimeout(r, 1000));
+  return omdbAsk(imdbId, key, false);
+}
+
+/** OMDb with the person's own key, falling back to the server's when theirs is spent or refused. */
+async function omdbFor(imdbId: string, own: string | null | undefined): Promise<{ o?: RawOmdb; why?: string }> {
+  const server = process.env.OMDB_API_KEY;
+  if (!own && !server) return { why: "no OMDb key is set up" };
+  const first = await omdbAsk(imdbId, (own || server)!);
+  if (first.o || !own || !server || own === server || first.why === "doesn't have this movie") return first;
+  const backup = await omdbAsk(imdbId, server);
+  return backup.o ? backup : { why: first.why };
 }
 
 /** A page's schema.org rating (the JSON-LD it publishes for search engines), as "4.3/5". */
@@ -186,46 +210,57 @@ export const mubiSlug = (title: string) =>
 const UA = "Mozilla/5.0 (compatible; SchemaLinkPreview/1.0)";
 
 /** A public page, read like a link preview: its HTML, or null when it isn't there. */
-async function page(url: string, retry = true): Promise<string | null> {
-  try {
-    const { res } = await fetchPublic(new URL(url), { timeoutMs: 8000, headers: { "user-agent": UA, accept: "text/html" } });
-    if (res.ok) return (await res.text()).slice(0, 600_000);
-    res.body?.cancel().catch(() => {});
-    // A page that isn't there is an answer; being turned away (too many requests, a bot check, a hiccup) is worth one more try.
-    if (res.status === 404 || !retry) return null;
-  } catch { if (!retry) return null; }
-  await new Promise((r) => setTimeout(r, 1500));
-  return page(url, false);
+async function page(url: string): Promise<string | null> {
+  return (await pageOr(url)).html ?? null;
 }
 
-const letterboxdPage = async (where: string) => {
+/** A page's HTML, or why there was none: "not found" for a 404, else how the site turned us away. */
+async function pageOr(url: string, retry = true): Promise<{ html?: string; why?: string }> {
+  let why: string;
+  try {
+    const { res } = await fetchPublic(new URL(url), { timeoutMs: 8000, headers: { "user-agent": UA, accept: "text/html" } });
+    if (res.ok) return { html: (await res.text()).slice(0, 600_000) };
+    res.body?.cancel().catch(() => {});
+    // A page that isn't there is an answer; being turned away (too many requests, a bot check, a hiccup) is worth one more try.
+    if (res.status === 404) return { why: "not found" };
+    why = res.status === 429 ? "too many requests" : res.status === 403 ? "turned the request away (403)" : `HTTP ${res.status}`;
+    if (!retry) return { why };
+  } catch { why = "couldn't be reached"; if (!retry) return { why }; }
+  await new Promise((r) => setTimeout(r, 1500));
+  return pageOr(url, false);
+}
+
+const letterboxdPage = async (where: string) => (await letterboxdOr(where)).p ?? null;
+const letterboxdOr = async (where: string) => {
   const url = where.startsWith("boxd.it/") ? `https://${where}` : /^\d+$/.test(where) ? `https://letterboxd.com/tmdb/${where}/` : `https://letterboxd.com/film/${where}/`;
-  const html = await page(url);
-  return html ? parseLetterboxd(html) : null;
+  const { html, why } = await pageOr(url);
+  return html ? { p: parseLetterboxd(html) } : { why };
 };
 
 /**
  * MUBI's rating for a movie: from its page when the link was MUBI's, else from the page at the slug MUBI would give it (the
  * title, then the title and year), kept only when that page is the same title and year.
  */
-async function mubiRating(m: Movie, slug?: string): Promise<string | undefined> {
+async function mubiRating(m: Movie, slug?: string): Promise<{ rating?: string; why?: string }> {
   const tries = slug ? [slug] : [mubiSlug(m.title), m.year && `${mubiSlug(m.title)}-${m.year}`].filter((x): x is string => !!x);
+  let why: string | undefined;
   for (const s of tries) {
-    const html = await page(`https://mubi.com/en/films/${s}`);
-    if (!html) continue;
-    const p = parseMubi(html);
-    if (slug) return p.rating;
+    const got = await pageOr(`https://mubi.com/en/films/${s}`);
+    if (!got.html) { if (got.why !== "not found") why = got.why; continue; }
+    const p = parseMubi(got.html);
+    if (slug) return { rating: p.rating };
     const same = p.title && mubiSlug(p.title) === mubiSlug(m.title) && (!m.year || !p.year || Math.abs(Number(p.year) - Number(m.year)) <= 1);
-    if (same) return p.rating;
+    if (same) return { rating: p.rating };
   }
-  return undefined;
+  // Not on MUBI is an answer; being turned away isn't.
+  return { why };
 }
 
 /** Everything a card shows about the movie a link (or a TMDB id) names. Throws MovieNotFound when there is none. */
 export async function movieFor(keys: MovieKeySet, ref: MovieRef | string): Promise<MovieFull> {
   const r = typeof ref === "string" ? movieRef(ref) : ref;
   if (!r) throw new MovieNotFound();
-  let tmdbId: number | undefined, letterboxd: string | undefined, mubiPage: string | undefined;
+  let tmdbId: number | undefined, letterboxd: string | undefined, mubiPage: string | undefined, lbWhy: string | undefined;
   if ("tmdb" in r) tmdbId = r.tmdb;
   else if ("imdb" in r) {
     const j = await tmdb<{ movie_results?: { id: number }[] }>(keys.tmdb, `/find/${r.imdb}`, { external_source: "imdb_id" });
@@ -236,8 +271,10 @@ export async function movieFor(keys: MovieKeySet, ref: MovieRef | string): Promi
     const p = html ? parseMubi(html) : null;
     if (p?.title) tmdbId = (await searchMovies(keys.tmdb, p.year ? `${p.title} (${p.year})` : p.title)).items[0]?.tmdbId;
   } else {
-    const p = await letterboxdPage(r.letterboxd);
+    const got = await letterboxdOr(r.letterboxd);
+    const p = got.p;
     letterboxd = p?.rating ?? "";
+    lbWhy = got.why;
     tmdbId = p?.tmdbId;
     if (!tmdbId && p?.title) tmdbId = (await searchMovies(keys.tmdb, p.year ? `${p.title} (${p.year})` : p.title)).items[0]?.tmdbId;
   }
@@ -245,14 +282,19 @@ export async function movieFor(keys: MovieKeySet, ref: MovieRef | string): Promi
   const full = fromTmdb(await tmdb<RawDetails>(keys.tmdb, `/movie/${tmdbId}`, { language: "en-US", append_to_response: "credits,release_dates" }));
   const m = full.movie;
   // The other sites at once: OMDb for IMDb, Rotten Tomatoes and Metacritic, and the Letterboxd and MUBI pages.
-  const [o, lb, mubi] = await Promise.all([
-    m.imdbId ? omdb(m.imdbId, keys.omdb || process.env.OMDB_API_KEY) : null,
-    letterboxd !== undefined ? letterboxd : letterboxdPage(String(tmdbId)).then((p) => p?.rating),
+  const [om, lb, mubi] = await Promise.all([
+    m.imdbId ? omdbFor(m.imdbId, keys.omdb) : { o: undefined, why: "doesn't have this movie" },
+    letterboxd !== undefined ? { rating: letterboxd, why: lbWhy } : letterboxdOr(String(tmdbId)).then((g) => ({ rating: g.p?.rating, why: g.why })),
     mubiRating(m, mubiPage),
   ]);
-  if (o) addOmdb(m, o);
-  if (lb) m.ratings.push({ source: "Letterboxd", value: lb });
-  if (mubi) m.ratings.push({ source: "MUBI", value: mubi });
+  const missing: MovieMissing[] = [];
+  if (om.o) addOmdb(m, om.o);
+  else if (om.why && om.why !== "doesn't have this movie") missing.push({ source: "OMDb", why: om.why });
+  if (lb.rating) m.ratings.push({ source: "Letterboxd", value: lb.rating });
+  else if (lb.why && lb.why !== "not found") missing.push({ source: "Letterboxd", why: lb.why });
+  if (mubi.rating) m.ratings.push({ source: "MUBI", value: mubi.rating });
+  else if (mubi.why) missing.push({ source: "MUBI", why: mubi.why });
+  if (missing.length) full.missing = missing;
   // TMDB's own score only when no other site has one.
   if (m.ratings.some((x) => x.source !== "TMDB")) m.ratings = m.ratings.filter((x) => x.source !== "TMDB");
   m.ratings.sort((a, b) => ORDER.indexOf(a.source) - ORDER.indexOf(b.source));
