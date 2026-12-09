@@ -111,7 +111,7 @@ export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken,
                     <li key={`g-${g.id}`}>
                       <a href={g.link} target="_blank" rel="noopener noreferrer" title="Open in Google Calendar"
                         className="flex w-full items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-2.5 py-1.5 text-left text-sm hover:bg-blue-50">
-                        <span className="h-3.5 w-1 shrink-0 rounded-full bg-[#1a73e8]" />
+                        <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ background: g.color || "#1a73e8" }} title={g.calendar} />
                         {g.time && <span className="shrink-0 tabular-nums text-xs text-slate-500">{g.time}</span>}
                         <span className="min-w-0 flex-1 truncate text-slate-800">{g.title}</span>
                         {g.link && <ExternalLink size={13} className="shrink-0 text-slate-400" />}

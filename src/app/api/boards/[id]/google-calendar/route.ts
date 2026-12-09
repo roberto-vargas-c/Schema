@@ -24,13 +24,27 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const el = u.searchParams.get("el") ?? "";
   const link = await db.boardGoogleCalendar.findUnique({ where: { boardId_elementId: { boardId: id, elementId: el } }, include: { user: { select: { name: true } } } });
   if (!link) return NextResponse.json({ link: null, events: [] }, { headers: noStore });
-  const info = { calendarName: link.calendarName, by: link.user.name, mine: r.user?.id === link.userId };
+  const shown = shownOf(link);
+  const info = { calendarName: link.calendarName, calendarId: link.calendarId, calendars: shown, by: link.user.name, mine: r.user?.id === link.userId };
   const from = u.searchParams.get("from") ?? "", to = u.searchParams.get("to") ?? "";
   if (!DAY.test(from) || !DAY.test(to) || to < from || Date.parse(to) - Date.parse(from) > 62 * 86400000) {
     return NextResponse.json({ link: info, events: [] }, { headers: noStore });
   }
   try {
-    const events = await listEvents(link.userId, link.calendarId, from, to, validTimeZone(u.searchParams.get("tz")));
+    const tz = validTimeZone(u.searchParams.get("tz"));
+    const events = [];
+    let needsConnect = false;
+    for (const [i, c] of shown.entries()) {
+      try {
+        // Ids are only unique within a calendar.
+        for (const e of await listEvents(link.userId, c.id, from, to, tz)) events.push({ ...e, id: `${i}:${e.id}`, ...(c.color ? { color: c.color } : {}), calendar: c.name });
+      } catch (e) {
+        if (e instanceof GoogleCalendarError && e.needsConnect) { needsConnect = true; break; }
+        // One calendar that can't be read (removed, unshared) doesn't hide the others.
+        if (!(e instanceof GoogleCalendarError) || shown.length === 1) throw e;
+      }
+    }
+    if (needsConnect) return NextResponse.json({ link: { ...info, broken: true }, events: [] }, { headers: noStore });
     return NextResponse.json({ link: info, events }, { headers: noStore });
   } catch (e) {
     // The linker's connection is gone: say so to everyone, and how to fix it to the linker.
@@ -39,7 +53,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
 }
 
-const linkBody = z.object({ elementId: z.string().min(1).max(64), calendarId: z.string().min(1).max(300) });
+type Shown = { id: string; name: string; color?: string };
+/** The calendars a link shows: its list, or just the one items go to (links made before several could be shown). */
+function shownOf(link: { calendarId: string; calendarName: string | null; shown: unknown }): Shown[] {
+  const list = Array.isArray(link.shown) ? (link.shown as Shown[]).filter((c) => c && typeof c.id === "string") : [];
+  return list.length ? list : [{ id: link.calendarId, name: link.calendarName ?? link.calendarId }];
+}
+
+const linkBody = z.object({
+  elementId: z.string().min(1).max(64),
+  /** The calendars to show (up to 10). */
+  calendarIds: z.array(z.string().min(1).max(300)).min(1).max(10),
+  /** The one notes and task cards are added to (one of calendarIds, one the editor can write to); none for no adding. */
+  targetId: z.string().min(1).max(300).nullable().optional(),
+});
 
 /** Shows one of the signed-in editor's Google calendars on a board calendar. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -51,14 +78,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!(await googleCalendarConnection(r.user.id))) return NextResponse.json({ error: "Connect Google Calendar first", needsConnect: true }, { status: 401 });
   try {
     // Only a calendar in the editor's own list.
-    const cal = (await listGoogleCalendars(r.user.id)).find((c) => c.id === parsed.data.calendarId);
-    if (!cal) return NextResponse.json({ error: "That calendar isn't in your Google account" }, { status: 404 });
-    const data = { userId: r.user.id, calendarId: cal.id, calendarName: cal.name };
+    const mine = await listGoogleCalendars(r.user.id);
+    const picked = [...new Set(parsed.data.calendarIds)].map((id) => mine.find((c) => c.id === id));
+    if (picked.some((c) => !c)) return NextResponse.json({ error: "That calendar isn't in your Google account" }, { status: 404 });
+    const shown = picked.map((c) => ({ id: c!.id, name: c!.name, ...(c!.color ? { color: c!.color } : {}) }));
+    const target = parsed.data.targetId ? mine.find((c) => c.id === parsed.data.targetId) : undefined;
+    if (parsed.data.targetId && (!target || !target.canWrite)) return NextResponse.json({ error: "You can't add events to that calendar" }, { status: 400 });
+    const cal = target ?? picked[0]!;
+    const data = { userId: r.user.id, calendarId: cal.id, calendarName: cal.name, shown };
     await db.boardGoogleCalendar.upsert({
       where: { boardId_elementId: { boardId: id, elementId: parsed.data.elementId } },
       create: { boardId: id, elementId: parsed.data.elementId, ...data }, update: data,
     });
-    return NextResponse.json({ ok: true, calendarName: cal.name, canWrite: cal.canWrite });
+    return NextResponse.json({ ok: true, calendarName: cal.name, canWrite: !!target, calendars: shown });
   } catch (e) {
     return errorOf(e);
   }

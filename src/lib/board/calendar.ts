@@ -256,7 +256,11 @@ export function itemLabel(e: BoardElement): string {
 }
 
 /** An event from the Google calendar a board calendar shows. */
-export type GoogleEvent = { id: string; title: string; start: Day; end: Day; allDay: boolean; time?: string; link?: string; item?: string };
+export type GoogleEvent = {
+  id: string; title: string; start: Day; end: Day; allDay: boolean; time?: string; link?: string; item?: string;
+  /** The Google calendar it is from, and that calendar's color. */
+  calendar?: string; color?: string;
+};
 
 /** Google events by day (an event over several days is on each), leaving out those added from items on this board. */
 export function eventsByDay(events: GoogleEvent[] | undefined, onBoard: (id: string) => boolean): Map<Day, GoogleEvent[]> {

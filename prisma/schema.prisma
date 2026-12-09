@@ -631,6 +631,8 @@ model BoardGoogleCalendar {
   userId       String
   calendarId   String
   calendarName String?
+  /// Every Google calendar it shows ([{ id, name, color }]); just calendarId when missing. calendarId is the one items are added to.
+  shown        Json?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
