@@ -47,10 +47,11 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
         <li>See your workspaces and the boards you can see, search them and read what&apos;s on them, comments included</li>
         <li>Make new boards in your workspaces</li>
         <li>Add sticky notes, text, diagrams, tables, task cards, links and pictures to boards you can edit</li>
+        <li>Move, edit and delete items on boards you can edit (edits and deletions are kept in the board&apos;s version history)</li>
         <li>Comment on boards as you</li>
       </ul>
       <p className="text-sm text-slate-600">
-        It acts as <b>{user.name}</b> ({user.email}) and can&apos;t delete or change what&apos;s already there. Only allow assistants you
+        It acts as <b>{user.name}</b> ({user.email}). Only allow assistants you
         started connecting yourself. You can disconnect it any time on <b>MCP connections</b> in your workspace.
       </p>
       <div className="flex justify-end gap-2 pt-2">

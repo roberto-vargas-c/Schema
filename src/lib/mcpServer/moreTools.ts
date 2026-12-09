@@ -19,7 +19,7 @@ import {
 import { boardFor, boardUrl, itemText, parse, ToolError, visibleBoards, type Caller, type Tool } from "./tools";
 
 // More tools of Schema's MCP server: search across boards, diagrams, tables, task cards, links, pictures and comments.
-// Like the first five, they only add to boards (never change or delete what's there) and only reach boards the person can
+// Like the first five, they only add to boards (editTools.ts moves, edits and deletes) and only reach boards the person can
 // see or edit. Everything new lands next to what's on the board, through its live room.
 
 const PAD = 60, HEAD = 60;
@@ -52,7 +52,7 @@ function framed(els: BoardElement[], title: string | undefined) {
 
 async function add(caller: Caller, boardId: string, els: BoardElement[], what: string, details: Record<string, unknown>) {
   const board = await boardFor(caller, boardId, true);
-  await dropOnBoard(board.id, els);
+  await dropOnBoard(board.id, els, caller.client);
   await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, ...details });
   return `Added ${what} to “${board.title}”: ${boardUrl(board.id)}`;
 }
@@ -375,7 +375,7 @@ export const MORE_TOOLS: Tool[] = [
       const el = makeElement("image", 0, 0, { width: w, height: h, fill: "transparent", stroke: "transparent", author: author(caller) }) as ImageElement;
       el.src = `/api/assets/${aid}`;
       if (a.caption) el.plan = { name: a.caption };
-      await dropOnBoard(board.id, [el]);
+      await dropOnBoard(board.id, [el], caller.client);
       await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, pictures: 1 });
       return `Added the picture to “${board.title}”: ${boardUrl(board.id)}`;
     },

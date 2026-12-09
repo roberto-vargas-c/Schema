@@ -260,9 +260,11 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
         // Google events first (all-day, then by time), then task cards due.
         const gcolor = dark ? "#7aa7f7" : "#1a73e8";
         const list: { key: string; text: string; color: string; bg: string; done: boolean }[] = [
-          ...(gevents?.get(c.day) ?? []).map((g) => ({
-            key: `g:${g.id}`, text: g.time ? `${g.time} ${g.title}` : g.title, color: gcolor, bg: dark ? `${gcolor}2e` : "#e8f0fe", done: false,
-          })),
+          ...(gevents?.get(c.day) ?? []).map((g) => {
+            // Each Google calendar in its own color.
+            const col = /^#[0-9a-f]{6}$/i.test(g.color ?? "") ? (dark ? darkInk(g.color!) : g.color!) : gcolor;
+            return { key: `g:${g.id}`, text: g.time ? `${g.time} ${g.title}` : g.title, color: col, bg: `${col}${dark ? "2e" : "24"}`, done: false };
+          }),
           ...(c.inMonth ? due?.get(c.day) ?? [] : []).map((d) => {
             const st = CARD_STATUS[d.status] ?? CARD_STATUS.todo;
             const color = dark ? darkInk(st.color) : st.color;

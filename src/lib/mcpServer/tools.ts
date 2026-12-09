@@ -16,7 +16,7 @@ import {
 import { periodLabel } from "@/lib/board/calendar";
 
 // The tools of Schema's MCP server (/api/mcp). Each runs as the person who connected the assistant, and only reaches
-// boards they can see (reading) or edit (adding). What they add goes through the board's live room, like Keystone's
+// boards they can see (reading) or edit (adding, and in editTools.ts moving, editing and deleting). What they add goes through the board's live room, like Keystone's
 // "Send to Schema", so people with the board open see it arrive.
 
 export type Caller = { user: { id: string; name: string; email: string }; client: string };
@@ -80,7 +80,7 @@ const inside = (el: BoardElement, f: BoardElement) =>
   el.x + el.width / 2 >= f.x && el.x + el.width / 2 <= f.x + f.width && el.y + el.height / 2 >= f.y && el.y + el.height / 2 <= f.y + f.height;
 
 /** The board as text: its frames, each with the items whose middle is inside it, then the items outside any frame. */
-function boardText(title: string, id: string, content: Uint8Array | null) {
+function boardText(title: string, id: string, content: Uint8Array | null, layout = false) {
   const doc = new Y.Doc();
   if (content) Y.applyUpdate(doc, content);
   const all = [...elementsMap(doc).values()].filter((e) => !e.privateOwner && e.type !== "connector" && e.type !== "pen");
@@ -88,14 +88,16 @@ function boardText(title: string, id: string, content: Uint8Array | null) {
   const items = all.filter((e) => e.type !== "frame").sort((a, b) => a.y - b.y || a.x - b.x);
   const line = (e: BoardElement) => {
     const t = itemText(e, doc).trim();
-    return t ? `- [${e.type} ${e.id}] ${t.replace(/\n/g, "\n  ")}` : null;
+    const at = layout ? ` (at ${Math.round(e.x)}, ${Math.round(e.y)}; ${Math.round(e.width)}×${Math.round(e.height)}${e.locked ? "; locked" : ""})` : "";
+    return t || layout ? `- [${e.type} ${e.id}]${at} ${t.replace(/\n/g, "\n  ")}` : null;
   };
   const out: string[] = [`# ${title}`, boardUrl(id), ""];
   const placed = new Set<string>();
   for (const f of frames) {
     const mine = items.filter((e) => !placed.has(e.id) && inside(e, f));
     mine.forEach((e) => placed.add(e.id));
-    out.push(`## Frame: ${f.text || "Untitled frame"} [${f.id}]`, ...mine.map(line).filter((l): l is string => !!l), "");
+    const fat = layout ? ` (at ${Math.round(f.x)}, ${Math.round(f.y)}; ${Math.round(f.width)}×${Math.round(f.height)})` : "";
+    out.push(`## Frame: ${f.text || "Untitled frame"} [${f.id}]${fat}`, ...mine.map(line).filter((l): l is string => !!l), "");
   }
   const rest = items.filter((e) => !placed.has(e.id)).map(line).filter((l): l is string => !!l);
   if (rest.length) out.push(frames.length ? "## Outside frames" : "## Items", ...rest);
@@ -121,7 +123,7 @@ function stickyFrame(notes: string[], title: string, color: number, author: Call
 // ── The tools ────────────────────────────────────────────────────────────────
 
 const ListArgs = z.object({ query: z.string().trim().max(120).optional() });
-const ReadArgs = z.object({ board_id: z.string().min(1).max(60) });
+const ReadArgs = z.object({ board_id: z.string().min(1).max(60), layout: z.boolean().optional() });
 const CreateArgs = z.object({ workspace_id: z.string().min(1).max(60), title: z.string().trim().min(1).max(120), template: z.string().max(40).optional() });
 const StickyArgs = z.object({
   board_id: z.string().min(1).max(60),
@@ -166,13 +168,17 @@ export const TOOLS: Tool[] = [
   {
     name: "read_board",
     title: "Read a board",
-    description: "Reads a Schema whiteboard as text: each frame with the sticky notes, text, shapes, tables, task cards, documents and links inside it, then the items outside any frame. Each item shows its type and id.",
-    inputSchema: { type: "object", properties: { board_id: { type: "string", description: "From list_boards" } }, required: ["board_id"], additionalProperties: false },
+    description: "Reads a Schema whiteboard as text: each frame with the sticky notes, text, shapes, tables, task cards, documents and links inside it, then the items outside any frame. Each item shows its type and id; with layout: true also its position and size, to move or resize it.",
+    inputSchema: {
+      type: "object",
+      properties: { board_id: { type: "string", description: "From list_boards" }, layout: { type: "boolean", description: "Include each item's position (x, y) and size" } },
+      required: ["board_id"], additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (caller, args) => {
-      const { board_id } = parse(ReadArgs, args);
+      const { board_id, layout } = parse(ReadArgs, args);
       const board = await boardFor(caller, board_id, false);
-      return boardText(board.title, board.id, board.content ? new Uint8Array(board.content) : null);
+      return boardText(board.title, board.id, board.content ? new Uint8Array(board.content) : null, !!layout);
     },
   },
   {
@@ -223,7 +229,7 @@ export const TOOLS: Tool[] = [
       const a = parse(StickyArgs, args);
       const board = await boardFor(caller, a.board_id, true);
       const els = stickyFrame(a.notes, a.frame_title || `From ${caller.client}`, COLORS[a.color ?? "yellow"], caller.user);
-      await dropOnBoard(board.id, els);
+      await dropOnBoard(board.id, els, caller.client);
       await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, notes: a.notes.length });
       return `Added ${a.notes.length} sticky note${a.notes.length === 1 ? "" : "s"} to “${board.title}”, in the frame “${els[0].text}”: ${boardUrl(board.id)}`;
     },
@@ -248,7 +254,7 @@ export const TOOLS: Tool[] = [
       const lines = [...(a.title ? [a.title, ""] : []), ...a.text.split("\n")];
       const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 52)), 0);
       const el = makeElement("text", 0, 0, { width: 460, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a", author: { id: caller.user.id, name: caller.user.name } });
-      await dropOnBoard(board.id, [el]);
+      await dropOnBoard(board.id, [el], caller.client);
       await audit(board.workspaceId, caller.user, "board.items_added", { type: "board", id: board.id, name: board.title }, { via: caller.client, text: true });
       return `Added the text to “${board.title}”: ${boardUrl(board.id)}`;
     },
