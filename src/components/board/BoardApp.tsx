@@ -1617,6 +1617,18 @@ export function BoardApp(p: BoardAppProps) {
     }
   };
 
+  if (status === "signed-out") {
+    const next = typeof window === "undefined" ? "" : `?next=${encodeURIComponent(location.pathname + location.search)}`;
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="card max-w-sm p-6 text-center">
+          <p>You've been signed out. Sign in again to open this board.</p>
+          <a href={`/login${next}`} className="btn-primary mt-4">Sign in</a>
+        </div>
+      </div>
+    );
+  }
+
   if (status === "denied") {
     return (
       <div className="flex h-full items-center justify-center p-6">

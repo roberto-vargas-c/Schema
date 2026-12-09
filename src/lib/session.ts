@@ -17,6 +17,18 @@ export async function createSession(user: { id: string; name: string; email: str
   });
 }
 
+/**
+ * Keeps an active person signed in: a sign-in older than a day is reissued for another 30 days. Call it only
+ * where cookies can be set (route handlers and server actions), with the user currentUser() just returned.
+ */
+export async function renewSession(user: { id: string; name: string; email: string; sessionVersion: number }) {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const claims = token ? await verifySession(token) : null;
+  if (!claims || claims.sub !== user.id || !claims.iat) return;
+  if (Date.now() / 1000 - claims.iat < 60 * 60 * 24) return;
+  await createSession(user);
+}
+
 export async function destroySession() {
   (await cookies()).delete(SESSION_COOKIE);
 }

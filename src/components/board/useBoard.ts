@@ -47,7 +47,7 @@ export type SessionState = {
   startView: Viewport | null;
 };
 
-export type ConnStatus = "connecting" | "connected" | "disconnected" | "denied";
+export type ConnStatus = "connecting" | "connected" | "disconnected" | "denied" | "signed-out";
 
 export function useBoard(boardId: string, shareToken: string | null, realtimeUrl: string) {
   const doc = useMemo(() => new Y.Doc(), [boardId]);
@@ -94,14 +94,85 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
   useEffect(() => {
     let cancelled = false;
     let provider: WebsocketProvider | null = null;
-    (async () => {
-      const q = shareToken ? `?share=${encodeURIComponent(shareToken)}` : "";
-      const res = await fetch(`/api/boards/${boardId}/realtime-token${q}`);
-      if (!res.ok) { setStatus("denied"); return; }
-      const { token, id, name, color, avatar, canEdit } = await res.json();
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    // When the last realtime token was issued, and the guest id it carries (kept so a guest stays the same peer).
+    let tokenAt = 0;
+    let guestId: string | null = null;
+    const tokenUrl = () => {
+      const q = new URLSearchParams();
+      if (shareToken) q.set("share", shareToken);
+      if (guestId) q.set("guest", guestId);
+      const s = q.toString();
+      return `/api/boards/${boardId}/realtime-token${s ? `?${s}` : ""}`;
+    };
+    type TokenInfo = { token: string; id: string; name: string; color: string; avatar?: string | null; canEdit: boolean };
+    // A fresh realtime token; "denied" when the server says this person can't open the board, "signed-out" when
+    // they need to sign in again; or null when the server couldn't be reached (offline, a laptop just waking, a
+    // passing server error): those are retried.
+    type Refusal = "denied" | "signed-out";
+    const fetchToken = async (): Promise<TokenInfo | Refusal | null> => {
+      try {
+        const res = await fetch(tokenUrl(), { cache: "no-store" });
+        if (res.status === 401) return "signed-out";
+        if (res.status === 403 || res.status === 404) return "denied";
+        if (!res.ok) return null;
+        return (await res.json()) as TokenInfo;
+      } catch {
+        return null;
+      }
+    };
+    const deny = (why: Refusal = "denied") => {
+      clearTimeout(retry);
+      provider?.disconnect();
+      setStatus(why);
+    };
+    const applyToken = (t: TokenInfo) => {
+      tokenAt = Date.now();
+      failures = 0;
+      if (t.id.startsWith("guest:")) guestId = t.id;
+      setMe({ id: t.id, name: t.name, color: t.color, avatar: t.avatar, canEdit: t.canEdit });
+      meRef.current = { id: t.id, name: t.name, color: t.color };
+      if (provider) {
+        provider.params = { ...provider.params, token: t.token };
+        provider.awareness.setLocalStateField("user", { id: t.id, name: t.name, color: t.color, avatar: t.avatar });
+      }
+    };
+    // Gets a new token (realtime tokens expire, so a tab left open overnight can't reconnect with its old one) and,
+    // with reconnect, opens the connection again. Only a refusal from the server shows "no access".
+    const refresh = async (reconnect: boolean) => {
+      clearTimeout(retry);
+      const t = await fetchToken();
       if (cancelled) return;
-      setMe({ id, name, color, avatar, canEdit });
-      meRef.current = { id, name, color };
+      if (t === "denied" || t === "signed-out") { deny(t); return; }
+      if (!t) {
+        failures++;
+        if (reconnect) retry = setTimeout(() => void refresh(true), Math.min(30_000, 1000 * 2 ** failures));
+        return;
+      }
+      applyToken(t);
+      if (reconnect) provider?.connect();
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || !provider || cancelled) return;
+      // Back on the tab: if the connection dropped while it was hidden, reconnect now with a fresh token
+      // instead of waiting out the backoff; otherwise just renew an old token for the next reconnect.
+      if (!provider.wsconnected) void refresh(true);
+      else if (Date.now() - tokenAt > 60 * 60 * 1000) void refresh(false);
+    };
+    const onOnline = () => { if (provider && !provider.wsconnected && !cancelled) void refresh(true); };
+
+    (async () => {
+      let t = await fetchToken();
+      while (!t && !cancelled) {
+        failures++;
+        await new Promise((r) => { retry = setTimeout(r, Math.min(30_000, 1000 * 2 ** failures)); });
+        t = await fetchToken();
+      }
+      if (cancelled || !t) return;
+      if (t === "denied" || t === "signed-out") { setStatus(t); return; }
+      applyToken(t);
+      const { id, name, color, avatar, token } = t;
       // A path like "/realtime" means the same host as the page (Cloudflare deploys).
       const wsUrl = realtimeUrl.startsWith("/") ? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${realtimeUrl}` : realtimeUrl;
       provider = new WebsocketProvider(wsUrl, boardId, doc, { params: { token } });
@@ -116,8 +187,15 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
       provider.on("status", ({ status }: { status: string }) => setStatus(status as ConnStatus));
       provider.on("sync", (s: boolean) => s && setSynced(true));
       provider.on("connection-close", (ev: CloseEvent | null) => {
-        if (ev?.code === 4401) { provider?.disconnect(); setStatus("denied"); }
+        if (ev?.code !== 4401) return;
+        // The server turned the token down. Most likely it expired while the tab sat idle: get a new one and
+        // reconnect. Only a token issued moments ago being refused is a real refusal.
+        const usedToken = new URL((ev.target as WebSocket | null)?.url ?? "", location.href).searchParams.get("token");
+        if (usedToken === provider?.params.token && Date.now() - tokenAt < 15_000) deny();
+        else void refresh(true);
       });
+      document.addEventListener("visibilitychange", onVisible);
+      window.addEventListener("online", onOnline);
       const aw = provider.awareness;
       const onAw = (ch?: { added: number[]; updated: number[]; removed: number[] }) => {
         // Our own cursor and selection changes don't change the peers: skip them, or every pointer move would
@@ -137,6 +215,9 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
     })();
     return () => {
       cancelled = true;
+      clearTimeout(retry);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
       provider?.awareness.setLocalState(null);
       provider?.destroy();
       providerRef.current = null;
