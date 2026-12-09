@@ -9,6 +9,8 @@ import { boardAccessForUser, memberScope, visibleFoldersWhere } from "@/lib/perm
 import { loadSidebar } from "@/lib/sidebar";
 import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
 import { addedPlugins, pinnedShown } from "@/components/board/plugins/registry";
+import { rememberWorkspace } from "@/lib/lastWorkspace";
+import { RememberWorkspace } from "@/components/RememberWorkspace";
 
 // The board zooms itself, so keep the phone from zooming the page: otherwise iOS zooms in when a text field
 // (like the board title) gets focus and stays zoomed, cropping the top bar.
@@ -47,33 +49,38 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
       ? db.mcpServer.findMany({ where: { workspaceId: board.workspaceId, enabled: true, lastError: null, checkedAt: { not: null } }, select: { name: true }, orderBy: { createdAt: "asc" } })
       : [],
     user ? db.user.findUnique({ where: { id: user.id }, select: { pinnedPlugins: true } }) : null,
+    // A board in a workspace the person belongs to counts as being in that workspace, so /w reopens it.
+    user && isMember ? rememberWorkspace(user.id, board.workspaceId) : null,
   ]);
   return (
-    <BoardApp
-      boardId={board.id}
-      title={board.title}
-      workspaceId={isMember ? board.workspaceId : null}
-      user={user ? { id: user.id, name: user.name, color: user.color } : null}
-      canEdit={access.canEdit}
-      canManage={access.canManage}
-      shareToken={share ?? null}
-      sharing={isMember ? { linkAccess: board.linkAccess, visibility: board.visibility, teamId: board.teamId, shareToken: board.shareToken } : null}
-      teams={teams}
-      members={members}
-      realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
-      ai={aiEnabled()}
-      mcpServers={mcp.map((m) => m.name)}
-      gifSearch={gifSearchEnabled()}
-      sidebar={sidebar}
-      starred={canStar ? starred : null}
-      folders={folders}
-      plugins={addedPlugins(workspace?.removedPlugins ?? [])}
-      pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
-      uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket() }}
-      details={isMember ? {
-        folderId: board.folderId, createdBy: creator?.name ?? null,
-        createdAt: board.createdAt.toISOString(), updatedAt: board.updatedAt.toISOString(),
-      } : null}
-    />
+    <>
+      {user && isMember && <RememberWorkspace userId={user.id} workspaceId={board.workspaceId} />}
+      <BoardApp
+        boardId={board.id}
+        title={board.title}
+        workspaceId={isMember ? board.workspaceId : null}
+        user={user ? { id: user.id, name: user.name, color: user.color } : null}
+        canEdit={access.canEdit}
+        canManage={access.canManage}
+        shareToken={share ?? null}
+        sharing={isMember ? { linkAccess: board.linkAccess, visibility: board.visibility, teamId: board.teamId, shareToken: board.shareToken } : null}
+        teams={teams}
+        members={members}
+        realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
+        ai={aiEnabled()}
+        mcpServers={mcp.map((m) => m.name)}
+        gifSearch={gifSearchEnabled()}
+        sidebar={sidebar}
+        starred={canStar ? starred : null}
+        folders={folders}
+        plugins={addedPlugins(workspace?.removedPlugins ?? [])}
+        pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
+        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket() }}
+        details={isMember ? {
+          folderId: board.folderId, createdBy: creator?.name ?? null,
+          createdAt: board.createdAt.toISOString(), updatedAt: board.updatedAt.toISOString(),
+        } : null}
+      />
+    </>
   );
 }
