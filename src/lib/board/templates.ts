@@ -1,13 +1,12 @@
-import {
-  makeElement, newId, textureUrl, type BaseElement, type BoardElement, type CardStatus, type ConnectorElement, type Material, type RoomProgram, type TableElement,
-  type TopicElement,
-} from "./types";
+import { makeElement, newId, textureUrl, type BoardElement, type Material, type RoomProgram } from "./types";
+import { Builder, Y, columns, matrix } from "./templateBuilder";
+import { STARTUP_BUILD, type StartupTemplateId } from "./startupTemplates";
 
 // ── Catalog ─────────────────────────────────────────────────────────────────
 
 export type TemplateCategory =
   // use cases
-  | "strategize" | "plan" | "research" | "brainstorm" | "prioritize" | "diagram" | "present" | "reflect" | "connect" | "architecture"
+  | "strategize" | "plan" | "research" | "brainstorm" | "prioritize" | "diagram" | "present" | "reflect" | "connect" | "architecture" | "startup"
   // ways of working
   | "agile" | "design-thinking" | "workshops" | "studio"
   // roles
@@ -20,7 +19,7 @@ export const TEMPLATE_GROUPS: { title: string; items: { id: TemplateCategory; na
       { id: "strategize", name: "Strategize" }, { id: "plan", name: "Plan" }, { id: "research", name: "Research" },
       { id: "brainstorm", name: "Brainstorm" }, { id: "prioritize", name: "Prioritize" }, { id: "diagram", name: "Diagram" },
       { id: "present", name: "Present" }, { id: "reflect", name: "Reflect" }, { id: "connect", name: "Connect" },
-      { id: "architecture", name: "Architecture" },
+      { id: "architecture", name: "Architecture" }, { id: "startup", name: "Start-up" },
     ],
   },
   {
@@ -43,7 +42,8 @@ export type TemplateId =
   | "blank" | "kanban" | "retro" | "brainstorm" | "flowchart"
   | "kickoff" | "impact-effort" | "assumptions" | "risk" | "mindmap" | "brainstorm-grid" | "dot-voting" | "roadmap" | "timeline"
   | "start-stop" | "swot" | "journey" | "empathy" | "agenda" | "outline" | "checkin"
-  | "arch-brief" | "site-analysis" | "design-review" | "materials" | "precedents" | "charrette" | "stages";
+  | "arch-brief" | "site-analysis" | "design-review" | "materials" | "precedents" | "charrette" | "stages"
+  | StartupTemplateId;
 
 export type TemplateInfo = {
   id: TemplateId;
@@ -64,7 +64,7 @@ export const TEMPLATES: TemplateInfo[] = [
     description: "Goals, scope, team, risks and first milestones on one page, to start a project with everyone agreeing.", keywords: "launch start charter" },
   { id: "impact-effort", name: "Impact and effort matrix", color: "#7c3aed", featured: 4, categories: ["prioritize", "agile", "product"],
     description: "Sort ideas into quick wins, big bets, fill-ins and money pits.", keywords: "2x2 grid quadrant priority" },
-  { id: "assumptions", name: "Assumptions map", color: "#2563eb", categories: ["research", "strategize", "design-thinking", "product"],
+  { id: "assumptions", name: "Assumptions map", color: "#2563eb", categories: ["research", "strategize", "design-thinking", "product", "startup"],
     description: "Plot what you believe by how important it is and how much evidence you have, then test the riskiest first.", keywords: "2x2 hypothesis evidence" },
   { id: "risk", name: "Risk matrix", color: "#e11d48", categories: ["plan", "prioritize", "product", "architects"],
     description: "Rate each risk by likelihood and impact on a 3 by 3 grid, with a register of owners and mitigations.", keywords: "probability register" },
@@ -88,9 +88,9 @@ export const TEMPLATES: TemplateInfo[] = [
     description: "What to begin, what to drop and what to keep, with owners for the actions.", keywords: "retro feedback" },
   { id: "flowchart", name: "Flowchart", color: "#334155", categories: ["diagram"],
     description: "Start, steps, a decision and end.", keywords: "process flow" },
-  { id: "swot", name: "SWOT analysis", color: "#0d9488", categories: ["strategize", "research", "product"],
+  { id: "swot", name: "SWOT analysis", color: "#0d9488", categories: ["strategize", "research", "product", "startup"],
     description: "Strengths, weaknesses, opportunities and threats, then what to do about them.", keywords: "strategy competition" },
-  { id: "journey", name: "Customer journey map", color: "#4f46e5", categories: ["research", "design-thinking", "product"],
+  { id: "journey", name: "Customer journey map", color: "#4f46e5", categories: ["research", "design-thinking", "product", "startup"],
     description: "Stages across, and what people do, think and feel, their pain points and your opportunities down.", keywords: "user experience ux" },
   { id: "empathy", name: "Empathy map", color: "#be185d", categories: ["research", "design-thinking", "educators"],
     description: "What a person says, thinks, does and feels, around them in the middle.", keywords: "persona user" },
@@ -115,6 +115,45 @@ export const TEMPLATES: TemplateInfo[] = [
     description: "A one-day schedule, the brief, three sketch rounds and a pin-up wall to vote on.", keywords: "workshop sketch" },
   { id: "stages", name: "Project stages", color: "#1d4ed8", categories: ["architecture", "plan", "architects"],
     description: "Brief to handover in six stages, with deliverables as task cards and a gate review for each.", keywords: "work stages phases deliverables" },
+  // Start-up: laid out top to bottom, so they read on a phone without panning sideways
+  { id: "startup-overview", name: "Start-up overview", color: "#0f766e", categories: ["startup", "strategize", "plan"],
+    description: "The whole company on one board: a map of product, customers, marketing, sales, money and team, with the key number and next step for each.", keywords: "startup founder business company dashboard hub" },
+  { id: "business-journey", name: "Business model journey", color: "#065f46", categories: ["startup", "plan", "strategize", "workshops"],
+    description: "Seven steps from idea to launch (idea, first design, prototype, experiment, detailed design, pilot, launch) with the activities and templates for each.", keywords: "startup process roadmap innovation steps phases circular" },
+  { id: "purpose-stakeholders", name: "Purpose and stakeholders", color: "#0d9488", categories: ["startup", "strategize", "research"],
+    description: "Why the business exists in four questions, a ring map of everyone it touches, and an interest and influence grid.", keywords: "startup purpose why mission stakeholder map ecosystem influence" },
+  { id: "business-model", name: "Business Model Canvas", color: "#1e40af", categories: ["startup", "strategize", "product"],
+    description: "The nine blocks of a business model, read top to bottom: who it's for, how you reach them, what it takes and how the money works.", keywords: "bmc startup business canvas osterwalder" },
+  { id: "lean-canvas", name: "Lean Canvas", color: "#c2410c", categories: ["startup", "strategize", "product"],
+    description: "Problem, customers, unique value, solution, channels, metrics, unfair advantage, costs and revenue, as a one-page plan to test.", keywords: "startup business canvas mvp" },
+  { id: "value-proposition", name: "Value Proposition Canvas", color: "#be185d", categories: ["startup", "research", "design-thinking", "product"],
+    description: "What you offer above, what your customer needs below, and lines showing where they fit.", keywords: "startup customer jobs pains gains fit" },
+  { id: "offering-value", name: "Offering and value map", color: "#1d4ed8", categories: ["startup", "strategize", "diagram"],
+    description: "The core offer with what comes around it, then rings of value created, missed and still possible for customers, team, partners, society and the environment.", keywords: "startup offering core features value mapping sustainability circular" },
+  { id: "experiments", name: "Experiment board", color: "#9d174d", categories: ["startup", "research", "design-thinking", "product"],
+    description: "Is it desirable, feasible and viable? A test flow for each, nine cheap ways to test, and a results log.", keywords: "startup test validate assumptions mvp lean interview prototype" },
+  { id: "pestel-swot", name: "PESTEL and SWOT strategies", color: "#0f766e", categories: ["startup", "strategize", "research"],
+    description: "Six outside pressures, then a SWOT grid where strengths and weaknesses meet opportunities and threats as strategies.", keywords: "startup pestel swot tows strategy environment analysis" },
+  { id: "pitch-deck", name: "Pitch deck", color: "#4338ca", categories: ["startup", "present"],
+    description: "Ten slides as frames, from the problem to the ask, each with a small diagram to start from. Present turns them into a slideshow.", keywords: "startup investors fundraising slides deck" },
+  { id: "go-to-market", name: "Go-to-market plan", color: "#0369a1", categories: ["startup", "plan", "strategize"],
+    description: "A flowchart from who you sell to and what you say, through channels and launch, to measuring and trying again.", keywords: "startup gtm launch positioning" },
+  { id: "marketing-plan", name: "Marketing plan", color: "#db2777", categories: ["startup", "plan", "brainstorm"],
+    description: "A funnel from awareness to referral with tactics and a number for each stage, a channel map and a content calendar.", keywords: "startup funnel channels content campaign growth aarrr" },
+  { id: "sales-pipeline", name: "Sales pipeline and leads", color: "#15803d", categories: ["startup", "plan", "agile"],
+    description: "Deals as cards moving from lead to won, conversion between stages, and a lead tracker with source, value and next step.", keywords: "startup crm deals leads prospects sells selling" },
+  { id: "pricing", name: "Pricing and monetization", color: "#a16207", categories: ["startup", "strategize", "product"],
+    description: "A map of ways to make money, a pricing page planner with three tiers, and a feature comparison.", keywords: "startup price tiers plans revenue subscription freemium" },
+  { id: "competitors", name: "Competitor map", color: "#7c2d12", categories: ["startup", "research", "strategize"],
+    description: "Place competitors on two axes that matter to your customers, find the gap, and compare them in a table.", keywords: "startup competition positioning landscape" },
+  { id: "okrs", name: "OKRs", color: "#6d28d9", categories: ["startup", "plan", "strategize", "agile"],
+    description: "Three objectives, each branching into three measurable key results and the work that moves them.", keywords: "startup objectives key results goals quarter" },
+  { id: "product-roadmap", name: "Product roadmap with milestones", color: "#0e7490", categories: ["startup", "plan", "product"],
+    description: "Four quarters down the board, lanes for product, growth and operations, and milestones on a line beside them.", keywords: "startup roadmap quarters milestones release" },
+  { id: "launch-checklist", name: "Launch checklist", color: "#b91c1c", categories: ["startup", "plan", "product"],
+    description: "Four weeks out to thirty days after, as task cards, with a go or no-go decision before launch day.", keywords: "startup launch release go live checklist" },
+  { id: "kpi-dashboard", name: "Start-up KPI dashboard", color: "#334155", categories: ["startup", "reflect", "plan"],
+    description: "Tiles for revenue, users, conversion, churn, acquisition cost and runway, a weekly table and notes on what moved them.", keywords: "startup metrics mrr churn cac ltv runway numbers" },
 ];
 
 export const templateInfo = (id: string) => TEMPLATES.find((t) => t.id === id);
@@ -128,104 +167,10 @@ export function templateMatches(t: TemplateInfo, query: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
-// ── Building blocks ─────────────────────────────────────────────────────────
-
-const Y = { yellow: "#fde68a", pink: "#fbcfe8", blue: "#bfdbfe", green: "#bbf7d0", violet: "#ddd6fe", orange: "#fed7aa", gray: "#e5e7eb" };
-
-class Builder {
-  els: BoardElement[] = [];
-  private z = 1;
-  add<T extends BoardElement>(e: T): T {
-    e.z = this.z++;
-    this.els.push(e);
-    return e;
-  }
-  frame(x: number, y: number, w: number, h: number, text: string, fill = "#ffffff") {
-    return this.add(makeElement("frame", x, y, { width: w, height: h, text, fill }));
-  }
-  title(x: number, y: number, text: string, size = 44, w = 1200, color = "#0f172a") {
-    return this.add(makeElement("text", x, y, { width: w, height: Math.round(size * 1.35), text, fontSize: size, stroke: color, align: "left" }));
-  }
-  text(x: number, y: number, w: number, text: string, size = 18, color = "#475569", align: "left" | "center" | "right" = "left") {
-    const lines = text.split("\n").length;
-    return this.add(makeElement("text", x, y, { width: w, height: Math.round(size * 1.4 * lines + 8), text, fontSize: size, stroke: color, align }));
-  }
-  note(x: number, y: number, text: string, fill = Y.yellow, size = 160) {
-    return this.add(makeElement("sticky", x, y, { width: size, height: size, text, fill, fontSize: text.length > 60 ? 14 : 16 }));
-  }
-  box(x: number, y: number, w: number, h: number, text = "", fill = "#ffffff", stroke = "#cbd5e1", fontSize = 16, type: "rect" | "ellipse" | "diamond" = "rect") {
-    return this.add(makeElement(type, x, y, { width: w, height: h, text, fill, stroke, fontSize }));
-  }
-  /** A filled band, with no outline (headers, bars, zones). */
-  band(x: number, y: number, w: number, h: number, fill: string, text = "", fontSize = 18) {
-    return this.box(x, y, w, h, text, fill, fill, fontSize);
-  }
-  card(x: number, y: number, text: string, status: CardStatus = "todo", stroke = "#2563eb", w = 240) {
-    return this.add(makeElement("card", x, y, { width: w, height: 104, text, status, stroke }));
-  }
-  table(x: number, y: number, w: number, cells: string[][], extra: Partial<BaseElement> = {}) {
-    return this.add(makeElement("table", x, y, { width: w, height: 34 * cells.length, cells, header: true, fontSize: 14, ...extra } as Partial<BoardElement>) as TableElement);
-  }
-  line(a: BoardElement, b: BoardElement, opts: Partial<ConnectorElement> = {}) {
-    const c = makeElement("connector", 0, 0) as ConnectorElement;
-    return this.add({
-      ...c, stroke: "#475569", arrowEnd: true, arrowStart: false,
-      from: { id: a.id, x: a.x + a.width / 2, y: a.y + a.height / 2 },
-      to: { id: b.id, x: b.x + b.width / 2, y: b.y + b.height / 2 },
-      ...opts,
-    } as ConnectorElement);
-  }
-  /** A free line between two points (axes, dividers). */
-  rule(x1: number, y1: number, x2: number, y2: number, stroke = "#334155", arrow = false, weight = 3) {
-    const c = makeElement("connector", 0, 0) as ConnectorElement;
-    return this.add({ ...c, stroke, weight, arrowEnd: arrow, arrowStart: false, from: { x: x1, y: y1 }, to: { x: x2, y: y2 } } as ConnectorElement);
-  }
-  topic(x: number, y: number, text: string, level: number, root: TopicElement | null, color: string) {
-    const t = makeElement("topic", x, y, {
-      width: level === 0 ? 220 : 180, height: level === 0 ? 60 : 44, text, fontSize: level === 0 ? 20 : 15,
-      fill: level === 0 ? "#0f8573" : "#ffffff", stroke: level === 0 ? "#0f8573" : color,
-    }) as TopicElement;
-    t.root = root?.id ?? t.id;
-    t.level = level;
-    return this.add(t);
-  }
-}
-
-/** Columns of frames, one note each (kanban, retro). */
-function columns(titles: string[], colors: string[]): BoardElement[] {
-  const b = new Builder();
-  titles.forEach((t, i) => {
-    const x = i * 440;
-    b.frame(x, 0, 400, 640, t);
-    b.note(x + 30, 60, `Add a note to “${t}”`, colors[i % colors.length], 180);
-  });
-  return b.els;
-}
-
-/** A 2 by 2 matrix with labelled axes and quadrants. */
-function matrix(b: Builder, x: number, y: number, size: number, axes: { x: [string, string]; y: [string, string] },
-  quadrants: { title: string; hint: string; fill: string }[], notes: string[][]) {
-  const h = size / 2;
-  // quadrants: top-left, top-right, bottom-left, bottom-right
-  const pos = [[0, 0], [h, 0], [0, h], [h, h]];
-  quadrants.forEach((q, i) => {
-    const [qx, qy] = pos[i];
-    b.band(x + qx + 6, y + qy + 6, h - 12, h - 12, q.fill);
-    b.text(x + qx + 30, y + qy + 24, h - 60, q.title, 26, "#0f172a");
-    b.text(x + qx + 30, y + qy + 64, h - 60, q.hint, 15);
-    (notes[i] ?? []).forEach((n, j) => b.note(x + qx + 30 + j * 175, y + qy + h - 200, n, "#ffffff", 150));
-  });
-  b.rule(x - 30, y + size + 30, x + size + 40, y + size + 30, "#334155", true);
-  b.rule(x - 30, y + size + 30, x - 30, y - 40, "#334155", true);
-  b.text(x, y + size + 44, h, axes.x[0], 16, "#334155");
-  b.text(x + h, y + size + 44, h, axes.x[1], 16, "#334155", "right");
-  b.text(x - 260, y + size - 30, 220, axes.y[0], 16, "#334155", "right");
-  b.text(x - 260, y, 220, axes.y[1], 16, "#334155", "right");
-}
-
 // ── Templates ───────────────────────────────────────────────────────────────
 
 const BUILD: Record<TemplateId, () => BoardElement[]> = {
+  ...STARTUP_BUILD,
   blank: () => [],
   kanban: () => columns(["To do", "In progress", "Done"], [Y.yellow, Y.blue, Y.green]),
   retro: () => columns(["Went well", "To improve", "Action items"], [Y.green, Y.pink, Y.violet]),
