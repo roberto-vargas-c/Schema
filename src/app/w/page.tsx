@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
-import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
+import { workspaceToOpen } from "@/lib/lastWorkspace";
 
 export default async function WorkspacesIndex() {
   const user = await requireUser("/w");
-  const m = await db.workspaceMember.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
-  redirect(m ? `/w/${m.workspaceId}` : "/w/new");
+  const wid = await workspaceToOpen(user.id);
+  redirect(wid ? `/w/${wid}` : "/w/new");
 }
