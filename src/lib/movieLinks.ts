@@ -192,3 +192,23 @@ export function movieCardSize(m: Movie, style: MovieCardStyle): { width: number;
   return { width, height: Math.ceil(height) };
 }
 
+
+const RATING_ORDER: Movie["ratings"][number]["source"][] = ["IMDb", "Letterboxd", "MUBI", "Rotten Tomatoes", "Metacritic", "TMDB"];
+
+/**
+ * A card's movie after fetching it again: the new values, but never fewer than before. A site that didn't answer this time
+ * (rate limits, a slow page, a missing key) keeps the score it had; a detail that came back empty keeps its old value.
+ */
+export function mergeMovie(old: Movie, fresh: Movie): Movie {
+  const pick = <T>(a: T[] | undefined, b: T[] | undefined) => (a?.length ? a : b ?? []);
+  let ratings = [...fresh.ratings, ...old.ratings.filter((r) => !fresh.ratings.some((f) => f.source === r.source))];
+  // TMDB's own score only when no other site has one.
+  if (ratings.some((r) => r.source !== "TMDB")) ratings = ratings.filter((r) => r.source !== "TMDB");
+  ratings.sort((a, b) => RATING_ORDER.indexOf(a.source) - RATING_ORDER.indexOf(b.source));
+  return {
+    ...old, ...Object.fromEntries(Object.entries(fresh).filter(([, v]) => v !== undefined && v !== null && v !== "")),
+    directors: pick(fresh.directors, old.directors), cinematography: pick(fresh.cinematography, old.cinematography),
+    languages: pick(fresh.languages, old.languages), genres: pick(fresh.genres, old.genres),
+    ratings,
+  } as Movie;
+}

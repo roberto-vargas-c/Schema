@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clapperboard, KeyRound, LayoutGrid, RefreshCw, Rows3, Search } from "lucide-react";
 import type { BoardElement, EmbedElement } from "@/lib/board/types";
-import { movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
+import { mergeMovie, movieCardSize, movieRef, ratingScore, type MovieCardStyle, type MovieSite } from "@/lib/movieLinks";
 import { PanelNote, PluginPanel, Section, boxOf, usePhone, type PluginContext } from "./shared";
 import {
-  copyPoster, getMovieSite, getMovieStyle, gridPlaces, loadMovie, movieElement, searchMovies, setMovieSite, setMovieStyle,
+  copyPoster, getMovieSite, getMovieStyle, gridPlaces, loadMovie, missingNote, movieElement, searchMovies, setMovieSite, setMovieStyle,
   type MovieFull, type MovieHit,
 } from "./movieCards";
 
@@ -190,15 +190,16 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
         const full: MovieFull | null = await loadMovie(ctx.boardId, share, ref).catch(() => null);
         const image = full?.poster ? await copyPoster(ctx.boardId, share, full.poster) : null;
         setBusy(`Getting movies… ${++done}/${refs.length}`);
-        return full && movieElement(full, { url: "url" in ref ? ref.url : undefined, site, style, image });
+        return full && { full, el: movieElement(full, { url: "url" in ref ? ref.url : undefined, site, style, image }) };
       });
-      const els = got.filter((e): e is EmbedElement => !!e);
+      const els = got.flatMap((g) => (g ? [g.el] : []));
+      const note = missingNote(got.map((g) => g?.full));
       const missed = refs.length - els.length;
       if (!els.length) { ctx.toast("Couldn't find those movies"); return; }
       const places = gridPlaces(els, style === "list" ? 1 : Math.min(cols, els.length), 0, 0);
       els.forEach((e, i) => { e.x = places[i].x; e.y = places[i].y; });
       // Once the board has movies, new ones come at the same size, so they line up with the list already there.
-      ctx.place(els, { keepSize: all.length > 0, onPlaced: () => ctx.toast(`${els.length} movie${els.length > 1 ? "s" : ""} added${missed ? `; ${missed} couldn't be found` : ""}.`) });
+      ctx.place(els, { keepSize: all.length > 0, onPlaced: () => ctx.toast(`${els.length} movie${els.length > 1 ? "s" : ""} added${missed ? `; ${missed} couldn't be found` : ""}.${note ? ` ${note}.` : ""}`) });
       setPicked(new Map());
       if (links.length) setQ("");
       // On a phone the panel covers the board: close it so the cards can be dragged into place.
@@ -215,20 +216,23 @@ export function MoviesPanel({ ctx, share, onClose }: { ctx: PluginContext; share
     let done = 0;
     setRefreshing(`Updating… 0/${list.length}`);
     try {
-      const got = await pool(list, 4, async (e) => {
+      // Two at a time: each movie also reads its Letterboxd and MUBI pages, and those sites turn away bursts.
+      const got = await pool(list, 2, async (e) => {
         const full = await loadMovie(ctx.boardId, share, { tmdb: e.meta!.movie!.tmdbId! }).catch(() => null);
         setRefreshing(`Updating… ${++done}/${list.length}`);
         return full && { e, full };
       });
       const patches = got.filter((x): x is NonNullable<typeof x> => !!x).map(({ e, full }) => {
+        const movie = mergeMovie(e.meta!.movie!, full.movie);
         const wide = e.width > e.height * 1.15;
-        const want = movieCardSize(full.movie, wide ? "list" : "details");
+        const want = movieCardSize(movie, wide ? "list" : "details");
         // Upright cards keep their width and get the height their details need (never shorter than they are).
         const size = wide ? {} : { height: Math.max(e.height, Math.round(want.height * (e.width / want.width))) };
-        return { id: e.id, patch: { ...size, meta: { ...e.meta, movie: full.movie } } as Partial<BoardElement> };
+        return { id: e.id, patch: { ...size, meta: { ...e.meta, movie } } as Partial<BoardElement> };
       });
       if (patches.length) ctx.api.updateMany(patches);
-      ctx.toast(patches.length ? `Updated ${patches.length} movie${patches.length > 1 ? "s" : ""}.` : "Couldn't update the movies");
+      const note = missingNote(got.map((g) => g?.full));
+      ctx.toast(patches.length ? `Updated ${patches.length} movie${patches.length > 1 ? "s" : ""}.${note ? ` ${note}.` : ""}` : "Couldn't update the movies");
     } finally { setRefreshing(null); }
   };
 

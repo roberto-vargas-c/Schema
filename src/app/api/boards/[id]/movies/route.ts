@@ -25,7 +25,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const tmdb = Number(sp.get("tmdb"));
     if (sp.has("url") || (Number.isInteger(tmdb) && tmdb > 0)) {
       const full = await movieFor(keys, sp.has("url") ? sp.get("url")! : { tmdb });
-      return Response.json(full, { headers: { "cache-control": "private, max-age=3600" } });
+      // Never kept by the browser: "Update scores" has to ask the sites again, not get back the answer from an hour ago.
+      return Response.json(full, { headers: { "cache-control": "no-store" } });
     }
     const page = await searchMovies(keys.tmdb, sp.get("q") ?? "", Number(sp.get("page") ?? 1) || 1);
     return Response.json(page, { headers: { "cache-control": "private, max-age=600" } });
