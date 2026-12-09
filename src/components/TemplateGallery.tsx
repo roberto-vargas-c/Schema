@@ -3,17 +3,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, Building2, ChartNoAxesGantt, Compass, GraduationCap, Heart, Lightbulb, ListOrdered, Network, Presentation, Repeat,
-  Search, Sparkles, Star, Target, Telescope, UserRound, Users, Workflow, X, type LucideIcon, LayoutTemplate, PenTool, Rocket,
+  Search, Sparkles, Star, Target, Telescope, UserRound, Users, Workflow, X, type LucideIcon, LayoutTemplate, PenTool, Rocket, TrendingUp,
 } from "lucide-react";
 import { TEMPLATES, TEMPLATE_GROUPS, templateMatches, type TemplateCategory, type TemplateId, type TemplateInfo } from "@/lib/board/templates";
 import { TemplatePreview } from "./TemplatePreview";
 
 const ICONS: Record<TemplateCategory, LucideIcon> = {
   strategize: Compass, plan: ChartNoAxesGantt, research: Telescope, brainstorm: Lightbulb, prioritize: ListOrdered, diagram: Network,
-  present: Presentation, reflect: Repeat, connect: Heart, architecture: Building2,
+  present: Presentation, reflect: Repeat, connect: Heart, architecture: Building2, startup: TrendingUp,
   agile: Rocket, "design-thinking": Target, workshops: Users, studio: PenTool,
   architects: Building2, product: Workflow, facilitators: Sparkles, educators: GraduationCap,
 };
+
+/** Made for start-ups (not the general ones also tagged for them, like SWOT, which stay under "Everything else"). */
+const isStartup = (t: TemplateInfo) => t.categories[0] === "startup";
 
 type View = "for-you" | "starred" | TemplateCategory;
 
@@ -77,14 +80,17 @@ export function TemplateGallery({ onClose, onInsert, onCreate }: {
         ...(recents.length ? [{ title: "Recently used", items: recents }] : []),
         { title: "Popular to start with", items: featured },
         { title: "For architecture studios", items: all.filter((t) => t.categories.includes("architecture") && !t.featured) },
-        { title: "Everything else", items: all.filter((t) => !t.featured && !t.categories.includes("architecture")) },
+        { title: "For start-ups", items: all.filter((t) => isStartup(t) && !t.featured) },
+        { title: "Everything else", items: all.filter((t) => !t.featured && !t.categories.includes("architecture") && !isStartup(t)) },
       ];
     }
     if (view === "starred") {
       return [{ title: "Starred", items: all.filter((t) => stars.includes(t.id)), empty: "Star a template to keep it here." }];
     }
     const cat = TEMPLATE_GROUPS.flatMap((g) => g.items).find((c) => c.id === view)!;
-    return [{ title: cat.name, items: all.filter((t) => t.categories.includes(view)) }];
+    const items = all.filter((t) => t.categories.includes(view));
+    // The ones made for start-ups first, then the general ones that also help (SWOT, assumptions, journey).
+    return [{ title: cat.name, items: view === "startup" ? [...items.filter(isStartup), ...items.filter((t) => !isStartup(t))] : items }];
   }, [all, query, view, stars, recent]);
 
   const pick = (v: View) => { setView(v); setQuery(""); setOpen(null); gridRef.current?.scrollTo({ top: 0 }); };

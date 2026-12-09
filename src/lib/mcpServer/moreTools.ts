@@ -154,7 +154,7 @@ export const MORE_TOOLS: Tool[] = [
   {
     name: "list_templates",
     title: "List board templates",
-    description: "Lists the templates create_board can start a board from (kickoff, retrospective, SWOT, mind map, and templates for architecture studios), with their ids.",
+    description: "Lists the templates create_board can start a board from (kickoff, retrospective, SWOT, mind map, templates for architecture studios, and start-up ones such as business model canvas, pitch deck, sales pipeline and KPI dashboard), with their ids.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async () => TEMPLATES.map((t) => `- ${t.id}: ${t.name}. ${t.description}`).join("\n"),
