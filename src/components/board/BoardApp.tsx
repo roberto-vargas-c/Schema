@@ -85,6 +85,7 @@ import { finishTips } from "@/app/actions/onboarding";
 import { localizeElements } from "@/lib/i18n/content";
 import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 import { tr, trn } from "@/lib/i18n";
+import { HoldLoading } from "@/components/LoadingScreen";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
 
@@ -2121,6 +2122,7 @@ export function BoardApp(p: BoardAppProps) {
           )}
         </div>
       )}
+      <HoldLoading ready={synced} />
       {!synced && status !== "connected" && (
         <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">{tr("Connecting…")}</div>
       )}

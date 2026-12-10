@@ -7,6 +7,11 @@
   --color-brand-600: #0f8573;
   --color-brand-700: #0d6b5e;
   --color-ink: #13212b;
+  /* Motion: shared easings and durations, so animations across the app move alike. */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -44,6 +49,52 @@ body { background: #f6f7f9; color: var(--color-ink); }
   100% { transform: translateY(-110px) scale(1); opacity: 0; }
 }
 .reaction-float { animation: reaction-float 2.5s ease-out forwards; }
+
+/* ── Loading screen ──────────────────────────────────────────────────────
+   One element in the root layout (src/components/LoadingScreen.tsx), shown while a [data-page-loading] marker
+   is in the page, and faded out into the page when the last marker goes.
+   "nav" (going to another page) waits --loader-wait before fading in, so a quick load never flashes it.
+   "first" (a board opened afresh, still fetching its contents) is up from the first paint. */
+.app-loader {
+  --loader-wait: 350ms;
+  position: fixed; inset: 0; z-index: 1000;
+  display: grid; place-items: center;
+  background: #f6f7f9;
+  opacity: 0; visibility: hidden;
+  transition: opacity var(--duration-base) ease, visibility 0s linear var(--duration-base);
+}
+html.dark .app-loader { background: #12171e; }
+html:has([data-page-loading="nav"]) .app-loader {
+  opacity: 1; visibility: visible;
+  transition: opacity var(--duration-base) ease var(--loader-wait), visibility 0s linear var(--loader-wait);
+}
+html:has([data-page-loading="first"]) .app-loader {
+  opacity: 1; visibility: visible;
+  transition: opacity var(--duration-fast) ease, visibility 0s;
+}
+.app-loader-logo { overflow: visible; }
+/* The three tiles gather in the middle and spread back out to the logo, one after the other. The loop
+   stops while the screen is hidden, and holds its pose while it fades out. */
+.app-loader-tile {
+  transform-box: fill-box; transform-origin: center;
+  animation: app-loader-tile 1.7s var(--ease-in-out-soft) infinite paused;
+}
+.app-loader-tile:nth-child(1) { --dx: 4px; --dy: 0px; opacity: 1; }
+.app-loader-tile:nth-child(2) { --dx: -0.5px; --dy: 2.5px; opacity: 0.85; animation-delay: 0.12s; }
+.app-loader-tile:nth-child(3) { --dx: -4px; --dy: -2.5px; opacity: 0.9; animation-delay: 0.24s; }
+html.dark .app-loader-tile:nth-child(2) { fill: #12806f; } /* the dark tile, lifted off the dark background */
+html:has([data-page-loading]) .app-loader-tile { animation-play-state: running; }
+@keyframes app-loader-tile {
+  0%, 12%, 100% { transform: translate(var(--dx), var(--dy)) scale(0.78); }
+  45%, 72% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No movement: the logo stays whole and only breathes a little. */
+  .app-loader-tile { animation: none; }
+  .app-loader-logo { animation: app-loader-breathe 2.4s ease-in-out infinite paused; }
+  html:has([data-page-loading]) .app-loader-logo { animation-play-state: running; }
+}
+@keyframes app-loader-breathe { 50% { opacity: 0.55; } }
 
 /* Board documents (Tiptap) */
 .doc-editor { color: #1e293b; font-size: 15px; line-height: 1.65; min-height: 50vh; }
