@@ -21,6 +21,7 @@ import {
   type SymbolElement,
   type EmbedElement,
   type VideoElement,
+  type ModelElement,
   type WallElement,
   type ConnectorSide,
   type ConnectorStyle,
@@ -147,6 +148,8 @@ type Props = {
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
   onDrawStart?: () => void;
   onOpenVideo?: (el: VideoElement) => void;
+  /** A 3D model was double-clicked (or its 3D button pressed): open it to turn it. */
+  onOpenModel?: (el: ModelElement) => void;
   onOpenDoc?: (id: string) => void;
   /** Opens a folder's panel (double-click), for viewers too. */
   onOpenFolder?: (id: string) => void;
@@ -927,6 +930,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       // A press right after a gesture, before the idle moment that redraws what Konva picks items from: draw it now.
       if (!live.current && hitStale.current) { hitStale.current = false; mainLayerRef.current?.drawHit(); }
       if (e.pointerType !== "touch") return;
+      // Fingers on a viewer opened over the board (a 3D model) turn and zoom that, not the board.
+      if ((e.target as Element | null)?.closest?.("[data-own-gestures]")) return;
       pinch.current.pts.set(e.pointerId, local(e));
       if (pinch.current.pts.size === 2) begin();
     };
@@ -1907,6 +1912,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!el) return;
     if (el.type === "embed") { onOpenEmbed?.(el as EmbedElement); return; }
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
+    if (el.type === "model") { if (!hiddenIds?.has(id)) props.onOpenModel?.(el as ModelElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (el.type === "folder") { props.onOpenFolder?.(el.id); return; }
     if (el.type === "calendar") { props.onOpenCalendar?.(el.id); return; }
@@ -2116,6 +2122,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const isSmall = (el: BoardElement) => {
     if (exportRects) return false;
     if (el.type === "gen") return el.width * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+    // A model's picture is 960 px wide: its preview does when the item is drawn small.
+    if (el.type === "model") return Math.max(el.width, el.height) * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
     if (el.type !== "image") return false;
     const c = (el as ImageElement).crop;
     const shown = Math.max(el.width / (c?.width || 1), el.height / (c?.height || 1));

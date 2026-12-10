@@ -23,6 +23,17 @@ export function mediaBucket(): MediaBucket | null {
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime", "video/ogg"];
+/** 3D model files the board's viewer reads (see board/models.ts). */
+export { MODEL_TYPES } from "./board/models";
+import { MODEL_MAX_BYTES, MODEL_TYPES } from "./board/models";
+
+/**
+ * The largest file of this type people can add. 3D models may be bigger than other files, but only where files go to
+ * object storage: a model in Postgres would be read through the database every time someone opens it.
+ */
+export function uploadLimit(type: string, hasBucket: boolean) {
+  return hasBucket && MODEL_TYPES.includes(type) ? Math.min(MODEL_MAX_BYTES, BUCKET_MAX_BYTES) : UPLOAD_MAX_BYTES;
+}
 
 /** Largest upload kept in Postgres. Object storage takes up to the Workers request limit. */
 export const DB_MAX_BYTES = 25 * 1024 * 1024;

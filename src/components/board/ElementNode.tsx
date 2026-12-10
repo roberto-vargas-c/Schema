@@ -11,7 +11,7 @@ import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
 import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabel, Tag } from "react-konva";
 import type {
-  BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
+  BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
 import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
@@ -22,6 +22,7 @@ import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
 import { bands, cells, dayNumberBand, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
 import { genBusy, genLayout, shownPicture } from "@/lib/board/gen";
+import { modelCaption } from "@/lib/board/models";
 import { tr, trn } from "@/lib/i18n";
 
 function useImage(src: string) {
@@ -390,6 +391,47 @@ function VideoShape({ el }: { el: VideoElement }) {
   );
 }
 
+/**
+ * A 3D model as it sits on the board: its picture (taken when it was added, or when someone set a new cover), its name and
+ * a button that opens it to turn it. The model file itself is only downloaded when it is opened.
+ */
+function ModelShape({ el, small, P, onOpen }: { el: ModelElement; small: boolean; P: typeof SURFACE.light; onOpen: () => void }) {
+  const full = useImage(small || !el.poster ? "" : el.poster);
+  const thumb = useThumb(small && el.poster ? el.poster : "");
+  const pic: Picture | null = el.poster ? (small ? thumb ?? peekImage(el.poster) : full ?? peekThumb(el.poster)) : null;
+  const w = el.width, h = el.height;
+  const u = Math.max(9, Math.min(15, Math.min(w, h) * 0.045));
+  const bar = u * 2.3;
+  const area = { w, h: Math.max(1, h - bar) };
+  let img: { x: number; y: number; width: number; height: number } | null = null;
+  if (pic) {
+    // The whole picture, as large as it fits above the caption.
+    const k = Math.min(area.w / pic.width, area.h / pic.height);
+    img = { width: pic.width * k, height: pic.height * k, x: (area.w - pic.width * k) / 2, y: (area.h - pic.height * k) / 2 };
+  }
+  const r = Math.max(11, Math.min(20, Math.min(w, h) * 0.07));
+  const open = (e: Konva.KonvaEventObject<Event>) => { e.cancelBubble = true; onOpen(); };
+  return (
+    <>
+      {/* A soft grey ground rather than paper white: white massing models are the common case, and need something to stand on. */}
+      <Rect width={w} height={h} fill={P === SURFACE.dark ? "#171d26" : "#eef1f5"} stroke={P.rule} strokeWidth={1} cornerRadius={8}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      {pic && img
+        ? <KImage image={pic} {...img} listening={false} />
+        : <Text text="⬢" width={w} height={area.h} align="center" verticalAlign="middle" fontSize={Math.min(w, area.h) * 0.3} fill={P.line} listening={false} />}
+      <Rect y={h - bar} width={w} height={bar} fill={P.header} cornerRadius={[0, 0, 8, 8]} listening={false} />
+      <Text x={u * 0.8} y={h - bar} width={Math.max(0, w * 0.62 - u)} height={bar} verticalAlign="middle" text={el.name || tr("3D model")} fontSize={u} fontStyle="600"
+        fill={P.ink} wrap="none" ellipsis listening={false} />
+      <Text x={w * 0.62} y={h - bar} width={Math.max(0, w * 0.38 - u * 0.8)} height={bar} verticalAlign="middle" align="right" text={modelCaption(el.format, el.size)}
+        fontSize={u * 0.85} fill={P.faint} wrap="none" ellipsis listening={false} />
+      <Group x={w - r - u * 0.7} y={r + u * 0.7} onClick={open} onTap={open} name="model-open">
+        <Ellipse radiusX={r} radiusY={r} fill="rgba(15,23,42,0.72)" stroke="white" strokeWidth={1.5} />
+        <Text text="3D" x={-r} y={-r} width={r * 2} height={r * 2} align="center" verticalAlign="middle" fontSize={r * 0.78} fontStyle="700" fill="#ffffff" listening={false} />
+      </Group>
+    </>
+  );
+}
+
 /** A shape's outline: its thickness and pattern (2, solid when not set). */
 function outline(el: BoardElement) {
   const w = el.weight ?? 2;
@@ -739,6 +781,12 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <VideoShape el={el as VideoElement} />
+        </Group>
+      );
+    case "model":
+      return (
+        <Group {...common}>
+          <ModelShape el={el as ModelElement} small={!!small} P={P} onOpen={() => onDblClick(el.id)} />
         </Group>
       );
     case "dimension": {

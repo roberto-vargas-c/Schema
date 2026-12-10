@@ -288,6 +288,16 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
         </g>
       );
     }
+    case "model": {
+      const poster = (el as { poster?: string }).poster;
+      const own = !!poster && /^\/api\/assets\/[0-9a-f]{32}$/.test(poster);
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          {own && <image href={`${poster}/thumb`} x={el.x} y={el.y} width={el.width} height={el.height} preserveAspectRatio="xMidYMid meet" />}
+        </g>
+      );
+    }
     case "video":
       return (
         <g>

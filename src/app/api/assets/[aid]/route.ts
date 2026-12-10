@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { IMAGE_TYPES, VIDEO_TYPES, mediaBucket, parseRange } from "@/lib/media";
+import { IMAGE_TYPES, VIDEO_TYPES, MODEL_TYPES, mediaBucket, parseRange } from "@/lib/media";
 import { storedLength, streamBytes } from "@/lib/assetBytes";
 import { edgeCached } from "@/lib/edgeCache";
 
@@ -9,6 +9,11 @@ import { edgeCached } from "@/lib/edgeCache";
  * PDFs are shown as their rendered pages, so the original file is a download too.
  */
 const INLINE = new Set([...IMAGE_TYPES, ...VIDEO_TYPES]);
+/**
+ * 3D models are shown on the board too: its viewer fetches the file and draws it, for viewers as well as editors. The
+ * browser never gets them as something it would open itself (they go out as plain bytes, not to be sniffed).
+ */
+const VIEWED = new Set([...INLINE, ...MODEL_TYPES]);
 
 /** File extensions for downloads whose name doesn't carry one. */
 const EXT: Record<string, string> = {
@@ -49,7 +54,7 @@ async function serve(req: Request, aid: string, head: boolean) {
   const meta = await db.asset.findUnique({ where: { id: aid }, select: { mimeType: true, storage: true, size: true, boardId: true } });
   if (!meta) return new Response("Not found", { status: 404 });
   const sp = new URL(req.url).searchParams;
-  const download = sp.get("download") === "1" || !INLINE.has(meta.mimeType);
+  const download = sp.get("download") === "1" || !VIEWED.has(meta.mimeType);
   if (download && !(await canDownload(aid, meta.boardId, sp.get("board"), sp.get("share")))) {
     return new Response("Only editors can download files from this board", { status: 403 });
   }

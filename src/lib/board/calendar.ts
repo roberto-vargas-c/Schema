@@ -273,6 +273,7 @@ export function itemLabel(e: BoardElement): string {
     case "embed": return o.title || o.url || "Link";
     case "sticker": return "Sticker";
     case "video": return "Video";
+    case "model": return (e as { name?: string }).name || "3D model";
     case "card": return "Untitled task";
     default: return "Note";
   }
