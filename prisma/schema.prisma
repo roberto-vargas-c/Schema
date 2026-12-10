@@ -618,11 +618,13 @@ model McpGrant {
   @@index([userId])
 }
 
-/// "Connect Google Calendar": one Google account per person, for calendars on boards.
+/// A person's connected Google account (one each): for calendars on boards, and for picking files from Google Drive.
 model GoogleCalendarConnection {
   id              String    @id @default(cuid())
   userId          String    @unique
   email           String?
+  /// What Google granted, space-separated. Missing on connections made before Drive was offered: calendars only.
+  scopes          String?
   /// Sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
   accessTokenEnc  String
   refreshTokenEnc String?

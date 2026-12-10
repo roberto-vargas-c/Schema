@@ -125,6 +125,8 @@ export interface PluginMeta {
   sentToKeystone?: string;
   /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
+  /** On a table: the Google Sheets range its cells were read from, and when (ISO time), so it can be read again. */
+  sheet?: { file: string; range: string; gid?: string; name?: string; at: string };
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
   day?: { cal: string; date: string; dx: number; dy: number };
 }
@@ -342,6 +344,8 @@ export interface EmbedElement extends BaseElement {
   description?: string;
   /** The page's preview picture, copied to the board's own files (an /api/assets/ address). */
   image?: string;
+  /** A Google file (Docs, Sheets, Slides, Forms, Drawings, a Drive file, a map): shown live in a frame under its title. See googleFiles.ts. */
+  google?: import("./googleFiles").GoogleRef;
 }
 
 export type BoardElement =

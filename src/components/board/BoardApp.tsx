@@ -8,6 +8,13 @@ import { makeElement, newId, type BoardElement, type ImageElement, type EmbedEle
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { KeystonePicker } from "./KeystonePicker";
+import { GoogleEmbeds } from "./GoogleEmbeds";
+import { GoogleDialog, SheetRangeDialog } from "./GoogleDialog";
+import { driveFileName, readSheetRange, type PickedFile, type SheetCells } from "./googleDriveClient";
+import { cleanGoogleTitle, GOOGLE_KINDS, googleFileFromUrl, googleOpenUrl } from "@/lib/board/googleFiles";
+import type { TableElement } from "@/lib/board/types";
+/** The size of a cell on a new table (as for tables drawn with the table tool). */
+const TABLE_CELL = { width: 160, height: 40 };
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
 import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
@@ -903,6 +910,27 @@ export function BoardApp(p: BoardAppProps) {
     setSelection([first.id]);
   };
   /** The Expand or Collapse button for the selection: a PDF item, some of its laid-out pages, or a PDF added page by page. */
+  /** What the edit bar offers for a selected Google file, or for a table read from Google Sheets. */
+  const selectedGoogle = (() => {
+    if (selected.length !== 1) return undefined;
+    const el = selected[0];
+    if (el.type === "embed" && (el as EmbedElement).google) {
+      const g = (el as EmbedElement).google!;
+      return {
+        onOpen: () => { window.open(googleOpenUrl(g, (el as EmbedElement).url), "_blank", "noopener,noreferrer"); },
+        onTable: g.kind === "spreadsheet" && !g.published && p.user ? () => setSheetFor(el as EmbedElement) : undefined,
+      };
+    }
+    if (el.type === "table" && el.meta?.sheet) {
+      const src = el.meta.sheet;
+      return {
+        onOpen: () => { window.open(googleOpenUrl({ kind: "spreadsheet", id: src.file, gid: src.gid }), "_blank", "noopener,noreferrer"); },
+        onRefresh: p.user ? () => { void refreshSheetTable(el as TableElement); } : undefined,
+        from: src.name ? `${src.name} · ${src.range}` : src.range,
+      };
+    }
+    return undefined;
+  })();
   const selectedPdf = (() => {
     if (!selected.length || !canEdit) return undefined;
     const byId = (id: string) => elements.find((e) => e.id === id);
@@ -971,10 +999,84 @@ export function BoardApp(p: BoardAppProps) {
     if (captionId && elements.some((e) => e.id === captionId)) patches.push({ id: captionId, patch: { text: mapCaption(view) } });
     api.updateMany(patches);
   };
+  // ── Google files ──
+  const [googleDialog, setGoogleDialog] = useState(false);
+  /** The Google Sheets item whose range is being added as a table. */
+  const [sheetFor, setSheetFor] = useState<EmbedElement | null>(null);
+  /** Puts Google files on the board in a row, each as a live item with its title; names Google didn't give are looked up. */
+  const addGoogleFiles = useCallback((files: PickedFile[], at?: { x: number; y: number }) => {
+    if (!files.length) return;
+    const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const els = files.map((f) => {
+      const k = GOOGLE_KINDS[f.ref.kind];
+      const el = makeElement("embed", 0, 0, { width: k.width, height: k.height }) as EmbedElement;
+      el.google = f.ref;
+      el.url = f.ref.kind === "map" && f.url ? f.url : googleOpenUrl(f.ref, f.url);
+      el.title = f.title || undefined;
+      el.site = k.label;
+      return el;
+    });
+    const total = els.reduce((n, e) => n + e.width, 0) + 40 * (els.length - 1);
+    let x = c.x - total / 2;
+    for (const el of els) { el.x = x; el.y = c.y - el.height / 2; x += el.width + 40; }
+    api.add(els);
+    setSelection(els.map((e) => e.id));
+    setTool("select");
+    for (const [i, f] of files.entries()) {
+      if (f.title) continue;
+      const el = els[i];
+      void (async () => {
+        // Google tells Schema the name of a file this person picked before; any other file's name comes from its public page, if it has one.
+        let title = p.user ? await driveFileName(f.ref) : null;
+        if (!title) {
+          const r = await fetch(`/api/unfurl?url=${encodeURIComponent(el.url)}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+          title = cleanGoogleTitle(r?.title) || null;
+        }
+        if (title && api.get(el.id)) api.update(el.id, { title } as Partial<BoardElement>);
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, setSelection, p.user]);
+  /** A table of a spreadsheet's range, under the spreadsheet. */
+  const addSheetTable = (from: EmbedElement, c: SheetCells) => {
+    if (!c.cells.length || !c.cells[0].length) { setToast(tr("That range is empty")); return; }
+    const rows = c.cells.length, cols = c.cells[0].length;
+    const el = makeElement("table", from.x, from.y + from.height + 60, {
+      width: Math.min(1600, cols * TABLE_CELL.width), height: rows * TABLE_CELL.height, cells: c.cells, header: true,
+      meta: { sheet: { file: from.google!.id, range: c.range, ...(from.google!.gid ? { gid: from.google!.gid } : {}), name: (from.title || c.title || "").slice(0, 120), at: new Date().toISOString() } },
+    } as Partial<BoardElement>);
+    api.add([el]);
+    setSelection([el.id]);
+    canvasRef.current && flyTo(canvasRef.current.cameraFor(unionRect([elBounds(from), elBounds(el)])!, 120));
+    setToast(c.cut ? tr("Added the first 60 rows and 20 columns") : tr("Added the range as a table"));
+  };
+  /** Reads a table's Google Sheets range again and replaces its cells. */
+  const refreshSheetTable = async (t: TableElement) => {
+    const src = t.meta?.sheet;
+    if (!src) return;
+    try {
+      const c = await readSheetRange(src.file, src.range, src.gid);
+      if (!c.cells.length || !c.cells[0].length) { setToast(tr("That range is empty")); return; }
+      const sameShape = c.cells.length === t.cells.length && c.cells[0].length === (t.cells[0]?.length ?? 0);
+      api.update(t.id, {
+        cells: c.cells, meta: { ...t.meta, sheet: { ...src, at: new Date().toISOString() } },
+        // Its rows or columns changed: even ones again, at the usual cell size.
+        ...(sameShape ? {} : { colWidths: undefined, rowHeights: undefined, colors: undefined, width: Math.min(1600, c.cells[0].length * TABLE_CELL.width), height: c.cells.length * TABLE_CELL.height }),
+      } as Partial<BoardElement>);
+      setToast(tr("Table refreshed from Google Sheets"));
+    } catch (e) {
+      const err = e as { notPicked?: boolean; needsConnect?: boolean; message?: string };
+      setToast(err.needsConnect || err.notPicked ? tr("Only someone who added this spreadsheet from their Google Drive can refresh it") : tr(err.message || "Couldn't reach Google Sheets"));
+    }
+  };
+
   const addEmbed = useCallback(async (rawUrl: string, at?: { x: number; y: number }) => {
     let url = rawUrl.trim();
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
     try { new URL(url); } catch { setError(tr("That doesn't look like a link")); return; }
+    // A Google Doc, Sheet, Slides deck, Form, Drawing, Drive file or map shows live.
+    const google = googleFileFromUrl(url);
+    if (google) { addGoogleFiles([{ ref: google, title: "", url }], at); return; }
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const el = makeElement("embed", c.x - 180, c.y - 60) as EmbedElement;
     el.url = url;
@@ -1011,7 +1113,7 @@ export function BoardApp(p: BoardAppProps) {
       }
     } catch { /* keep the card as it is: the placeholder icon stays */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, setSelection, p.boardId, p.shareToken]);
+  }, [api, setSelection, p.boardId, p.shareToken, addGoogleFiles]);
 
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
@@ -1783,7 +1885,8 @@ export function BoardApp(p: BoardAppProps) {
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
         onOpenEmbed={(el) => {
-          if (embedUrlFor(el.url)) setViewing(el);
+          if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
+          else if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
           else if (el.url.startsWith("/api/assets/")) {
             if (canEdit) downloadSelection([el]); else setToast(tr("Only editors can download files from this board."));
@@ -1792,6 +1895,7 @@ export function BoardApp(p: BoardAppProps) {
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
         overlay={<>
+          <GoogleEmbeds elements={elements} camera={camera} hiddenIds={hiddenIds} selection={selection} />
           {shrinkJobs.map((j) => (
             // A ghost of each video still on its way, where it will land, with its progress.
             <div key={j.id} className="pointer-events-none absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40"
@@ -1970,7 +2074,7 @@ export function BoardApp(p: BoardAppProps) {
       </header>
 
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
-        onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
+        onEmbed={() => setEmbedDialog("")} onGoogle={() => setGoogleDialog(true)} placingShape={placingShape} setPlacingShape={setPlacingShape}
         shapeStyle={shapeStyle} setShapeStyle={setShapeStyle}
         tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
@@ -2062,6 +2166,7 @@ export function BoardApp(p: BoardAppProps) {
         onSelect={setSelection}
         onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
         pdf={selectedPdf}
+        google={selectedGoogle}
         calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, label: periodLabel(selectedCalendar), showsToday: inPeriod(selectedCalendar, today()), onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
@@ -2283,6 +2388,8 @@ export function BoardApp(p: BoardAppProps) {
           </div>
         );
       })()}
+      {googleDialog && <GoogleDialog signedIn={!!p.user} onAdd={(files) => addGoogleFiles(files)} onClose={() => setGoogleDialog(false)} />}
+      {sheetFor && <SheetRangeDialog sheet={sheetFor.google!} title={sheetFor.title ?? ""} onCells={(c) => addSheetTable(sheetFor, c)} onClose={() => setSheetFor(null)} />}
       {embedDialog !== null && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setEmbedDialog(null)}>
           <form className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}

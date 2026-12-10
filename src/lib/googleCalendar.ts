@@ -5,7 +5,7 @@ import { db } from "./db";
 import { APP_URL } from "./mail";
 import { open, seal } from "./auth/secretBox";
 
-// "Connect Google Calendar": Google's OAuth 2.0 authorization code flow with offline access, so a calendar on a board can show
+// "Connect Google Calendar" and "Connect Google Drive": Google's OAuth 2.0 authorization code flow with offline access, so a calendar on a board can show
 // the events of one of its linker's Google calendars to everyone who opens the board, and add notes and task cards to it.
 // It uses the same Google OAuth client as Google sign-in (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET); that client needs the
 // Google Calendar API turned on and <APP_URL>/api/google-calendar/callback as a redirect URI.
@@ -16,12 +16,26 @@ const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 export const CALENDAR_API = process.env.GOOGLE_CALENDAR_API ?? "https://www.googleapis.com/calendar/v3";
 const USERINFO_URL = process.env.GOOGLE_USERINFO_URL ?? "https://openidconnect.googleapis.com/v1/userinfo";
 
-/** Read the list of calendars, and read and write events (not calendar settings or sharing). */
-const SCOPES = [
-  "openid", "email",
-  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-  "https://www.googleapis.com/auth/calendar.events",
-];
+/**
+ * One Google connection per person, asked for bit by bit: a board calendar asks for the calendar scopes, the Google Drive
+ * picker for the Drive one, and Google adds each to what was granted before (include_granted_scopes).
+ * Calendar: read the list of calendars, and read and write events (not calendar settings or sharing).
+ * Drive: `drive.file` only, which covers the files a person picks in Google's own picker and nothing else in their Drive. It is
+ * a "non-sensitive" scope; reading or listing the whole Drive (drive.readonly, drive.metadata.readonly) is "restricted" and
+ * would put the app through Google's yearly security assessment.
+ */
+export type GooglePurpose = "calendar" | "drive";
+const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const SCOPES: Record<GooglePurpose, string[]> = {
+  calendar: ["openid", "email", "https://www.googleapis.com/auth/calendar.calendarlist.readonly", CALENDAR_SCOPE],
+  drive: ["openid", "email", DRIVE_SCOPE],
+};
+/** What a connection may do. One made before Drive was offered has no list of scopes: it has the calendar ones. */
+export function grants(scopes: string | null | undefined, purpose: GooglePurpose) {
+  if (scopes == null) return purpose === "calendar";
+  return scopes.split(/\s+/).includes(purpose === "calendar" ? CALENDAR_SCOPE : DRIVE_SCOPE);
+}
 
 export const GCAL_CALLBACK_PATH = "/api/google-calendar/callback";
 export const GCAL_FLOW_COOKIE = "schema_gcal_oauth";
@@ -37,15 +51,15 @@ export class GoogleCalendarError extends Error {
 }
 
 const flowKey = () => new TextEncoder().encode(`gcal-oauth-state:${process.env.AUTH_SECRET}`);
-export type GcalFlow = { state: string; userId: string; popup: boolean; next: string };
+export type GcalFlow = { state: string; userId: string; popup: boolean; next: string; purpose?: GooglePurpose };
 
-export async function beginGoogleCalendarConnect(userId: string, popup: boolean, next: string, loginHint?: string) {
+export async function beginGoogleCalendarConnect(userId: string, popup: boolean, next: string, loginHint?: string, purpose: GooglePurpose = "calendar") {
   const o = googleCalendarOAuth();
   if (!o) throw new GoogleCalendarError("Google Calendar isn't set up on this server", 501);
-  const flow: GcalFlow = { state: randomBytes(16).toString("base64url"), userId, popup, next };
+  const flow: GcalFlow = { state: randomBytes(16).toString("base64url"), userId, popup, next, purpose };
   const url = new URL(AUTHORIZE_URL);
   url.search = new URLSearchParams({
-    response_type: "code", client_id: o.clientId, redirect_uri: gcalRedirectUrl(), scope: SCOPES.join(" "), state: flow.state,
+    response_type: "code", client_id: o.clientId, redirect_uri: gcalRedirectUrl(), scope: SCOPES[purpose].join(" "), state: flow.state,
     // A refresh token, so events keep showing after the hour an access token lasts.
     access_type: "offline", prompt: "consent", include_granted_scopes: "true",
     ...(loginHint ? { login_hint: loginHint } : {}),
@@ -78,10 +92,12 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
 const expiry = (t: TokenResponse) => (t.expires_in ? new Date(Date.now() + t.expires_in * 1000) : null);
 
 /** Finishes the sign-in: trades the code for tokens and saves them for this person. */
-export async function finishGoogleCalendarConnect(userId: string, code: string) {
+export async function finishGoogleCalendarConnect(userId: string, code: string, purpose: GooglePurpose = "calendar") {
   const t = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: gcalRedirectUrl() });
-  if (t.scope && !t.scope.includes("calendar.events")) {
-    throw new GoogleCalendarError("Google didn't give access to your calendar. Try again and allow it", 400);
+  // People can untick a permission on Google's consent page.
+  if (t.scope && !grants(t.scope, purpose)) {
+    throw new GoogleCalendarError(purpose === "drive" ? "Google didn't give access to the files you pick. Try again and allow it"
+      : "Google didn't give access to your calendar. Try again and allow it", 400);
   }
   let email: string | null = null;
   try {
@@ -91,6 +107,8 @@ export async function finishGoogleCalendarConnect(userId: string, code: string) 
   const prev = await db.googleCalendarConnection.findUnique({ where: { userId } });
   const data = {
     email, accessTokenEnc: seal(t.access_token!), expiresAt: expiry(t),
+    // Google lists everything granted so far, earlier consents included.
+    scopes: t.scope?.slice(0, 2000) ?? prev?.scopes ?? SCOPES[purpose].join(" "),
     // Google sends a refresh token only on the first consent of a grant; keep the one we have otherwise.
     refreshTokenEnc: t.refresh_token ? seal(t.refresh_token) : prev?.refreshTokenEnc ?? null,
   };
@@ -117,7 +135,7 @@ async function refresh(c: Conn): Promise<string | null> {
 /** A usable access token for this person, refreshed first when it's about to expire. */
 async function tokenFor(userId: string): Promise<{ token: string; conn: Conn }> {
   const c = await db.googleCalendarConnection.findUnique({ where: { userId } });
-  if (!c) throw new GoogleCalendarError("Connect Google Calendar first", 401, true);
+  if (!c || !grants(c.scopes, "calendar")) throw new GoogleCalendarError("Connect Google Calendar first", 401, true);
   let token: string | null = null;
   if (c.expiresAt && c.expiresAt.getTime() < Date.now() + 60_000) token = await refresh(c);
   else { try { token = open(c.accessTokenEnc); } catch { token = null; } }
@@ -153,8 +171,30 @@ async function api<T>(userId: string, path: string, init: RequestInit = {}): Pro
   return j as T;
 }
 
+/** The person's Google connection, if it covers calendars. */
 export async function googleCalendarConnection(userId: string) {
-  return db.googleCalendarConnection.findUnique({ where: { userId }, select: { email: true } });
+  const c = await db.googleCalendarConnection.findUnique({ where: { userId }, select: { email: true, scopes: true } });
+  return c && grants(c.scopes, "calendar") ? { email: c.email } : null;
+}
+
+/** The person's Google connection, if it covers the files they pick from Google Drive. */
+export async function googleDriveConnection(userId: string) {
+  const c = await db.googleCalendarConnection.findUnique({ where: { userId }, select: { email: true, scopes: true } });
+  return c && grants(c.scopes, "drive") ? { email: c.email } : null;
+}
+
+/** A Google access token for this person that covers Drive's picked files, with when it stops working. */
+export async function googleDriveToken(userId: string): Promise<{ token: string; expiresAt: Date | null }> {
+  const c = await db.googleCalendarConnection.findUnique({ where: { userId } });
+  if (!c || !grants(c.scopes, "drive")) throw new GoogleCalendarError("Connect Google Drive first", 401, true);
+  // The picker in the browser keeps it for a while: hand out one with at least ten minutes left.
+  let token: string | null = null;
+  if (c.expiresAt && c.expiresAt.getTime() > Date.now() + 10 * 60_000) { try { token = open(c.accessTokenEnc); } catch { token = null; } }
+  if (token) return { token, expiresAt: c.expiresAt };
+  token = await refresh(c);
+  if (!token) throw new GoogleCalendarError("The Google connection expired. Connect it again", 401, true);
+  const fresh = await db.googleCalendarConnection.findUnique({ where: { userId }, select: { expiresAt: true } });
+  return { token, expiresAt: fresh?.expiresAt ?? null };
 }
 
 export type GoogleCalendarSummary = { id: string; name: string; color?: string; primary: boolean; canWrite: boolean };
