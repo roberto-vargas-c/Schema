@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, Unlink } from "lucide-react";
 import type { BoardElement, CalendarElement } from "@/lib/board/types";
 import { pendingGoogle } from "@/lib/board/calendar";
 import { syncToGoogle, type GoogleLink } from "./googleCalendarClient";
+import { connectGoogleInPopup } from "./googleDriveClient";
 import type { BoardApi } from "./useBoard";
 import { tr, trj, trn } from "@/lib/i18n";
 
@@ -20,23 +21,6 @@ function GoogleMark() {
       <text x="12" y="18.2" textAnchor="middle" fontSize="8.5" fontWeight="700" fill="#1a73e8" fontFamily="system-ui, sans-serif">31</text>
     </svg>
   );
-}
-
-/** Opens Google's sign-in in a small window; resolves when it reports back (or the window is closed). */
-function connectInPopup(): Promise<{ ok: boolean; error?: string }> {
-  return new Promise((resolve) => {
-    const next = window.location.pathname + window.location.search;
-    const w = window.open(`/api/google-calendar/connect?popup=1&next=${encodeURIComponent(next)}`, "schema-gcal", "width=520,height=680");
-    if (!w) { window.location.href = `/api/google-calendar/connect?next=${encodeURIComponent(next)}`; return; }
-    let done = false;
-    const finish = (r: { ok: boolean; error?: string }) => { if (done) return; done = true; window.removeEventListener("message", onMsg); window.clearInterval(poll); resolve(r); };
-    const onMsg = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.data?.type !== "schema-gcal-connect") return;
-      finish({ ok: !!e.data.ok, error: e.data.error });
-    };
-    window.addEventListener("message", onMsg);
-    const poll = window.setInterval(() => { if (w.closed) finish({ ok: false }); }, 700);
-  });
 }
 
 /**
@@ -84,7 +68,7 @@ export function GoogleSection({ el, all, canEdit, signedIn, boardId, shareToken,
   const connect = async () => {
     setNote(null);
     setBusy("connect");
-    const r = await connectInPopup();
+    const r = await connectGoogleInPopup("calendar");
     setBusy(null);
     if (!r.ok && r.error) setNote({ text: r.error, bad: true });
     await loadCalendars();

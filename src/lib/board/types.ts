@@ -138,6 +138,8 @@ export interface PluginMeta {
   stock?: { id: number; author: string; page: string };
   /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
   feeds?: "image" | "reference";
+  /** On a table: the Google Sheets range its cells were read from, and when (ISO time), so it can be read again. */
+  sheet?: { file: string; range: string; gid?: string; name?: string; at: string };
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
   day?: { cal: string; date: string; dx: number; dy: number };
 }
@@ -403,7 +405,21 @@ export interface EmbedElement extends BaseElement {
   description?: string;
   /** The page's preview picture, copied to the board's own files (an /api/assets/ address). */
   image?: string;
+  /**
+   * An HTML embed: a small interactive page (pasted, uploaded or written by the board AI) that runs on the board in a
+   * sandboxed frame, served from another origin (see htmlEmbed.ts). `key` names its file; a changed page gets a new key,
+   * so everyone is asked again before it runs. `prompt` is what the AI was asked for, when it wrote the page.
+   */
+  html?: { key: string; bytes: number; prompt?: string };
+  /** A page from another site shown live in a frame on the board (a Claude artifact, a site's embed code), not as a link card. */
+  live?: boolean;
+  /** A Google file (Docs, Sheets, Slides, Forms, Drawings, a Drive file, a map): shown live in a frame under its title. See googleFiles.ts. */
+  google?: import("./googleFiles").GoogleRef;
 }
+
+/** An embed that runs on the board itself: an HTML embed, or another site's page shown live. */
+export const runsOnBoard = (el: BoardElement): boolean =>
+  el.type === "embed" && (!!(el as EmbedElement).html?.key || !!(el as EmbedElement).live);
 
 export type BoardElement =
   | BaseElement | ConnectorElement | PenElement | ImageElement | MeasureElement | SymbolElement
