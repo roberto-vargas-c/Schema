@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Mic, MicOff, Minimize2, Maximize2, Phone, PhoneOff, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
+import { Check, Expand, Mic, MicOff, Minimize2, Maximize2, Phone, PhoneOff, Shrink, Sparkles, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
+import { CallEffectsPanel } from "./CallEffectsPanel";
+import { NO_FX, fxOn, fxTrack, readBackgroundImage, readFx, saveBackgroundImage, writeFx, type CallFx, type FxTrack } from "./callEffects";
 import { OPEN_CALL, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
 
 /**
@@ -52,6 +54,12 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
   const [relay, setRelay] = useState(true);
   const links = useRef(new Map<number, Link>());
   const localRef = useRef<MediaStream | null>(null);
+  /** The camera itself. What the call sends and shows (in `localRef`) is this, or this with effects. */
+  const camRef = useRef<MediaStreamTrack | null>(null);
+  const fxRef = useRef<FxTrack | null>(null);
+  const [fx, setFxState] = useState<CallFx>(NO_FX);
+  const fxNow = useRef<CallFx>(NO_FX);
+  useEffect(() => { const saved = readFx(); fxNow.current = saved; setFxState(saved); }, []);
   const ice = useRef<RTCIceServer[] | null>(null);
   const joinedRef = useRef<CallPresence | null>(null);
   joinedRef.current = joined;
@@ -186,6 +194,33 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     Array.from(links.current.keys()).forEach((id) => { if (!ids.has(id)) dropLink(id); });
   }, [joined, inCall, makeLink, dropLink]);
 
+  /** Puts the right picture in the call: the camera, the camera with effects, or none. */
+  const syncVideo = useCallback(() => {
+    const s = localRef.current;
+    if (!s) return;
+    const cam = camRef.current, f = fxNow.current;
+    const withFx = !!cam && fxOn(f);
+    if (withFx) {
+      if (fxRef.current) fxRef.current.set(f, readBackgroundImage());
+      else fxRef.current = fxTrack(cam!, f, readBackgroundImage(), (what) => setError(what === "mask" ? tr("Couldn't load the masks.") : tr("Couldn't load the background, so it covers the whole picture.")));
+    }
+    const want = withFx ? fxRef.current!.track : cam;
+    const cur = s.getVideoTracks()[0] ?? null;
+    if (cur !== want) {
+      if (cur) s.removeTrack(cur);
+      if (want) s.addTrack(want);
+      links.current.forEach((l) => void l.videoSender?.replaceTrack(want));
+      setLocal(new MediaStream(s.getTracks()));
+    }
+    if (!withFx) { fxRef.current?.stop(); fxRef.current = null; }
+  }, []);
+
+  /** Chooses the background and mask for my camera; kept for the next call on this device. */
+  const setFx = useCallback((next: CallFx) => {
+    fxNow.current = next; setFxState(next); writeFx(next);
+    syncVideo();
+  }, [syncVideo]);
+
   const hush = useCallback((id: string) => setQuiet((q) => (q.has(id) ? q : new Set(q).add(id))), []);
 
   const leave = useCallback(() => {
@@ -193,6 +228,8 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     if (joinedRef.current) hush(callIdOf(joinedRef.current));
     askedAt.current.clear();
     Array.from(links.current.keys()).forEach(dropLink);
+    fxRef.current?.stop(); fxRef.current = null;
+    camRef.current?.stop(); camRef.current = null;
     localRef.current?.getTracks().forEach((t) => t.stop());
     localRef.current = null;
     setLocal(null);
@@ -218,10 +255,14 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
       return;
     }
     await loadIce();
+    const cam = stream.getVideoTracks()[0] ?? null;
+    if (cam) stream.removeTrack(cam);
+    camRef.current = cam;
     localRef.current = stream;
     setLocal(stream);
-    publish({ video: stream.getVideoTracks().length > 0, muted: false, since: Date.now(), id: t.id, to: t.to });
-  }, [loadIce, publish]);
+    syncVideo();
+    publish({ video: !!cam, muted: false, since: Date.now(), id: t.id, to: t.to });
+  }, [loadIce, publish, syncVideo]);
 
   /** Calls `userIds`. With `everyone` it is the board's open call, which anyone on the board can join; otherwise only they can. */
   const start = useCallback((video: boolean, userIds: string[], everyone: boolean) => {
@@ -258,23 +299,20 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     const j = joinedRef.current, s = localRef.current;
     if (!j || !s) return;
     if (j.video) {
-      s.getVideoTracks().forEach((t) => { t.stop(); s.removeTrack(t); });
-      links.current.forEach((l) => void l.videoSender?.replaceTrack(null));
-      setLocal(new MediaStream(s.getTracks()));
+      camRef.current?.stop(); camRef.current = null;
+      syncVideo();
       publish({ ...j, video: false });
       return;
     }
     try {
       const v = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } });
-      const track = v.getVideoTracks()[0];
-      s.addTrack(track);
-      links.current.forEach((l) => void l.videoSender?.replaceTrack(track));
-      setLocal(new MediaStream(s.getTracks()));
+      camRef.current = v.getVideoTracks()[0];
+      syncVideo();
       publish({ ...j, video: true });
     } catch {
       setError(tr("Allow the camera for this site to turn on video."));
     }
-  }, [publish]);
+  }, [publish, syncVideo]);
 
   // Leave cleanly when the page goes away.
   useEffect(() => {
@@ -307,6 +345,8 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     joined, local, remotes, inCall, error, setError, relay, join, leave, toggleMute, toggleVideo,
     /** True in a call only the people called can join. */
     chosen: !!joined && joinedId !== OPEN_CALL,
+    /** The background and mask on my camera. */
+    fx, setFx,
     start, invite, decline, hush, joinable, ringing, others, waiting, declined, askedAt,
   };
 }
@@ -326,16 +366,18 @@ function MediaView({ stream, kind, mirror, onBlocked }: { stream: MediaStream; k
   return <video ref={ref} autoPlay playsInline muted className={`h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />;
 }
 
-function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big }: {
+function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big, fill }: {
   name: string; label?: string; color: string; avatar?: string | null; stream: MediaStream | null; video: boolean; muted: boolean; mirror?: boolean; connecting?: boolean; big: boolean;
+  /** Takes all the room its cell gives it (the large view). */
+  fill?: boolean;
 }) {
   const hasVideo = video && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");
   return (
-    <div className={`relative shrink-0 overflow-hidden rounded-lg bg-slate-800 ${big ? "aspect-video w-full" : "h-20 w-28 sm:h-24 sm:w-36"}`}>
+    <div className={`relative overflow-hidden rounded-lg bg-slate-800 ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}>
       {hasVideo ? <MediaView stream={stream!} kind="video" mirror={mirror} /> : (
-        <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={big ? 56 : 36} /></div>
+        <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : 36} /></div>
       )}
-      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-[11px] text-white">
+      <div className={`absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-white ${fill ? "px-3 pb-2 text-sm" : "text-[11px]"}`}>
         {muted && <MicOff size={11} className="shrink-0 text-rose-300" />}
         <span className="truncate">{label ?? (connecting ? tr("{name} · connecting…", { name }) : name)}</span>
       </div>
@@ -544,33 +586,55 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   const [small, setSmall] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [adding, setAdding] = useState(false);
-  const now = useNow(!!call.joined && call.waiting.length > 0);
+  const [effects, setEffects] = useState(false);
   const onBlocked = useCallback(() => setBlocked(true), []);
+  /** The large view: the call over the board, with everyone in a grid. */
+  const [large, setLarge] = useState(false);
+  const now = useNow(!!call.joined && call.waiting.length > 0);
+  const inCallNow = !!call.joined;
+  useEffect(() => {
+    if (!large || !inCallNow) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setLarge(false); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [large, inCallNow]);
   if (!call.joined) return null;
   const j = call.joined;
   const count = call.remotes.length + 1;
-  const focus = call.remotes.length === 1 && !small;
+  // One other person gets a big tile, unless a panel is open and needs the room.
+  const focus = call.remotes.length === 1 && !small && !large && !adding && !effects;
+  const tiles = count + call.waiting.length;
+  const cols = large ? Math.min(tiles, tiles <= 2 ? 2 : Math.ceil(Math.sqrt(tiles))) : 0;
+  const open = (which: "adding" | "effects") => {
+    setSmall(false);
+    setAdding(which === "adding" && (small || !adding));
+    setEffects(which === "effects" && (small || !effects));
+  };
   return (
-    <div className="pointer-events-auto flex max-w-[calc(100vw-24px)] flex-col gap-2 rounded-xl bg-slate-900/95 p-2 text-white shadow-2xl sm:w-auto">
+    <div data-call-dock={large ? "large" : small ? "small" : "corner"}
+      className={`pointer-events-auto flex flex-col gap-2 bg-slate-900/95 p-2 text-white shadow-2xl ${large
+        ? "fixed inset-2 z-50 rounded-2xl sm:inset-6 sm:p-3"
+        : "max-w-[calc(100vw-24px)] rounded-xl sm:w-auto"}`}>
       {/* Everyone's sound, always playing, whatever is shown. */}
       {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" onBlocked={onBlocked} />)}
       {!small && (
-        <div className={`flex gap-2 ${focus ? "w-72 flex-col sm:w-80" : "max-w-[min(36rem,calc(100vw-40px))] overflow-x-auto"}`}>
+        <div className={large ? "grid min-h-0 flex-1 auto-rows-fr gap-2 max-sm:!grid-cols-1" : `flex gap-2 ${focus ? "w-72 flex-col sm:w-80" : "max-w-[min(36rem,calc(100vw-40px))] overflow-x-auto"}`}
+          style={large ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}>
           {call.remotes.map((r) => (
             <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
-              connecting={r.state !== "connected"} big={focus} />
+              connecting={r.state !== "connected"} big={focus} fill={large} />
           ))}
           {call.waiting.map((p) => {
             const st = waitState(call, p.userId, now);
             const first = p.name.split(" ")[0];
             return (
-              <div key={p.userId} className="shrink-0 opacity-60" data-call-waiting={st}>
+              <div key={p.userId} className={`opacity-60 ${large ? "min-h-0" : "shrink-0"}`} data-call-waiting={st}>
                 <Tile name={p.name} label={st === "declined" ? tr("{name} · declined", { name: first }) : st === "none" ? tr("{name} · no answer", { name: first }) : tr("{name} · calling…", { name: first })}
-                  color={p.color} avatar={p.avatar} stream={null} video={false} muted={false} big={false} />
+                  color={p.color} avatar={p.avatar} stream={null} video={false} muted={false} big={false} fill={large} />
               </div>
             );
           })}
-          <Tile name="You" color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} />
+          <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} fill={large} />
         </div>
       )}
       {call.remotes.length === 0 && !small && (
@@ -578,7 +642,12 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
           {call.chosen ? tr("Waiting for them to answer. Only the people called can join.") : tr("Waiting for others to join. Everyone on the board sees the call and can join.")}
         </p>
       )}
-      {adding && !small && <div className="rounded-lg bg-white/10 py-1"><AddPeople call={call} dark /></div>}
+      {(adding || effects) && !small && (
+        <div className={large ? "absolute bottom-16 right-3 z-10 max-h-[calc(100%-5rem)] overflow-y-auto rounded-xl bg-slate-900 p-1 shadow-2xl ring-1 ring-white/10" : "max-h-[calc(100dvh-17rem)] overflow-y-auto rounded-lg"}>
+          {adding && <div className="w-72 max-w-full rounded-lg bg-white/10 py-1"><AddPeople call={call} dark /></div>}
+          {effects && <CallEffectsPanel call={call} />}
+        </div>
+      )}
       {count > MESH_COMFORT && !small && <p className="px-1 text-xs text-amber-300">{tr("Calls work best with up to {MESH_COMFORT} people.", { MESH_COMFORT })}</p>}
       {!call.relay && call.remotes.some((r) => r.state === "failed") && !small && (
         <p className="px-1 text-xs text-amber-300">{tr("Couldn't connect to someone. Their network may block calls.")}</p>
@@ -598,11 +667,19 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         <button className={`rounded-full p-2 ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
           {j.video ? <Video size={16} /> : <VideoOff size={16} />}
         </button>
-        <button className={`rounded-full p-2 ${adding && !small ? "bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={tr("Add people to the call")} onClick={() => { setSmall(false); setAdding((a) => small || !a); }}>
+        <button className={`rounded-full p-2 ${effects && !small ? "bg-white/25" : fxOn(call.fx) ? "bg-emerald-600/70 hover:bg-emerald-600" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={tr("Backgrounds and masks")} onClick={() => open("effects")}>
+          <Sparkles size={16} />
+        </button>
+        <button className={`rounded-full p-2 ${adding && !small ? "bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={tr("Add people to the call")} onClick={() => open("adding")}>
           <UserPlus size={16} />
         </button>
-        <button className="rounded-full bg-white/5 p-2 text-slate-300 hover:bg-white/15" title={small ? tr("Show everyone") : tr("Make smaller")} onClick={() => setSmall((s) => !s)}>
-          {small ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
+        {!large && (
+          <button className="rounded-full bg-white/5 p-2 text-slate-300 hover:bg-white/15" title={small ? tr("Show everyone") : tr("Make smaller")} onClick={() => setSmall((v) => !v)}>
+            {small ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
+          </button>
+        )}
+        <button className={`rounded-full p-2 ${large ? "bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={large ? tr("Back to the corner") : tr("Large view")} onClick={() => { setSmall(false); setLarge((v) => !v); }}>
+          {large ? <Shrink size={16} /> : <Expand size={16} />}
         </button>
         <button className="rounded-full bg-rose-600 p-2 hover:bg-rose-500" title={tr("Leave call")} onClick={call.leave}><PhoneOff size={16} /></button>
       </div>
