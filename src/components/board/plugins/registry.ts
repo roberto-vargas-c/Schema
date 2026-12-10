@@ -92,12 +92,13 @@ export const PLUGINS: PluginInfo[] = [
   },
   {
     id: "swatches", name: "Color swatches", icon: Pipette, category: "materials", learnMore: "/extensions#color-swatches",
-    description: "Pull a palette from any picture, pick colors anywhere on the board with an eyedropper, and add them as swatches with HEX and RGB.",
+    description: "Pull a palette from any picture, pick colors anywhere on the board with an eyedropper, and add them as swatches with HEX and RGB. With AI, pull a picture's materials out as texture swatches and cut out its furniture.",
     points: [
       "The 5 to 8 main colors of a photo, render or sample, as a strip under it",
       "An eyedropper for anything on the board, with a magnifier on phones",
       "Every swatch shows its HEX and RGB; tap to copy",
       "Picked colors join the color menus as board colors",
+      "A picture's materials as texture swatches, and its furniture as cutouts",
     ],
   },
   {

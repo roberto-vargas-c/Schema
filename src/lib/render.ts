@@ -1,6 +1,7 @@
 import "server-only";
 import { FIDELITY, MAX_REFS, modelFor, styleById, type Fidelity } from "@/lib/board/render";
 import { fetchPublic, readLimited } from "@/lib/safeFetch";
+import type { StockPicture } from "@/lib/board/extract";
 
 // AI renders go through one of two image services, with the key kept on the server:
 //
@@ -344,4 +345,53 @@ export async function magnificKeyWorks(key: string): Promise<boolean> {
     last = String(res.status);
   }
   throw new RenderError(last === "unreachable" ? "Couldn't reach Magnific. Try again." : `Magnific couldn't check the key right now (error ${last}). Try again in a minute.`);
+}
+
+// ── Stock pictures ──────────────────────────────────────────────────────────
+
+// Previews are shown by the browser straight from Freepik's picture host: https only (http too for a stand-in service in tests).
+const WEB = process.env.MAGNIFIC_API_URL ? /^https?:\/\// : /^https:\/\//;
+type Resource = { id?: number; title?: string; url?: string; image?: { source?: { url?: string } }; author?: { name?: string } };
+
+/**
+ * Photos from Magnific's stock library (Freepik's) for a search phrase, best match first: for the Color swatches plug-in, which
+ * offers them as the picture of a material or an object found in a board's picture. Only photos anyone on a free license may
+ * use, without people, and nothing AI-generated is asked for by name. Searching uses no credits. Magnific only.
+ */
+export async function searchStock(term: string, c: Creds, limit = 8): Promise<StockPicture[]> {
+  if (c.provider !== "magnific") throw new RenderError("Stock pictures need Magnific. Connect your Magnific account in the AI render panel.", 503);
+  const q = new URLSearchParams({ term, limit: String(limit), order: "relevance" });
+  q.set("filters[content_type][photo]", "1");
+  q.set("filters[license][freemium]", "1");
+  q.set("filters[people][exclude]", "1");
+  let res: Response;
+  try {
+    res = await fetch(magnificUrl(`/v1/resources?${q}`), { headers: magnificHeaders(c.key), signal: AbortSignal.timeout(20_000) });
+  } catch {
+    throw new RenderError("Couldn't reach Magnific.");
+  }
+  if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
+  const out = (await res.json().catch(() => null)) as { data?: Resource[] } | null;
+  return (out?.data ?? []).flatMap((r) => {
+    const preview = r.image?.source?.url;
+    if (typeof r.id !== "number" || !preview || !WEB.test(preview)) return [];
+    return [{ id: r.id, title: (r.title ?? "").slice(0, 120), preview, author: (r.author?.name ?? "").slice(0, 80), page: /^https:\/\//.test(r.url ?? "") ? r.url! : "" }];
+  });
+}
+
+/** A stock photo downloaded through Magnific (which counts it as a download of the account's), at most 1200 px, as a data URI. */
+export async function downloadStock(id: number, c: Creds): Promise<string> {
+  if (c.provider !== "magnific") throw new RenderError("Stock pictures need Magnific. Connect your Magnific account in the AI render panel.", 503);
+  let res: Response;
+  try {
+    res = await fetch(magnificUrl(`/v1/resources/${id}/download?image_size=1200px`), { headers: magnificHeaders(c.key), signal: AbortSignal.timeout(30_000) });
+  } catch {
+    throw new RenderError("Couldn't reach Magnific.");
+  }
+  if (res.status === 403) throw new RenderError("This stock picture needs a Magnific plan the account doesn't have. Try another one.", 403);
+  if (res.status === 429) throw new RenderError("The Magnific account has reached its stock download limit. Try again later.", 429);
+  if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
+  const url = ((await res.json().catch(() => null)) as { data?: { url?: string } } | null)?.data?.url;
+  if (!url) throw new RenderError("Magnific didn't hand over that stock picture. Try another one.");
+  return inline(url);
 }

@@ -141,6 +141,12 @@ export interface PluginMeta {
   shotOf?: string;
   /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
+  /** Color swatches: on a material swatch whose sample was cropped from a picture on the board, that picture. */
+  sampleOf?: string;
+  /** Color swatches: an object cut out of a picture (and the name under it): what it is, and the picture it came from. */
+  cutout?: { name: string; of?: string };
+  /** Color swatches: the item shows a picture from the stock library (Freepik, through Magnific): its id there, author and page. */
+  stock?: { id: number; author: string; page: string };
   /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
   feeds?: "image" | "reference";
   /** On a table: the Google Sheets range its cells were read from, and when (ISO time), so it can be read again. */

@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { open } from "@/lib/auth/secretBox";
 import { connectorName } from "@/lib/mcp";
 import { recordUse } from "@/lib/usage";
+import { PER_HOUR, allowAi } from "@/lib/aiLimit";
 
 const item = z.object({ id: z.string().max(64), text: z.string().max(4000) });
 const body = z.discriminatedUnion("action", [
@@ -28,19 +29,6 @@ const body = z.discriminatedUnion("action", [
 ]);
 
 const MAX_CHARS = 100_000;
-const PER_HOUR = Number(process.env.AI_REQUESTS_PER_HOUR ?? 60);
-const recent = new Map<string, number[]>();
-
-/** Simple per-user limit, per server process. */
-function allow(userId: string) {
-  const now = Date.now();
-  const list = (recent.get(userId) ?? []).filter((t) => now - t < 3600_000);
-  if (list.length >= PER_HOUR) { recent.set(userId, list); return false; }
-  list.push(now);
-  recent.set(userId, list);
-  return true;
-}
-
 /** The workspace's MCP servers that are on and passed their last check, ready for the MCP connector. */
 async function askServers(workspaceId: string) {
   const rows = await db.mcpServer.findMany({ where: { workspaceId, enabled: true, lastError: null, checkedAt: { not: null } }, orderBy: { createdAt: "asc" } });
@@ -78,7 +66,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if ((b.action === "cluster" && items.length < 2) || (b.action === "summarize" && !items.length)) {
     return NextResponse.json({ error: b.action === "cluster" ? "Select at least two notes with text." : "Select items with text to summarize." }, { status: 400 });
   }
-  if (!allow(r.user.id)) return NextResponse.json({ error: `You've used AI ${PER_HOUR} times in the last hour. Try again later.` }, { status: 429 });
+  if (!allowAi(r.user.id)) return NextResponse.json({ error: `You've used AI ${PER_HOUR} times in the last hour. Try again later.` }, { status: 429 });
   await recordUse(`ai.${b.action}`, r.user.id);
 
   try {

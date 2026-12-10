@@ -108,6 +108,7 @@ const EXTENSIONS = (): Extension[] => [
       tr("An eyedropper with a magnifier, on a computer and on a phone"),
       tr("HEX and RGB on every swatch, copied with a tap"),
       tr("Picked colors join the board's color menus"),
+      tr("A picture's materials as texture swatches, and its furniture as cutouts"),
     ],
   },
   {

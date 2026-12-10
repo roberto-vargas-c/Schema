@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Copy, ImageIcon, Pipette, Plus, X } from "lucide-react";
+import { Copy, CornerUpLeft, ImageIcon, Pipette, Plus, X } from "lucide-react";
 import { extractPalette, hexText, rgbOf, rgbText, swatchStrip, type PaletteColor } from "@/lib/board/palette";
+import { sourcePicture } from "@/lib/board/extract";
 import { newId, type BoardElement, type ImageElement } from "@/lib/board/types";
 import { loadImage } from "../imageCache";
 import { copyText, rememberColors, useBoardColors } from "../boardColors";
 import { EyedropperLayer } from "../Eyedropper";
 import { PluginPanel, Section, type PluginContext } from "./shared";
+import { PictureFinds } from "./PictureFinds";
 import { tr, trn } from "@/lib/i18n";
 
 /** Longest side, in pixels, a picture is shrunk to before its colors are counted. */
@@ -56,13 +58,39 @@ function Chip({ hex, onCopy, onRemove, small }: { hex: string; onCopy: (text: st
   );
 }
 
+type Tab = "colors" | "materials" | "objects";
+
 /**
- * Color swatches plug-in: the dominant colors of a picture on the board, an eyedropper that picks colors from anywhere on the
- * board, and swatches (paint chips that show their HEX and RGB) placed from either. Picked colors also show in the board's
- * color pickers as "Board colors".
+ * Color swatches plug-in, in three tabs. Colors: the dominant colors of a picture on the board, an eyedropper that picks
+ * colors from anywhere on the board, and swatches (paint chips that show their HEX and RGB) placed from either; picked colors
+ * also show in the board's color pickers as "Board colors". Materials and Objects: what an AI sees in the picture, as texture
+ * swatches for the material board and as cutouts of its furniture (see PictureFinds).
  */
 export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: () => void }) {
   const image = ctx.selected.length === 1 && ctx.selected[0].type === "image" ? (ctx.selected[0] as ImageElement) : null;
+  const [tab, setTab] = useState<Tab>("colors");
+  // Whether the AI tabs can work here, asked when one is first opened.
+  const [ai, setAi] = useState<{ enabled: boolean; allowed: boolean; stock: boolean } | null>(null);
+  useEffect(() => {
+    if (tab === "colors" || ai) return;
+    let live = true;
+    const share = new URLSearchParams(window.location.search).get("share");
+    fetch(`/api/boards/${ctx.boardId}/extract${share ? `?share=${encodeURIComponent(share)}` : ""}`)
+      .then((r) => r.json()).then((d) => { if (live) setAi({ enabled: !!d.enabled, allowed: !!d.allowed, stock: !!d.stock }); })
+      .catch(() => { if (live) setAi({ enabled: true, allowed: true, stock: false }); }); // let the request itself say what is wrong
+    return () => { live = false; };
+  }, [tab, ai, ctx.boardId]);
+  // A swatch, sample or cutout that is selected leads back to the picture it was taken from.
+  // (captions grouped with a swatch know no picture themselves and go along with it)
+  const sources = ctx.selected.map((e) => sourcePicture(e, ctx.elements)).filter((x) => !!x);
+  const source = !image && sources.length > 0 && sources.every((x) => x.id === sources[0].id) ? sources[0] : null;
+  // The Materials and Objects tabs stay on a picture while something taken from it is selected (as right after adding it),
+  // and while nothing is (as while an item from it follows the pointer to be placed).
+  const current = image ?? (source as ImageElement | null);
+  const [lastId, setLastId] = useState<string | null>(null);
+  useEffect(() => { if (current) setLastId(current.id); }, [current]);
+  const last = !ctx.selected.length && lastId ? ctx.elements.find((e) => e.id === lastId && e.type === "image") : null;
+  const found = current ?? ((last as ImageElement | undefined) ?? null);
   const [count, setCount] = useState(6);
   const [palette, setPalette] = useState<{ of: string; colors: PaletteColor[] } | null>(null);
   const [reading, setReading] = useState(false);
@@ -117,6 +145,22 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
 
   return (
     <PluginPanel icon={Pipette} title={tr("Color swatches")} onClose={onClose}>
+      <div className="flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label={tr("What to take from the picture")}>
+        {([["colors", tr("Colors")], ["materials", tr("Materials")], ["objects", tr("Objects")]] as [Tab, string][]).map(([id, name]) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== "colors") setPicking(false); }}
+            className={`flex-1 rounded-md px-2 py-1 text-xs font-medium ${tab === id ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{name}</button>
+        ))}
+      </div>
+      {source && (
+        <div className="flex items-center gap-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
+          <span className="min-w-0 flex-1">{tr("Taken from a picture on this board.")}</span>
+          <button className="btn-outline shrink-0 px-2 py-1 text-xs" onClick={() => { ctx.select([source.id]); ctx.reveal([source]); }}>
+            <CornerUpLeft size={13} />{" "}{tr("Show the picture")}
+          </button>
+        </div>
+      )}
+      {tab !== "colors" && <PictureFinds ctx={ctx} image={found} tab={tab} status={ai} />}
+      {tab === "colors" && (<>
       <Section title={tr("From a picture")} hint={image ? tr("The picture's main colors, most used first. Tap a color to copy its HEX.") : tr("Select a picture on the board to see its main colors.")}>
         {image ? (
           <>
@@ -179,6 +223,8 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
           </>
         )}
       </Section>
+
+      </>)}
 
       {picking && (
         <EyedropperLayer onDone={() => setPicking(false)} onPick={(hex) => {
