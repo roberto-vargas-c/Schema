@@ -130,6 +130,10 @@ export interface PluginMeta {
   shotOf?: string;
   /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
+  /** Color swatches: on a material swatch whose sample was cropped from a picture on the board, that picture. */
+  sampleOf?: string;
+  /** Color swatches: an object cut out of a picture (and the name under it): what it is, and the picture it came from. */
+  cutout?: { name: string; of?: string };
   /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
   feeds?: "image" | "reference";
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */

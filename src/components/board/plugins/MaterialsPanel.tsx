@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from "react";
 import { ImagePlus, Palette, RefreshCw, Search, Tag } from "lucide-react";
-import { makeElement, newId, textureThumbUrl, textureUrl, type BoardElement, type ImageElement, type Material } from "@/lib/board/types";
+import { makeElement, textureThumbUrl, textureUrl, type BoardElement, type Material } from "@/lib/board/types";
+import { materialSwatch, nextMaterialCode } from "@/lib/board/extract";
 import { MATERIAL_CATEGORIES, MATERIAL_LIBRARY as EN_LIBRARY, type LibraryMaterial } from "@/lib/board/materialLibrary";
 import { PluginPanel, Section, boxOf, upsertTable, type PluginContext } from "./shared";
 import { tr, trn } from "@/lib/i18n";
@@ -11,10 +12,6 @@ import { tr, trn } from "@/lib/i18n";
 let localLibrary: LibraryMaterial[] | null = null;
 const libraryOf = () => (localLibrary ??= EN_LIBRARY.map((x) => ({ ...x, name: tr(x.name), finish: x.finish && tr(x.finish) })));
 
-const nextCode = (els: BoardElement[]) => {
-  const used = new Set(els.map((e) => e.meta?.material?.code));
-  for (let i = 1; ; i++) { const c = `M${String(i).padStart(2, "0")}`; if (!used.has(c)) return c; }
-};
 const costText = (m: Material) => (m.cost ? `${m.cost.toLocaleString()} /m²` : "");
 
 /** Rows of the finishes schedule: every material on the board and how many tags place it. */
@@ -51,25 +48,12 @@ export function MaterialsPanel({ ctx, onClose }: { ctx: PluginContext; onClose: 
   const addSwatch = async () => {
     setBusy(true);
     try {
-      const mat: Material = { ...m, code: nextCode(ctx.elements), name: m.name.trim() || tr("Material") };
-      const groupId = newId();
+      const mat: Material = { ...m, code: nextMaterialCode(ctx.elements), name: m.name.trim() || tr("Material") };
       // swatches keep to the size of the first one, so a material board stays even; the first is sized to the zoom
       const others = ctx.elements.filter((e) => e.meta?.material);
-      const S = others.length ? others[0].width : 220;
-      const k = S / 220;
-      let swatch: BoardElement;
       const src = photo ? await ctx.upload(photo, photo.name) : mat.texture ? textureUrl(mat.texture) : "";
       if (photo) delete mat.texture; // the photo is the sample now
-      if (src) {
-        swatch = makeElement("image", 0, 0, { width: S, height: S, fill: "transparent", stroke: "transparent", groupId, meta: { material: mat } });
-        (swatch as ImageElement).src = src;
-      } else {
-        swatch = makeElement("rect", 0, 0, { width: S, height: S, fill: mat.color, stroke: "#cbd5e1", text: "", groupId, meta: { material: mat } });
-      }
-      const lines = [`${mat.code} · ${mat.name}`, mat.finish, mat.supplier, costText(mat)].filter(Boolean) as string[];
-      const caption = makeElement("text", 0, S + 12 * k, {
-        width: S, height: lines.length * 22 * k + 8, fontSize: Math.round(15 * k), groupId, text: lines.join("\n"),
-      });
+      const [swatch, caption] = materialSwatch(mat, src, others.length ? others[0].width : 220);
       setPhoto(null);
       ctx.place([swatch, caption], {
         keepSize: others.length > 0,

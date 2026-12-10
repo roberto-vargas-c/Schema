@@ -123,6 +123,9 @@ html:has([data-page-loading]) .app-loader-tile { animation-play-state: running; 
   content: attr(data-placeholder); color: #94a3b8; float: left; height: 0; pointer-events: none;
 }
 
+/* Behind see-through pictures (cutouts in the Color swatches plug-in), so what is cut away shows. */
+.checker { background: repeating-conic-gradient(#e9edf2 0% 25%, #ffffff 0% 50%) 50% / 14px 14px; }
+
 /* ── Dark mode ───────────────────────────────────────────────────────────
    Light is the default. `html.dark` (set by ThemeToggle, remembered per browser) remaps the light
    surfaces, borders and greys used across the app; colored accents stay as they are. */
@@ -130,6 +133,7 @@ html.dark { color-scheme: dark; }
 html.dark body { background: #12171e; color: #e2e8f0; }
 html.dark .bg-white, html.dark .card, html.dark .input, html.dark .btn-outline { background-color: #1c232d; }
 html.dark .bg-slate-50 { background-color: #212934; }
+html.dark .checker { background-image: repeating-conic-gradient(#29323e 0% 25%, #1c232d 0% 50%); }
 html.dark .bg-slate-100 { background-color: #29323e; }
 html.dark .bg-slate-200 { background-color: #343e4c; }
 html.dark .bg-slate-300 { background-color: #475262; }

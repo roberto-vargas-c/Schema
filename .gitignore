@@ -11,3 +11,4 @@ public/pdf.worker.min.mjs
 .dev.vars
 public/vendor/
 public/mediapipe/wasm/
+public/mediapipe/vision_bundle.js

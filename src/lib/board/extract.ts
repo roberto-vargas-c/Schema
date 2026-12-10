@@ -1,0 +1,281 @@
+// Materials and objects found in a picture (the Color swatches plug-in): what the AI names and roughly boxes, the tile of a
+// material that is cropped from the picture, the cleaned-up mask of an object cut out of it, and the items both become on the
+// board. Kept free of React and the DOM so it can be tested with node --test.
+import { makeElement, newId, type BoardElement, type ImageElement, type Material } from "./types";
+import { hexOf, type RGB } from "./palette";
+
+/** A part of a picture, in fractions of its width and height (0–1), from its top left corner. */
+export type Box = { x: number; y: number; width: number; height: number };
+/** A material seen in a picture: what it is, and a box around a part of the picture that shows it. */
+export type FoundMaterial = { name: string; finish: string; box: Box };
+/** A piece of furniture or an object in a picture: its name, the box around it, and a point that is on it. */
+export type FoundObject = { name: string; box: Box; point: { x: number; y: number } };
+export type Found = { materials: FoundMaterial[]; objects: FoundObject[] };
+
+export const MAX_MATERIALS = 8;
+export const MAX_OBJECTS = 12;
+/** Longest side, in pixels, of the picture sent to be looked at (more adds cost and no detail the model uses). */
+export const LOOK_MAX_SIDE = 1568;
+
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+const label = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
+
+/** A box from [x0, y0, x1, y1] in thousandths of the picture; null when it isn't one or is too small to use. */
+function boxOf(v: unknown, least: number): Box | null {
+  if (!Array.isArray(v) || v.length !== 4) return null;
+  const [a, b, c, d] = v.map((n) => clamp01(num(n) / 1000));
+  if ([a, b, c, d].some(Number.isNaN)) return null;
+  const x = Math.min(a, c), y = Math.min(b, d), width = Math.abs(c - a), height = Math.abs(d - b);
+  return width >= least && height >= least ? { x, y, width, height } : null;
+}
+
+/**
+ * What the model answered, made safe to use: boxes inside the picture and big enough to crop, names trimmed, each material
+ * once (by name and finish), at most MAX_MATERIALS and MAX_OBJECTS. A point that is not inside its object's box becomes the
+ * box's middle.
+ */
+export function cleanFound(raw: unknown): Found {
+  const r = (raw ?? {}) as { materials?: unknown; objects?: unknown };
+  const materials: FoundMaterial[] = [];
+  const seen = new Set<string>();
+  for (const m of Array.isArray(r.materials) ? r.materials : []) {
+    const name = label(m?.name, 60), finish = label(m?.finish, 60), box = boxOf(m?.box, 0.03);
+    const key = `${name}|${finish}`.toLowerCase();
+    if (!name || !box || seen.has(key)) continue;
+    seen.add(key);
+    materials.push({ name, finish, box });
+    if (materials.length >= MAX_MATERIALS) break;
+  }
+  const objects: FoundObject[] = [];
+  for (const o of Array.isArray(r.objects) ? r.objects : []) {
+    const name = label(o?.name, 60), box = boxOf(o?.box, 0.02);
+    if (!name || !box) continue;
+    const p = Array.isArray(o?.point) && o.point.length === 2 ? { x: num(o.point[0]) / 1000, y: num(o.point[1]) / 1000 } : null;
+    const inside = p && p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height;
+    objects.push({ name, box, point: inside ? p! : { x: box.x + box.width / 2, y: box.y + box.height / 2 } });
+    if (objects.length >= MAX_OBJECTS) break;
+  }
+  return { materials, objects };
+}
+
+// ── A material's tile ──
+
+/** A square of the picture, in pixels. */
+export type Tile = { x: number; y: number; side: number };
+
+/**
+ * The most even square inside `box` of a picture given as RGBA bytes: the tile that best shows a material on its own, without
+ * the edge of the next surface, a shadow line or a highlight across it. The model's box is rough, so the tile is searched for
+ * inside it: squares of two sizes are slid over the box and each is scored by how much its sixteen parts differ in average
+ * color (a wood grain or a weave differs little from part to part; a tile that crosses onto the wall differs a lot). The
+ * larger square wins unless the smaller one is clearly more even. The picture should be small (a few hundred pixels a side).
+ */
+export function bestTile(rgba: ArrayLike<number>, width: number, height: number, box: Box): Tile {
+  const bx = Math.max(0, Math.floor(box.x * width)), by = Math.max(0, Math.floor(box.y * height));
+  const bw = Math.max(1, Math.min(width - bx, Math.round(box.width * width))), bh = Math.max(1, Math.min(height - by, Math.round(box.height * height)));
+  const full = Math.max(1, Math.min(bw, bh));
+  // Sums of each channel over any rectangle in one step (an integral image of the box).
+  const W = bw + 1;
+  const sum = [0, 1, 2].map(() => new Float64Array(W * (bh + 1)));
+  for (let y = 0; y < bh; y++) {
+    const row = [0, 0, 0];
+    for (let x = 0; x < bw; x++) {
+      const i = ((by + y) * width + bx + x) * 4;
+      for (let c = 0; c < 3; c++) { row[c] += rgba[i + c]; sum[c][(y + 1) * W + x + 1] = sum[c][y * W + x + 1] + row[c]; }
+    }
+  }
+  const mean = (c: number, x0: number, y0: number, x1: number, y1: number) =>
+    (sum[c][y1 * W + x1] - sum[c][y0 * W + x1] - sum[c][y1 * W + x0] + sum[c][y0 * W + x0]) / Math.max(1, (x1 - x0) * (y1 - y0));
+  /** How much the sixteen parts of a square differ in average color (0 for one flat color). */
+  const unevenness = (x: number, y: number, s: number) => {
+    const parts: number[][] = [];
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+      const x0 = x + Math.floor((i * s) / 4), x1 = x + Math.floor(((i + 1) * s) / 4), y0 = y + Math.floor((j * s) / 4), y1 = y + Math.floor(((j + 1) * s) / 4);
+      parts.push([0, 1, 2].map((c) => mean(c, x0, y0, Math.max(x0 + 1, x1), Math.max(y0 + 1, y1))));
+    }
+    const avg = [0, 1, 2].map((c) => parts.reduce((n, p) => n + p[c], 0) / parts.length);
+    return Math.sqrt(parts.reduce((n, p) => n + (p[0] - avg[0]) ** 2 + (p[1] - avg[1]) ** 2 + (p[2] - avg[2]) ** 2, 0) / parts.length);
+  };
+  let best = { x: 0, y: 0, side: full, score: Infinity };
+  for (const [share, handicap] of [[1, 0], [0.6, 3]] as const) {
+    const s = Math.max(Math.min(full, 8), Math.round(full * share));
+    const step = Math.max(1, Math.floor(s / 6));
+    const cx = (bw - s) / 2, cy = (bh - s) / 2;
+    for (let y = 0; y + s <= bh; y += step) for (let x = 0; x + s <= bw; x += step) {
+      // a little pull to the middle of the box, where the model was pointing, to settle near-ties
+      const score = unevenness(x, y, s) + handicap + (Math.hypot(x - cx, y - cy) / Math.max(1, Math.hypot(bw, bh))) * 2;
+      if (score < best.score) best = { x, y, side: s, score };
+    }
+  }
+  return { x: bx + best.x, y: by + best.y, side: best.side };
+}
+
+/** The average color of RGBA pixels (a tile's), as "#a1b2c3"; see-through pixels are left out. */
+export function averageHex(rgba: ArrayLike<number>): string {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i + 3] < 128) continue;
+    r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; n++;
+  }
+  return hexOf((n ? [r / n, g / n, b / n] : [148, 163, 184]) as RGB);
+}
+
+// ── An object's mask ──
+
+/** The part of a picture cropped to cut an object out: its box and a margin around it, kept inside the picture (pixels). */
+export function cropAround(box: Box, width: number, height: number, margin = 0.15) {
+  const mx = box.width * width * margin, my = box.height * height * margin;
+  const x = Math.max(0, Math.floor(box.x * width - mx)), y = Math.max(0, Math.floor(box.y * height - my));
+  const x1 = Math.min(width, Math.ceil((box.x + box.width) * width + mx)), y1 = Math.min(height, Math.ceil((box.y + box.height) * height + my));
+  return { x, y, width: Math.max(1, x1 - x), height: Math.max(1, y1 - y) };
+}
+
+/**
+ * The hints the cut-out model gets for an object, in fractions of the crop: a loop around its box (as someone would circle
+ * it) and the point that is on it.
+ */
+export function hintsFor(o: FoundObject, crop: { x: number; y: number; width: number; height: number }, width: number, height: number) {
+  const nx = (v: number) => Math.max(0.001, Math.min(0.999, (v * width - crop.x) / crop.width));
+  const ny = (v: number) => Math.max(0.001, Math.min(0.999, (v * height - crop.y) / crop.height));
+  const { x, y, width: w, height: h } = o.box;
+  const loop: { x: number; y: number }[] = [];
+  const N = 12;
+  for (let i = 0; i <= N; i++) loop.push({ x: nx(x + (w * i) / N), y: ny(y) });
+  for (let i = 1; i <= N; i++) loop.push({ x: nx(x + w), y: ny(y + (h * i) / N) });
+  for (let i = 1; i <= N; i++) loop.push({ x: nx(x + w - (w * i) / N), y: ny(y + h) });
+  for (let i = 1; i <= N; i++) loop.push({ x: nx(x), y: ny(y + h - (h * i) / N) });
+  return { loop, point: { x: nx(o.point.x), y: ny(o.point.y) } };
+}
+
+/**
+ * A cut-out model's mask (how sure it is of every pixel, 0–1) turned into the cutout's see-through channel: sure pixels solid,
+ * unsure ones gone, a soft step between so edges aren't jagged; and specks away from the object dropped (only pieces at least
+ * a twentieth the size of the biggest piece stay). Returns the alpha bytes, the box of what is left (null for nothing) and the
+ * share of the mask it covers.
+ */
+export function shapeMask(mask: ArrayLike<number>, width: number, height: number) {
+  const n = width * height;
+  const alpha = new Uint8ClampedArray(n);
+  for (let i = 0; i < n; i++) {
+    const t = Math.max(0, Math.min(1, (mask[i] - 0.3) / 0.4));
+    alpha[i] = Math.round(t * t * (3 - 2 * t) * 255);
+  }
+  // Pieces: pixels at least half solid that touch side to side.
+  const piece = new Int32Array(n);
+  const sizes: number[] = [0];
+  const stack = new Int32Array(n);
+  for (let s = 0; s < n; s++) {
+    if (alpha[s] < 128 || piece[s]) continue;
+    const id = sizes.length;
+    let top = 0, size = 0;
+    stack[top++] = s; piece[s] = id;
+    while (top) {
+      const i = stack[--top];
+      size++;
+      const x = i % width;
+      if (x > 0 && alpha[i - 1] >= 128 && !piece[i - 1]) { piece[i - 1] = id; stack[top++] = i - 1; }
+      if (x < width - 1 && alpha[i + 1] >= 128 && !piece[i + 1]) { piece[i + 1] = id; stack[top++] = i + 1; }
+      if (i >= width && alpha[i - width] >= 128 && !piece[i - width]) { piece[i - width] = id; stack[top++] = i - width; }
+      if (i + width < n && alpha[i + width] >= 128 && !piece[i + width]) { piece[i + width] = id; stack[top++] = i + width; }
+    }
+    sizes.push(size);
+  }
+  const keep = Math.max(...sizes) / 20;
+  // A pixel stays when it belongs to a kept piece, or is the soft edge next to one.
+  const kept = (i: number) => piece[i] > 0 && sizes[piece[i]] >= keep;
+  let x0 = width, y0 = height, x1 = -1, y1 = -1, solid = 0;
+  for (let i = 0; i < n; i++) {
+    if (!alpha[i]) continue;
+    const x = i % width, y = (i - x) / width;
+    const stays = piece[i] ? kept(i)
+      : (x > 0 && kept(i - 1)) || (x < width - 1 && kept(i + 1)) || (y > 0 && kept(i - width)) || (y < height - 1 && kept(i + width));
+    if (!stays) { alpha[i] = 0; continue; }
+    if (alpha[i] >= 128) solid++;
+    if (alpha[i] >= 26) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  return { alpha, box: x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, cover: solid / Math.max(1, n) };
+}
+
+/** Whether a shaped mask is worth using: it holds a real part of the crop, and not all of it (which is the crop, uncut). */
+export const maskUsable = (m: { box: unknown; cover: number }) => !!m.box && m.cover >= 0.04 && m.cover <= 0.97;
+
+// ── On the board ──
+
+/** The next free material code on a board: M01, M02… */
+export function nextMaterialCode(els: BoardElement[], taken: string[] = []) {
+  const used = new Set([...els.map((e) => e.meta?.material?.code), ...taken]);
+  for (let i = 1; ; i++) { const c = `M${String(i).padStart(2, "0")}`; if (!used.has(c)) return c; }
+}
+
+/** A material swatch's caption lines: its code and name, then finish, supplier and cost when it has them. */
+export const materialCaption = (m: Material) =>
+  [`${m.code} · ${m.name}`, m.finish, m.supplier, m.cost ? `${m.cost.toLocaleString()} /m²` : ""].filter(Boolean) as string[];
+
+/**
+ * A material swatch as the Material board plug-in makes them, at (0, 0): a square `side` wide showing a picture (`src`) or,
+ * without one, the material's color, and a caption under it, grouped. `of` is the picture a sample was cropped from.
+ */
+export function materialSwatch(mat: Material, src: string, side = 220, opts: { of?: string; groupId?: string; z?: number } = {}): BoardElement[] {
+  const groupId = opts.groupId ?? newId();
+  const k = side / 220;
+  const meta = { material: mat, ...(opts.of ? { sampleOf: opts.of } : {}) };
+  const z = opts.z ?? Date.now();
+  let swatch: BoardElement;
+  if (src) {
+    swatch = makeElement("image", 0, 0, { width: side, height: side, fill: "transparent", stroke: "transparent", groupId, z, meta });
+    (swatch as ImageElement).src = src;
+  } else {
+    swatch = makeElement("rect", 0, 0, { width: side, height: side, fill: mat.color, stroke: "#cbd5e1", text: "", groupId, z, meta });
+  }
+  const lines = materialCaption(mat);
+  const caption = makeElement("text", 0, side + 12 * k, {
+    width: side, height: lines.length * 22 * k + 8, fontSize: Math.round(15 * k), groupId, z: z + 1, text: lines.join("\n"),
+  });
+  return [swatch, caption];
+}
+
+/**
+ * An object cut out of a picture, at (0, 0): the cutout (a see-through PNG at `src`) `width` × `height` and its name under
+ * it, grouped. It remembers its name and the picture it came from. `fontSize` is the name's, so cutouts of one picture can
+ * share a size; without it the name is sized to the cutout.
+ */
+export function cutoutItems(name: string, src: string, width: number, height: number, opts: { of?: string; groupId?: string; z?: number; fontSize?: number } = {}): BoardElement[] {
+  const groupId = opts.groupId ?? newId();
+  const z = opts.z ?? Date.now();
+  const meta = { cutout: { name, ...(opts.of ? { of: opts.of } : {}) } };
+  const pic = makeElement("image", 0, 0, { width, height, fill: "transparent", stroke: "transparent", groupId, z, meta }) as ImageElement;
+  pic.src = src;
+  const fontSize = Math.max(4, Math.round((opts.fontSize ?? Math.max(width, height) * 0.06) * 10) / 10);
+  // wide enough for the name on one line (about 0.6 of the font size a letter, and the 10 units of padding text has each side)
+  const w = Math.max(width, name.length * fontSize * 0.6 + 22);
+  const caption = makeElement("text", (width - w) / 2, height + fontSize * 0.6, {
+    width: w, height: fontSize * 1.5 + 8, fontSize, align: "center", groupId, z: z + 1, text: name, meta,
+  });
+  return [pic, caption];
+}
+
+/**
+ * Groups of items (each from (0, 0), like materialSwatch's) set out in rows from (x, y), left to right, wrapping after
+ * `maxWidth`; rows are as tall as their tallest group.
+ */
+export function flowGroups(groups: BoardElement[][], x: number, y: number, maxWidth: number, gap: number): BoardElement[] {
+  const out: BoardElement[] = [];
+  let cx = 0, cy = 0, rowH = 0;
+  for (const g of groups) {
+    const w = Math.max(...g.map((e) => e.x + e.width)) - Math.min(0, ...g.map((e) => e.x));
+    const h = Math.max(...g.map((e) => e.y + e.height));
+    const left = -Math.min(0, ...g.map((e) => e.x));
+    if (cx > 0 && cx + w > maxWidth) { cx = 0; cy += rowH + gap; rowH = 0; }
+    for (const e of g) out.push({ ...e, x: x + cx + left + e.x, y: y + cy + e.y } as BoardElement);
+    cx += w + gap;
+    rowH = Math.max(rowH, h);
+  }
+  return out;
+}
+
+/** The picture an item was taken from (a color swatch, a material sample or a cutout), if it is still on the board. */
+export function sourcePicture(el: BoardElement, elements: BoardElement[]): BoardElement | null {
+  const id = el.meta?.cutout?.of ?? el.meta?.sampleOf ?? el.meta?.swatch?.of;
+  return (id && elements.find((e) => e.id === id && e.type === "image")) || null;
+}
