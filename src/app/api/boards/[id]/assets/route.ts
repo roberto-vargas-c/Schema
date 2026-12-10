@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { UPLOAD_MAX_BYTES, IMAGE_TYPES, VIDEO_TYPES, mediaBucket } from "@/lib/media";
+import { IMAGE_TYPES, VIDEO_TYPES, mediaBucket, uploadLimit } from "@/lib/media";
 import { PIECE_BYTES, createDbAsset } from "@/lib/assetBytes";
 import { EMBED_MIME } from "@/lib/board/htmlEmbed";
 
@@ -22,12 +22,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!r?.access.canEdit) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
 
   const ctype = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const bucket = mediaBucket();
   let type: string, size: number, body: ReadableStream | null = null, bytes: ArrayBuffer | null = null;
   if (ctype === "multipart/form-data") {
     const file = (await req.formData()).get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "No file" }, { status: 400 });
     type = typeOf((file.type || "application/octet-stream").toLowerCase()); size = file.size;
-    if (size <= UPLOAD_MAX_BYTES) bytes = await file.arrayBuffer();
+    if (size <= uploadLimit(type, !!bucket)) bytes = await file.arrayBuffer();
   } else {
     type = typeOf(ctype || "application/octet-stream");
     size = Number(req.headers.get("content-length") ?? NaN);
@@ -35,8 +36,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     body = req.body;
   }
 
-  const bucket = mediaBucket();
-  const limit = UPLOAD_MAX_BYTES;
+  // 3D models may be larger than other files where there is object storage (see uploadLimit).
+  const limit = uploadLimit(type, !!bucket);
   if (size > limit) return NextResponse.json({ error: `Files must be under ${mb(limit)}` }, { status: 413 });
 
   const aid = randomBytes(16).toString("hex");

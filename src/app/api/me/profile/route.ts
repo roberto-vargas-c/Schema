@@ -14,6 +14,6 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the form" }, { status: 400 });
-  await db.user.update({ where: { id: user.id }, data: parsed.data });
+  await db.user.update({ where: { id: user.id }, data: parsed.data, select: { id: true } });
   return NextResponse.json({ ok: true });
 }

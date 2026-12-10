@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { currentUser } from "@/lib/session";
 import { isSuperAdmin } from "@/lib/superAdmin";
 import { loadAdminStats, type Point, type RecentSort, type Row } from "@/lib/adminStats";
+import { DB_USD_PER_GB, R2_USD_PER_GB, costOf, dbBytesOf, usd } from "@/lib/storageCost";
 
 /**
  * The super-admin stats page: how many people use Schema and how. Linked from nowhere, and "Not found" for everyone but the
@@ -116,6 +117,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const s = await loadAdminStats(sort);
   const t = s.totals;
   const c = s.connections;
+  const pp = s.storage.perPerson;
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 p-4 sm:p-6">
@@ -257,6 +259,46 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             </div>
           </div>
           <Bars title="Largest tables (with indexes)" rows={s.storage.tables} format={bytes} />
+        </div>
+      </Section>
+
+      <Section title="Storage per person"
+        note={`What each person keeps and what it costs a month at list prices: Postgres at $${DB_USD_PER_GB} per GB, R2 at $${R2_USD_PER_GB} per GB, before either free allowance. A board, its version history and its files count for whoever created it.`}>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Tile label="Average person" value={`${usd(pp.avgUsd)} / month`} note={`${bytes(pp.avgDb)} in Postgres, ${bytes(pp.avgR2)} in R2`} />
+          <Tile label="Middle person" value={`${usd(pp.medianUsd)} / month`} note="Half of the accounts cost less" />
+          <Tile label="Everyone" value={`${usd(pp.usd)} / month`} note={`${fmt(pp.people)} accounts, ${bytes(pp.db)} + ${bytes(pp.r2)}`} />
+          <Tile label="Costliest person" value={`${usd(pp.top[0] ? costOf(pp.top[0]) : 0)} / month`} note={pp.top[0] ? pp.top[0].name : "Nobody keeps anything yet"} />
+        </div>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Bars title="Where Postgres bytes go" format={bytes} rows={[
+            { label: "Version history", v: pp.parts.versions }, { label: "Boards", v: pp.parts.boards },
+            { label: "Files and previews", v: pp.parts.dbFiles }, { label: "Avatars, voice notes", v: pp.parts.other },
+          ].sort((a, b) => b.v - a.v)} />
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-slate-500">
+                <tr>
+                  <th className="px-3 py-2">Keeps the most</th><th className="px-3 text-right">Boards</th><th className="px-3 text-right">Files</th>
+                  <th className="px-3 text-right">Postgres</th><th className="px-3 text-right">of it history</th><th className="px-3 text-right">R2</th><th className="px-3 text-right">Per month</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pp.top.map((u) => (
+                  <tr key={u.id}>
+                    <td className="whitespace-nowrap px-3 py-1.5" title={u.email}>{u.name}</td>
+                    <td className="px-3 text-right tabular-nums">{fmt(u.boards)}</td>
+                    <td className="px-3 text-right tabular-nums">{fmt(u.files)}</td>
+                    <td className="whitespace-nowrap px-3 text-right tabular-nums">{bytes(dbBytesOf(u))}</td>
+                    <td className="whitespace-nowrap px-3 text-right tabular-nums">{bytes(u.versionBytes)}</td>
+                    <td className="whitespace-nowrap px-3 text-right tabular-nums">{bytes(u.r2Bytes)}</td>
+                    <td className="whitespace-nowrap px-3 text-right tabular-nums">{usd(costOf(u))}</td>
+                  </tr>
+                ))}
+                {pp.top.length === 0 && <tr><td className="px-3 py-2 text-slate-500" colSpan={7}>Nothing yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
         </div>
       </Section>
 

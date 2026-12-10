@@ -7,7 +7,7 @@ import { aiEnabled } from "@/lib/ai";
 import { gifSearchEnabled } from "@/lib/gifSearch";
 import { boardAccessForUser, memberScope, visibleFoldersWhere } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
-import { UPLOAD_MAX_BYTES, mediaBucket } from "@/lib/media";
+import { MODEL_TYPES, UPLOAD_MAX_BYTES, mediaBucket, uploadLimit } from "@/lib/media";
 import { addedPlugins, pinnedShown } from "@/components/board/plugins/registry";
 import { rememberWorkspace } from "@/lib/lastWorkspace";
 import { RememberWorkspace } from "@/components/RememberWorkspace";
@@ -80,7 +80,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
         tips={isMember && access.canEdit && asOnboarding(pins?.onboarding) !== "done"}
         embedOrigin={process.env.EMBED_ORIGIN ?? ""}
-        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket() }}
+        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket(), modelMaxBytes: uploadLimit(MODEL_TYPES[0], !!mediaBucket()) }}
         details={isMember ? {
           folderId: board.folderId, createdBy: creator?.name ?? null,
           createdAt: board.createdAt.toISOString(), updatedAt: board.updatedAt.toISOString(),

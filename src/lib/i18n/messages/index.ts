@@ -4,8 +4,9 @@ import { APP } from "./app";
 import { CATALOG } from "./catalog";
 import { LANDING } from "./landing";
 import { MATERIALS } from "./materials";
+import { MODELS } from "./models";
 import { TEMPLATES } from "./templates";
 
 export type Catalog = Record<string, readonly [de: string, es: string]>;
 
-export const MESSAGES: Catalog = { ...MATERIALS, ...TEMPLATES, ...CATALOG, ...LANDING, ...APP };
+export const MESSAGES: Catalog = { ...MATERIALS, ...TEMPLATES, ...CATALOG, ...LANDING, ...MODELS, ...APP };

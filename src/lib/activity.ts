@@ -20,7 +20,7 @@ export async function touchSeen(user: { id: string; lastSeenAt: Date | null }) {
   const now = new Date();
   if (!shouldTouch(user.lastSeenAt, now)) return;
   try {
-    await db.user.update({ where: { id: user.id }, data: { lastSeenAt: now } });
+    await db.user.update({ where: { id: user.id }, data: { lastSeenAt: now }, select: { id: true } });
     if (!user.lastSeenAt || utcDay(user.lastSeenAt).getTime() !== utcDay(now).getTime()) {
       await db.activeDay.createMany({ data: [{ userId: user.id, day: utcDay(now) }], skipDuplicates: true });
     }

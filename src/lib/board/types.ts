@@ -24,10 +24,12 @@ export type ElementType =
   | "shape" // extra diagram shapes (triangle, cylinder, …)
   | "embed" // link / video / Figma etc.
   | "video" // uploaded video file
+  | "model" // uploaded 3D model (Rhino, glTF, OBJ, IFC…), turned and zoomed in place (see models.ts)
   | "sticker" // sticker art or a big emoji
   | "doc" // rich-text document; its content is the Y.XmlFragment docFragment(id)
   | "folder" // a folder of files people can open and download
-  | "calendar"; // a month or week; items dropped on a day belong to it (see calendar.ts)
+  | "calendar" // a month or week; items dropped on a day belong to it (see calendar.ts)
+  | "gen"; // an AI image node: what is connected to it goes in, the pictures it makes show on it (see gen.ts)
 
 export interface BaseElement {
   id: string;
@@ -123,8 +125,13 @@ export interface PluginMeta {
   render?: { kind: "render" | "variation" | "edit" | "upscale"; prompt: string; style?: string; of?: string };
   /** When this sheet's markup was last sent to Keystone (ISO time). */
   sentToKeystone?: string;
+  /** A picture taken of the board with the screenshot tool, or of a 3D model's view from inside its viewer (`shotOf`: the model item it shows). */
+  shot?: boolean;
+  shotOf?: string;
   /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
+  /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
+  feeds?: "image" | "reference";
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
   day?: { cal: string; date: string; dx: number; dy: number };
 }
@@ -272,6 +279,34 @@ export interface CalendarElement extends BaseElement {
 /** An item added to a Google calendar: the event, and the day and title it was given (sent again when they change). */
 export type GoogleSent = { event: string; date: string; title: string };
 
+/** A picture an AI image node made: one of the board's own files, its size in pixels, and how it was made. */
+export type GenPicture = { src: string; w: number; h: number; kind?: "variation" | "upscale" };
+
+/**
+ * An AI image node. The pictures, videos and notes joined to it by connectors are what it works from (see genInputs in gen.ts);
+ * the pictures it has made are kept on it, one of them shown big. `text` holds its own words for the prompt.
+ */
+export interface GenElement extends BaseElement {
+  type: "gen";
+  pictures: GenPicture[];
+  /** Which picture is shown big (and goes on when another node is fed from this one). */
+  shown: number;
+  /** A look from RENDER_STYLES; none when missing. */
+  style?: string;
+  /** A model from RENDER_MODELS; the default when missing. */
+  model?: string;
+  /** How closely to follow the picture it works from; balanced when missing. */
+  fidelity?: "exact" | "balanced" | "free";
+  /** Pictures a run makes (1 to 4); 4 when missing. */
+  count?: number;
+  /** Shape of the pictures ("16:9") when it has no picture to work from; square when missing. */
+  aspect?: string;
+  /** Set while someone's run is on its way, so everyone sees it working: who, and when it started (ms). */
+  busy?: { by: string; at: number };
+  /** The whole prompt of the last run (the notes joined to it and its own words). */
+  made?: string;
+}
+
 export interface VideoElement extends BaseElement {
   type: "video";
   src: string;
@@ -281,6 +316,26 @@ export interface VideoElement extends BaseElement {
   crop?: { x: number; y: number; width: number; height: number };
   /** Part of the video that plays, in seconds from its start. The file itself is never cut. */
   trim?: { start: number; end: number };
+}
+
+/**
+ * A 3D model file (see ./models): the board draws its `poster`, a picture of the model, until someone opens it to turn it.
+ * The file is only downloaded then.
+ */
+export interface ModelElement extends BaseElement {
+  type: "model";
+  /** The model file (an /api/assets/ address). */
+  src: string;
+  name: string;
+  format: import("./models").ModelFormat;
+  /** Bytes. */
+  size?: number;
+  /** A picture of the model with a see-through background (an /api/assets/ address). */
+  poster?: string;
+  /** The view the poster shows, which the viewer opens with; the whole model from the front left when missing. */
+  view?: import("./models").ModelView;
+  /** Its layers, as found when it was added (for the board's text and search; the viewer reads them from the file). */
+  layers?: string[];
 }
 
 /** Dimension (2 points) or area (polygon) measurement; points are relative to x,y like pen strokes. */
@@ -358,7 +413,8 @@ export const runsOnBoard = (el: BoardElement): boolean =>
 
 export type BoardElement =
   | BaseElement | ConnectorElement | PenElement | ImageElement | MeasureElement | SymbolElement
-  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | StickerElement | DocElement | WallElement | FolderElement | CalendarElement;
+  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | ModelElement | StickerElement | DocElement | WallElement | FolderElement | CalendarElement
+  | GenElement;
 
 /** Wall drawn as a polyline (older walls are plain rotated rectangles without points). */
 export interface WallElement extends BaseElement {
@@ -428,6 +484,8 @@ export function makeElement(type: ElementType, x: number, y: number, extra: Part
     }
     case "embed":
       return { ...base, width: 360, height: 120, fill: "#ffffff", stroke: "#cbd5e1", url: "", ...extra } as EmbedElement;
+    case "gen":
+      return { ...base, width: 360, height: 314, fill: "#ffffff", stroke: "#6d5cf0", text: "", pictures: [], shown: 0, ...extra } as GenElement;
     default:
       return { ...base, ...extra } as BaseElement;
   }

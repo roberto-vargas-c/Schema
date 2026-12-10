@@ -1,13 +1,19 @@
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { IMAGE_TYPES, VIDEO_TYPES, mediaBucket, parseRange } from "@/lib/media";
+import { IMAGE_TYPES, VIDEO_TYPES, MODEL_TYPES, mediaBucket, parseRange } from "@/lib/media";
 import { storedLength, streamBytes } from "@/lib/assetBytes";
+import { edgeCached } from "@/lib/edgeCache";
 
 /**
  * Shown on the board; anything else (PDF originals, documents, HTML, SVG, scripts, archives…) is only ever downloaded, which needs edit access.
  * PDFs are shown as their rendered pages, so the original file is a download too.
  */
 const INLINE = new Set([...IMAGE_TYPES, ...VIDEO_TYPES]);
+/**
+ * 3D models are shown on the board too: its viewer fetches the file and draws it, for viewers as well as editors. The
+ * browser never gets them as something it would open itself (they go out as plain bytes, not to be sniffed).
+ */
+const VIEWED = new Set([...INLINE, ...MODEL_TYPES]);
 
 /** File extensions for downloads whose name doesn't carry one. */
 const EXT: Record<string, string> = {
@@ -24,14 +30,19 @@ async function canDownload(aid: string, ownerBoard: string, shownOn: string | nu
   if (owner?.access.canEdit) return true;
   if (!shownOn || shownOn === ownerBoard) return false;
   const here = await boardAndAccess(shownOn, share);
-  return !!here?.access.canEdit && !!here.board.content && Buffer.from(here.board.content).includes(aid);
+  if (!here?.access.canEdit) return false;
+  // Looked for inside the database, so the board's contents don't travel here just to be searched.
+  const found = await db.$queryRaw<{ found: boolean | null }[]>`SELECT position(convert_to(${aid}, 'UTF8') in "content") > 0 AS found FROM "Board" WHERE "id" = ${shownOn}`;
+  return found[0]?.found === true;
 }
 
 // Asset ids are 128-bit random values, so the URL itself acts as the capability to show it on the board.
 // Saving a file is different: downloads (`?download=1`, and any file the browser can't show) need edit access to the asset's board.
 // Byte ranges are supported so videos can seek without downloading the whole file.
+// What is shown (not downloaded) never changes and needs no sign-in, so it is answered from the edge cache when it is there.
 export async function GET(req: Request, { params }: { params: Promise<{ aid: string }> }) {
-  return serve(req, (await params).aid, false);
+  const { aid } = await params;
+  return edgeCached(req, () => serve(req, aid, false));
 }
 
 /** Lets the board check a download is allowed before starting it, without reading the file. */
@@ -43,7 +54,7 @@ async function serve(req: Request, aid: string, head: boolean) {
   const meta = await db.asset.findUnique({ where: { id: aid }, select: { mimeType: true, storage: true, size: true, boardId: true } });
   if (!meta) return new Response("Not found", { status: 404 });
   const sp = new URL(req.url).searchParams;
-  const download = sp.get("download") === "1" || !INLINE.has(meta.mimeType);
+  const download = sp.get("download") === "1" || !VIEWED.has(meta.mimeType);
   if (download && !(await canDownload(aid, meta.boardId, sp.get("board"), sp.get("share")))) {
     return new Response("Only editors can download files from this board", { status: 403 });
   }
@@ -82,6 +93,8 @@ async function serve(req: Request, aid: string, head: boolean) {
   // Kept in Postgres: read in pieces as the response goes out (see assetBytes).
   const length = await storedLength(aid);
   if (!length) return new Response("Not found", { status: 404 });
+  // Still arriving in pieces: what is here so far must not be kept anywhere as the file.
+  if (length < meta.size) headers["cache-control"] = "private, no-store";
   const range = parseRange(req.headers.get("range"), length);
   if (range) {
     return new Response(streamBytes(aid, range.start, range.end), {
