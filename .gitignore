@@ -9,3 +9,5 @@ public/pdf.worker.min.mjs
 .open-next
 .wrangler
 .dev.vars
+public/vendor/
+public/mediapipe/wasm/

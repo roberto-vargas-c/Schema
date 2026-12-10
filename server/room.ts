@@ -270,7 +270,7 @@ export class Room {
 }
 
 /** The Postgres-backed store, given a Prisma client factory (one per operation on Workers). */
-export function prismaStore(withDb: <T>(fn: (db: import("@prisma/client").PrismaClient) => Promise<T>) => Promise<T>): RoomStore {
+export function prismaStore(withDb: <T>(fn: (db: import("../src/lib/prismaClient").Db) => Promise<T>) => Promise<T>): RoomStore {
   return {
     load: (boardId) => withDb(async (db) => {
       const board = await db.board.findUnique({ where: { id: boardId }, select: { content: true } });
@@ -278,10 +278,10 @@ export function prismaStore(withDb: <T>(fn: (db: import("@prisma/client").Prisma
       return { content: board?.content ? new Uint8Array(board.content) : null, lastVersionAt: last?.createdAt.getTime() ?? 0 };
     }),
     save: (boardId, content, preview, itemCount) => withDb(async (db) => {
-      await db.board.update({ where: { id: boardId }, data: { content: new Uint8Array(content), preview, itemCount } });
+      await db.board.update({ where: { id: boardId }, data: { content: new Uint8Array(content), preview, itemCount }, select: { id: true } });
     }),
     snapshot: (boardId, content, elementCount, label) => withDb(async (db) => {
-      await db.boardVersion.create({ data: { boardId, content: new Uint8Array(content), auto: !label, label: label ?? null, elementCount } });
+      await db.boardVersion.create({ data: { boardId, content: new Uint8Array(content), auto: !label, label: label ?? null, elementCount }, select: { id: true } });
       if (label) return;
       const stale = await db.boardVersion.findMany({
         where: { boardId, auto: true }, orderBy: { createdAt: "desc" }, skip: MAX_AUTO_VERSIONS, select: { id: true },

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 import { RegisterSW } from "@/components/RegisterSW";
+import { LoadingScreen, RouteLoader } from "@/components/LoadingScreen";
 import { THEME_SCRIPT } from "@/components/ThemeToggle";
 import { SHARE_DEFAULTS } from "@/lib/shareMeta";
 import { LocaleProvider } from "@/lib/i18n";
@@ -34,6 +35,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head><script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} /></head>
       <body className="antialiased">
         <LocaleProvider locale={locale}>{children}</LocaleProvider>
+        <RouteLoader />
+        <LoadingScreen />
         <RegisterSW />
       </body>
     </html>

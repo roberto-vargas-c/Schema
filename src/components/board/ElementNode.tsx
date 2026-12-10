@@ -11,7 +11,7 @@ import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
 import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabel, Tag } from "react-konva";
 import type {
-  BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
+  BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
 import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
@@ -21,7 +21,9 @@ import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
 import { bands, cells, dayNumberBand, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
-import { tr } from "@/lib/i18n";
+import { genBusy, genLayout, shownPicture } from "@/lib/board/gen";
+import { modelCaption } from "@/lib/board/models";
+import { tr, trn } from "@/lib/i18n";
 
 function useImage(src: string) {
   const [img, setImg] = useState<HTMLImageElement | null>(() => (src ? peekImage(src) : null));
@@ -389,6 +391,47 @@ function VideoShape({ el }: { el: VideoElement }) {
   );
 }
 
+/**
+ * A 3D model as it sits on the board: its picture (taken when it was added, or when someone set a new cover), its name and
+ * a button that opens it to turn it. The model file itself is only downloaded when it is opened.
+ */
+function ModelShape({ el, small, P, onOpen }: { el: ModelElement; small: boolean; P: typeof SURFACE.light; onOpen: () => void }) {
+  const full = useImage(small || !el.poster ? "" : el.poster);
+  const thumb = useThumb(small && el.poster ? el.poster : "");
+  const pic: Picture | null = el.poster ? (small ? thumb ?? peekImage(el.poster) : full ?? peekThumb(el.poster)) : null;
+  const w = el.width, h = el.height;
+  const u = Math.max(9, Math.min(15, Math.min(w, h) * 0.045));
+  const bar = u * 2.3;
+  const area = { w, h: Math.max(1, h - bar) };
+  let img: { x: number; y: number; width: number; height: number } | null = null;
+  if (pic) {
+    // The whole picture, as large as it fits above the caption.
+    const k = Math.min(area.w / pic.width, area.h / pic.height);
+    img = { width: pic.width * k, height: pic.height * k, x: (area.w - pic.width * k) / 2, y: (area.h - pic.height * k) / 2 };
+  }
+  const r = Math.max(11, Math.min(20, Math.min(w, h) * 0.07));
+  const open = (e: Konva.KonvaEventObject<Event>) => { e.cancelBubble = true; onOpen(); };
+  return (
+    <>
+      {/* A soft grey ground rather than paper white: white massing models are the common case, and need something to stand on. */}
+      <Rect width={w} height={h} fill={P === SURFACE.dark ? "#171d26" : "#eef1f5"} stroke={P.rule} strokeWidth={1} cornerRadius={8}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      {pic && img
+        ? <KImage image={pic} {...img} listening={false} />
+        : <Text text="⬢" width={w} height={area.h} align="center" verticalAlign="middle" fontSize={Math.min(w, area.h) * 0.3} fill={P.line} listening={false} />}
+      <Rect y={h - bar} width={w} height={bar} fill={P.header} cornerRadius={[0, 0, 8, 8]} listening={false} />
+      <Text x={u * 0.8} y={h - bar} width={Math.max(0, w * 0.62 - u)} height={bar} verticalAlign="middle" text={el.name || tr("3D model")} fontSize={u} fontStyle="600"
+        fill={P.ink} wrap="none" ellipsis listening={false} />
+      <Text x={w * 0.62} y={h - bar} width={Math.max(0, w * 0.38 - u * 0.8)} height={bar} verticalAlign="middle" align="right" text={modelCaption(el.format, el.size)}
+        fontSize={u * 0.85} fill={P.faint} wrap="none" ellipsis listening={false} />
+      <Group x={w - r - u * 0.7} y={r + u * 0.7} onClick={open} onTap={open} name="model-open">
+        <Ellipse radiusX={r} radiusY={r} fill="rgba(15,23,42,0.72)" stroke="white" strokeWidth={1.5} />
+        <Text text="3D" x={-r} y={-r} width={r * 2} height={r * 2} align="center" verticalAlign="middle" fontSize={r * 0.78} fontStyle="700" fill="#ffffff" listening={false} />
+      </Group>
+    </>
+  );
+}
+
 /** A shape's outline: its thickness and pattern (2, solid when not set). */
 function outline(el: BoardElement) {
   const w = el.weight ?? 2;
@@ -722,6 +765,12 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           <FolderShape el={el as FolderElement} dark={!!dark} />
         </Group>
       );
+    case "gen":
+      return (
+        <Group {...common}>
+          <GenShape el={el as GenElement} P={P} small={!!small} />
+        </Group>
+      );
     case "sticker":
       return (
         <Group {...common}>
@@ -732,6 +781,12 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return (
         <Group {...common}>
           <VideoShape el={el as VideoElement} />
+        </Group>
+      );
+    case "model":
+      return (
+        <Group {...common}>
+          <ModelShape el={el as ModelElement} small={!!small} P={P} onOpen={() => onDblClick(el.id)} />
         </Group>
       );
     case "dimension": {
@@ -902,6 +957,92 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       return null;
   }
 });
+
+/** The part of a w × h picture that fills a box of this shape (the middle of it). */
+function coverCrop(pic: { width: number; height: number }, w: number, h: number) {
+  const want = w / Math.max(1, h), have = pic.width / Math.max(1, pic.height);
+  return have > want
+    ? { x: (pic.width - pic.height * want) / 2, y: 0, width: pic.height * want, height: pic.height }
+    : { x: 0, y: (pic.height - pic.width / want) / 2, width: pic.width, height: pic.width / want };
+}
+
+const GEN_ACCENT = "#0f8573";
+
+function GenThumb({ pic, box, on, u, P }: { pic: GenPicture; box: { x: number; y: number; width: number; height: number }; on: boolean; u: number; P: typeof SURFACE.light }) {
+  const img = useThumb(pic.src);
+  return (
+    <Group x={box.x} y={box.y} listening={false}>
+      <Group clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, box.width, box.height, 6 * u); ctx.closePath(); }}>
+        <Rect width={box.width} height={box.height} fill={P.header} />
+        {img && <KImage image={img} crop={coverCrop(img, box.width, box.height)} width={box.width} height={box.height} />}
+      </Group>
+      <Rect width={box.width} height={box.height} cornerRadius={6 * u} stroke={on ? GEN_ACCENT : P.rule} strokeWidth={(on ? 3 : 1) * u} />
+    </Group>
+  );
+}
+
+/**
+ * An AI image node: the picture it shows big (whole, never cropped), its other pictures as thumbnails, and a foot with the count
+ * and a Generate button. The thumbnails and the button are pressed through the board's node controls (NodeFlow), which sit over them.
+ */
+function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; small: boolean }) {
+  const L = genLayout(el);
+  const { u, pad, main } = L;
+  const pics = el.pictures ?? [];
+  const shown = shownPicture(el);
+  const full = useImage(small || !shown ? "" : shown.src);
+  const thumb = useThumb(shown && small ? shown.src : "");
+  const img: Picture | null = shown ? (small ? thumb ?? peekImage(shown.src) : full ?? peekThumb(shown.src)) : null;
+  const busy = genBusy(el);
+  // the picture whole inside the big area
+  let at = { x: 0, y: 0, width: main.width, height: main.height };
+  if (img && main.height > 0) {
+    const k = Math.min(main.width / img.width, main.height / img.height);
+    at = { x: (main.width - img.width * k) / 2, y: (main.height - img.height * k) / 2, width: img.width * k, height: img.height * k };
+  }
+  const label = pics.length ? `${tr("Output")} · ${pics.length}` : tr("AI image");
+  const count = pics.length ? trn(pics.length, "{n} picture", "{n} pictures") : tr("No pictures yet");
+  const icon = 16 * u, fy = L.footY + (L.foot - icon) / 2;
+  return (
+    <>
+      <Rect width={el.width} height={el.height} fill={P.paper} cornerRadius={L.radius} stroke={P.rule} strokeWidth={1.5 * u}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.12} shadowBlur={14 * u} shadowOffsetY={4 * u} />
+      {main.height > 0 && (
+        <Group listening={false} clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(u, u, main.width - 2 * u, main.height - u, [L.radius - u, L.radius - u, 0, 0]); ctx.closePath(); }}>
+          <Rect width={main.width} height={main.height} fill={P.header} />
+          {img
+            ? <KImage image={img} {...at} />
+            : !shown && (
+              <>
+                <Text y={main.height / 2 - 34 * u} width={main.width} align="center" text="✦" fontSize={30 * u} fill={GEN_ACCENT} />
+                <Text x={28 * u} y={main.height / 2 + 6 * u} width={main.width - 56 * u} align="center" lineHeight={1.3} wrap="word"
+                  text={tr("Join pictures and notes to this node, or write what to make, then press Generate.")} fontSize={13 * u} fill={P.muted} />
+              </>
+            )}
+          {busy && (
+            <>
+              <Rect width={main.width} height={main.height} fill="rgba(15,23,42,0.55)" />
+              <Text width={main.width} height={main.height} align="center" verticalAlign="middle" text={tr("Generating…")} fontSize={18 * u} fontStyle="600" fill="#ffffff" />
+            </>
+          )}
+        </Group>
+      )}
+      <KLabel x={pad} y={pad} listening={false}>
+        <Tag fill={GEN_ACCENT} cornerRadius={6 * u} />
+        <Text text={label} fontSize={13 * u} fontStyle="600" fill="#ffffff" padding={6 * u} />
+      </KLabel>
+      {L.thumbs.map((t) => <GenThumb key={t.i} pic={pics[t.i]} box={t} on={t.i === Math.min(el.shown ?? 0, pics.length - 1)} u={u} P={P} />)}
+      <Group x={pad + 2 * u} y={fy} listening={false}>
+        <Rect x={icon * 0.22} width={icon * 0.78} height={icon * 0.78} cornerRadius={3 * u} stroke={P.muted} strokeWidth={1.5 * u} />
+        <Rect y={icon * 0.22} width={icon * 0.78} height={icon * 0.78} cornerRadius={3 * u} stroke={P.muted} strokeWidth={1.5 * u} fill={P.paper} />
+      </Group>
+      <Text x={pad + icon + 10 * u} y={L.footY} height={L.foot} width={Math.max(1, L.button.x - pad - icon - 16 * u)} verticalAlign="middle" text={count}
+        fontSize={14 * u} fill={P.muted} wrap="none" ellipsis listening={false} />
+      <Rect {...L.button} cornerRadius={8 * u} fill={busy ? P.rule : GEN_ACCENT} listening={false} />
+      <Text {...L.button} align="center" verticalAlign="middle" text={busy ? tr("Working…") : `✦ ${tr("Generate")}`} fontSize={13 * u} fontStyle="600" fill="#ffffff" listening={false} />
+    </>
+  );
+}
 
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
 function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
