@@ -64,6 +64,10 @@ export function itemText(el: BoardElement, doc: Y.Doc): string {
       const body = doc.getXmlFragment(docFragment(d.id)).toString().replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, "\n").replace(/<[^>]+>/g, "").replace(/\n{2,}/g, "\n").trim();
       return [d.title, body.slice(0, 4000)].filter(Boolean).join("\n");
     }
+    case "model": {
+      const m = el as import("@/lib/board/types").ModelElement;
+      return `3D model: ${m.name}${m.layers?.length ? ` (layers: ${m.layers.slice(0, 40).join(", ")})` : ""}`;
+    }
     case "embed": { const e = el as EmbedElement; return [e.title, e.url].filter(Boolean).join(" "); }
     case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
     case "folder": { const f = el as FolderElement; return `${f.title} (${f.files.length} files)`; }

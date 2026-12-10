@@ -81,6 +81,11 @@ function slim(e: BoardElement): BoardElement | null {
     }
     case "video":
       return add({ src: "" });
+    case "model": {
+      // The model file isn't needed to draw a small picture of the board; its poster is.
+      const poster = (o as { poster?: string }).poster;
+      return add({ src: "", ...(ownPicture(poster) ? { poster } : {}) });
+    }
     case "connector": {
       const from = o.from as { id?: string; x: number; y: number } | undefined, to = o.to as typeof from;
       if (!from || !to) return null;

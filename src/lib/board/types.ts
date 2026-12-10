@@ -24,6 +24,7 @@ export type ElementType =
   | "shape" // extra diagram shapes (triangle, cylinder, …)
   | "embed" // link / video / Figma etc.
   | "video" // uploaded video file
+  | "model" // uploaded 3D model (Rhino, glTF, OBJ, IFC…), turned and zoomed in place (see models.ts)
   | "sticker" // sticker art or a big emoji
   | "doc" // rich-text document; its content is the Y.XmlFragment docFragment(id)
   | "folder" // a folder of files people can open and download
@@ -123,6 +124,9 @@ export interface PluginMeta {
   render?: { kind: "render" | "variation" | "edit" | "upscale"; prompt: string; style?: string; of?: string };
   /** When this sheet's markup was last sent to Keystone (ISO time). */
   sentToKeystone?: string;
+  /** A picture taken of a 3D model's view from inside its viewer (`of`: the model item it shows). */
+  shot?: boolean;
+  shotOf?: string;
   /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
@@ -283,6 +287,26 @@ export interface VideoElement extends BaseElement {
   trim?: { start: number; end: number };
 }
 
+/**
+ * A 3D model file (see ./models): the board draws its `poster`, a picture of the model, until someone opens it to turn it.
+ * The file is only downloaded then.
+ */
+export interface ModelElement extends BaseElement {
+  type: "model";
+  /** The model file (an /api/assets/ address). */
+  src: string;
+  name: string;
+  format: import("./models").ModelFormat;
+  /** Bytes. */
+  size?: number;
+  /** A picture of the model with a see-through background (an /api/assets/ address). */
+  poster?: string;
+  /** The view the poster shows, which the viewer opens with; the whole model from the front left when missing. */
+  view?: import("./models").ModelView;
+  /** Its layers, as found when it was added (for the board's text and search; the viewer reads them from the file). */
+  layers?: string[];
+}
+
 /** Dimension (2 points) or area (polygon) measurement; points are relative to x,y like pen strokes. */
 export interface MeasureElement extends BaseElement {
   type: "dimension" | "area";
@@ -346,7 +370,7 @@ export interface EmbedElement extends BaseElement {
 
 export type BoardElement =
   | BaseElement | ConnectorElement | PenElement | ImageElement | MeasureElement | SymbolElement
-  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | StickerElement | DocElement | WallElement | FolderElement | CalendarElement;
+  | CardElement | TableElement | TopicElement | ShapeElement | EmbedElement | VideoElement | ModelElement | StickerElement | DocElement | WallElement | FolderElement | CalendarElement;
 
 /** Wall drawn as a polyline (older walls are plain rotated rectangles without points). */
 export interface WallElement extends BaseElement {
