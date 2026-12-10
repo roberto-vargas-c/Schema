@@ -5,9 +5,10 @@ import { withGroups, makeGroupId } from "./arrange";
 import { copyItems, itemsBox, itemsToCopy, itemsToDragCopy, readClip, writeClip, type Clip, type DocNode } from "./clip";
 import { useDarkMode } from "@/components/ThemeToggle";
 import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
-import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Text as KText, Label as KLabel, Tag } from "react-konva";
+import { forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Shape, Text as KText, Label as KLabel, Tag } from "react-konva";
 import Konva from "konva";
+import { LAND_IMPACT, LAND_MS, LAND_STAGGER_MS, LAND_TOTAL_MS, landGrow, landPose, landUnits, sparkles, type LandUnit } from "@/lib/board/landing";
 import type { KonvaEventObject } from "konva/lib/Node";
 import { DD } from "konva/lib/DragAndDrop";
 import {
@@ -21,6 +22,7 @@ import {
   type SymbolElement,
   type EmbedElement,
   type VideoElement,
+  type ModelElement,
   type WallElement,
   type ConnectorSide,
   type ConnectorStyle,
@@ -31,6 +33,7 @@ import {
   type ImageElement,
   type StickerElement,
   type CalendarElement,
+  type GenElement,
   hasPoints,
   fontFamily,
   arrowSize,
@@ -58,6 +61,7 @@ import {
   clampScale,
   connectorPoints,
   cssNum,
+  worldToScreenStyle,
   connectorPath,
   connectorTarget,
   pathMiddle,
@@ -72,6 +76,7 @@ import {
   type Rect as R,
 } from "./geometry";
 import { tr } from "@/lib/i18n";
+import { shownPicture } from "@/lib/board/gen";
 import { createWheelClassifier, zoomEase } from "@/lib/board/wheel";
 import { installCulling, withFullDetail, type CullBox } from "./boardDraw";
 
@@ -81,6 +86,8 @@ export type Tool =
   | "measure" | "area" | "wall" | "cloud" | "highlighter" | "calibrate" | "symbol"
   // wipes ink under it, or whole pen strokes (eraserMode)
   | "eraser"
+  // takes a picture of part of the board: drag an area, or click an item, a frame or empty space (the whole view)
+  | "snip"
   // content blocks
   | "card" | "table" | "mindmap" | "shape";
 
@@ -94,6 +101,8 @@ export type CanvasHandle = {
   /** Camera that fits a world rect on screen (used for presenting frames). */
   cameraFor: (r: R, pad?: number) => Camera;
   size: () => { width: number; height: number };
+  /** Starts writing on a note, text box or shape, as a double-click does. */
+  edit: (id: string) => void;
   viewportCenter: () => { x: number; y: number };
   /** Move the camera (zooming out if needed, never in) so a world rect is on screen, leaving `rightInset` px free for a side panel. */
   reveal: (r: R, rightInset?: number) => void;
@@ -108,6 +117,12 @@ export type CanvasHandle = {
    */
   prepareExport: (rects: (R | undefined)[] | null) => Promise<void>;
   endExport: () => void;
+  /**
+   * Plays the landing of items the person just put on the board (call it right after adding them): they come down onto
+   * the board and a ripple leaves the spot. `soft`: they stay where they are and only the ripple plays (a note that opens
+   * for typing at once). Does nothing with reduced motion.
+   */
+  land: (ids: string[], opts?: { soft?: boolean }) => void;
 };
 
 /** Browsers refuse canvases much larger than this. */
@@ -141,6 +156,8 @@ type Props = {
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
   onDrawStart?: () => void;
   onOpenVideo?: (el: VideoElement) => void;
+  /** A 3D model was double-clicked (or its 3D button pressed): open it to turn it. */
+  onOpenModel?: (el: ModelElement) => void;
   onOpenDoc?: (id: string) => void;
   /** Opens a folder's panel (double-click), for viewers too. */
   onOpenFolder?: (id: string) => void;
@@ -196,6 +213,8 @@ type Props = {
   /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
   onOpenPdf?: (el: ImageElement) => boolean;
   onComment: (p: { x: number; y: number }) => void;
+  /** The screenshot tool picked a part of the board (board units). */
+  onSnip?: (rect: R) => void;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
   onManualCamera?: () => void;
@@ -213,7 +232,15 @@ type Props = {
   showDimensions?: boolean;
   /** Performance level settings: zoom redraw rate, canvas resolution, how much is drawn off screen. */
   perf?: PerfProfile;
+  /** Items the person puts on the board land with a small animation (off with reduced motion). */
+  landMotion?: boolean;
 };
+
+/** Items coming down onto the board (see CanvasHandle.land), until they settle and are drawn with the rest again. */
+type Landing = { key: number; start: number; units: (LandUnit & { grow: number })[] };
+/** On a view that already draws more items than this, new ones appear in place and only the ripple plays: nothing extra to draw. */
+const LAND_LIFT_MAX_DRAWN = 600;
+let landSeq = 0;
 
 const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape", table: "table" };
 /** Default cell size of a new table, in board pixels. */
@@ -224,7 +251,7 @@ type Gesture =
   | { kind: "pan"; startX: number; startY: number; cam: Camera }
   /** A finger (or pen) holding a picked item: the ghost follows it and lifting puts it down. */
   | { kind: "place" }
-  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean }
+  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean; /** The screenshot tool's box, and the item under where it started. */ snip?: boolean; hit?: string }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
   /** A connector being drawn: each end is attached only when it is on a connection point or an outline (`connectorTarget`). */
   | { kind: "connector"; fromId?: string; fromSide?: ConnectorSide; toId?: string; toSide?: ConnectorSide; x0: number; y0: number; x1: number; y1: number }
@@ -414,6 +441,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [exportRects, setExportRects] = useState<R[] | "all" | null>(null);
   /** Items that must stay drawn while off screen: the children a frame drag is moving. */
   const [pinned, setPinned] = useState<Set<string> | null>(null);
+  /** Items just put on the board that are landing (see CanvasHandle.land). */
+  const [landings, setLandings] = useState<Landing[]>([]);
+  /** The ones drawn coming down, on the layer above the board, until they settle. */
+  const landingIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const l of landings) for (const u of l.units) u.ids.forEach((id) => ids.add(id));
+    return ids;
+  }, [landings]);
 
   // ── Sizing ────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -433,13 +468,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const nodes = selection
       .filter((id) => {
         const e = byId.get(id);
-        return e && e.type !== "connector" && !e.locked && id !== editingId;
+        // An item still landing gets its handles once it is on the board.
+        return e && e.type !== "connector" && !e.locked && id !== editingId && !landingIds.has(id);
       })
       .map((id) => stage.findOne(`#${id}`))
       .filter(Boolean) as Konva.Node[];
     tr.nodes(canEdit && !presenting && !onVote ? nodes : []);
     tr.getLayer()?.batchDraw();
-  }, [selection, byId, canEdit, editingId, presenting, onVote]);
+  }, [selection, byId, canEdit, editingId, presenting, onVote, landingIds]);
 
   const toWorld = useCallback(
     (sx: number, sy: number) => ({ x: (sx - camera.x) / camera.scale, y: (sy - camera.y) / camera.scale }),
@@ -792,7 +828,69 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const viewKeys = useRef({ zoomAround, zoomToward, fitContent });
   viewKeys.current = { zoomAround, zoomToward, fitContent };
 
+  // ── Landing ───────────────────────────────────────────────────────────────
+  // Items the person puts on the board come down onto it. While they do, they are drawn on the light layer above the
+  // board, so each frame redraws only them; the board itself is drawn again once, when they settle. The ripple and
+  // sparkles are HTML that keeps to itself (LandSpots), so they never re-render or redraw the board. A view that is
+  // already heavy to draw gets only those.
+  const overlayLayerRef = useRef<Konva.Layer>(null);
+  const landNodes = useRef(new Map<string, { group?: Konva.Group | null; shadow?: Konva.Shape | null }>());
+  const landMotion = props.landMotion !== false;
+  const landMotionRef = useRef(landMotion);
+  landMotionRef.current = landMotion;
+  const land = useCallback((ids: string[], opts?: { soft?: boolean }) => {
+    if (!landMotionRef.current || !ids.length || document.hidden) return;
+    const cam = live.current?.cam ?? cameraRef.current, box = containerRef.current;
+    const els = ids.map((id) => api.get(id)).filter((e): e is BoardElement => !!e && Number.isFinite(e.x) && Number.isFinite(e.y));
+    // Lighter performance levels draw fewer items moving.
+    const max = perfRef.current.zoomRedrawMs > 100 ? 12 : 40;
+    const heavy = drawnCount.current > LAND_LIFT_MAX_DRAWN;
+    const w = box?.clientWidth ?? 0, h = box?.clientHeight ?? 0;
+    const onScreen = (b: R) => (b.x + b.width) * cam.scale + cam.x > 0 && b.x * cam.scale + cam.x < w && (b.y + b.height) * cam.scale + cam.y > 0 && b.y * cam.scale + cam.y < h;
+    const units = landUnits(
+      els.map((e) => ({ id: e.id, type: e.type, groupId: e.groupId, box: e.type === "connector" ? { x: e.x, y: e.y, width: 0, height: 0 } : bounds(e) })).filter((it) => it.type !== "connector" || els.length > 1),
+      max, (it) => heavy || !!opts?.soft || it.type === "video" || !!els.find((e) => e.id === it.id)?.rotation,
+    ).filter((u) => u.box.width > 0 && u.box.height > 0 && onScreen(u.box))
+      .map((u) => ({ ...u, grow: landGrow(Math.max(u.box.width, u.box.height) * cam.scale) }));
+    if (!units.length) return;
+    spotsRef.current?.add(units.map((u) => ({ box: u.box, oval: u.oval, delay: u.lifted ? u.delay + LAND_MS * LAND_IMPACT : 0 })), cam.scale);
+    const lifted = units.filter((u) => u.lifted);
+    if (lifted.length) setLandings((ls) => [...ls, { key: ++landSeq, start: performance.now(), units: lifted }]);
+  }, [api]);
+  const spotsRef = useRef<LandSpotsHandle>(null);
+  const drawnCount = useRef(0);
+  const landingsRef = useRef(landings);
+  landingsRef.current = landings;
+  const landing = landings.length > 0;
+  useEffect(() => {
+    if (!landing) return;
+    let raf = 0;
+    const tick = () => {
+      const now = performance.now();
+      let settle = false;
+      for (const l of landingsRef.current) {
+        const t = now - l.start;
+        l.units.forEach((u, i) => {
+          const n = landNodes.current.get(`${l.key}-${i}`);
+          if (!n?.group) return;
+          const pose = landPose((t - u.delay) / LAND_MS, u.grow);
+          n.group.setAttrs({ scaleX: pose.scale, scaleY: pose.scale, opacity: pose.opacity });
+          n.shadow?.setAttrs({ lift: pose.lift, strength: pose.shadow, k: pose.scale });
+        });
+        if (t >= LAND_MS + LAND_STAGGER_MS) settle = true;
+      }
+      overlayLayerRef.current?.batchDraw();
+      if (settle) setLandings((ls) => ls.filter((l) => now - l.start < LAND_MS + LAND_STAGGER_MS));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [landing]);
+
+  const startEditRef = useRef<(id: string) => void>(() => {});
   useImperativeHandle(ref, () => ({
+    edit: (id) => startEditRef.current(id),
+    land,
     zoomBy: (f) => zoomAround(f, size.width / 2, size.height / 2),
     zoomTo: (s) => zoomToward(s, size.width / 2, size.height / 2),
     fitContent,
@@ -842,6 +940,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const srcs = new Set<string>();
       for (const e of inside) {
         if (e.type === "image") srcs.add((e as ImageElement).src);
+        else if (e.type === "gen") { const p = shownPicture(e as GenElement); if (p) srcs.add(p.src); }
         else if (e.type === "sticker" && (e as StickerElement).sticker) { const u = stickerUrl((e as StickerElement).sticker!); if (u) srcs.add(u); }
       }
       await Promise.all([...srcs].map((src) => Promise.race([loadImage(src), new Promise((r) => setTimeout(r, 15000))])));
@@ -850,7 +949,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     },
     endExport: () => setExportRects(null),
-  }), [zoomAround, zoomToward, animateTo, size, camera, elements, setCamera, toWorld, byId]);
+  }), [zoomAround, zoomToward, animateTo, size, camera, elements, setCamera, toWorld, byId, land]);
 
   const onWheel = (e: KonvaEventObject<WheelEvent>) => wheel(e.evt);
   const wheelKind = useRef(createWheelClassifier()).current;
@@ -916,6 +1015,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       // A press right after a gesture, before the idle moment that redraws what Konva picks items from: draw it now.
       if (!live.current && hitStale.current) { hitStale.current = false; mainLayerRef.current?.drawHit(); }
       if (e.pointerType !== "touch") return;
+      // Fingers on a viewer opened over the board (a 3D model) turn and zoom that, not the board.
+      if ((e.target as Element | null)?.closest?.("[data-own-gestures]")) return;
       pinch.current.pts.set(e.pointerId, local(e));
       if (pinch.current.pts.size === 2) begin();
     };
@@ -1039,6 +1140,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const copies = copyItems(src, 24, 24);
         src.forEach((s, i) => { if (s.type === "doc") props.onCopyDoc?.(s.id, copies[i].id); });
         api.add(copies);
+        land(copies.map((c) => c.id));
         setSelection(copies.map((c) => c.id));
         return;
       }
@@ -1115,6 +1217,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         else props.onCopyDoc?.(s.id, copies[i].id);
       });
       api.add(copies);
+      land(copies.map((c) => c.id));
       setSelection(copies.map((c) => c.id));
     };
     window.addEventListener("copy", onCopy);
@@ -1172,6 +1275,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
     if (tool === "comment") { onComment(p); setTool("select"); return; }
+    if (tool === "snip") {
+      setGesture({ kind: "marquee", x0: p.x, y0: p.y, x1: p.x, y1: p.y, additive: false, snip: true, hit: elementIdFromTarget(e.target) ?? undefined });
+      return;
+    }
 
     if (tool === "select" || !canEdit) {
       const id = elementIdFromTarget(e.target);
@@ -1198,6 +1305,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       el.x = p.x - el.width / 2;
       el.y = p.y - el.height / 2;
       api.add([el]);
+      // It opens for typing at once, so it stays put: only the ripple plays.
+      land([el.id], { soft: true });
       setSelection([el.id]);
       setTool("select");
       setEditingId(el.id);
@@ -1256,6 +1365,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const el = makeElement("symbol", p.x - w / 2, p.y - h / 2, { width: w, height: h, fill: "#ffffff", stroke: "#111827" }) as SymbolElement;
       el.symbol = def.id;
       api.add([el]);
+      land([el.id]);
       setSelection([el.id]);
       setTool("select");
       return;
@@ -1498,6 +1608,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       api.add([el]);
       return;
     }
+    if (g.kind === "marquee" && g.snip) {
+      const r = normRect(g.x0, g.y0, g.x1, g.y1);
+      const hit = g.hit ? byId.get(g.hit) : undefined;
+      const sz = liveSize();
+      // A drag takes its box; a click takes the item under it, or the whole view on empty space.
+      const rect = r.width * camera.scale > 8 && r.height * camera.scale > 8 ? r
+        : hit && hit.type !== "connector" ? worldBox(hit, byId)
+          : { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: sz.width / camera.scale, height: sz.height / camera.scale };
+      setTool("select");
+      props.onSnip?.(rect);
+      return;
+    }
     if (g.kind === "marquee") {
       const r = normRect(g.x0, g.y0, g.x1, g.y1);
       if (r.width < 3 && r.height < 3) return;
@@ -1517,6 +1639,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const el = shapeFromDrag(g);
       if (g.type === "frame") el.z = minZ() - 1;
       api.add([el]);
+      land([el.id]);
       setSelection([el.id]);
       setTool("select");
     } else if (g.kind === "connector") {
@@ -1871,6 +1994,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   // ── Text editing ─────────────────────────────────────────────────────────
+  useEffect(() => { startEditRef.current = (id) => { setEditingCell(null); startEdit(id); }; });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
@@ -1879,6 +2003,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!el) return;
     if (el.type === "embed") { onOpenEmbed?.(el as EmbedElement); return; }
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
+    if (el.type === "model") { if (!hiddenIds?.has(id)) props.onOpenModel?.(el as ModelElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (el.type === "folder") { props.onOpenFolder?.(el.id); return; }
     if (el.type === "calendar") { props.onOpenCalendar?.(el.id); return; }
@@ -2066,6 +2191,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     pinned?.forEach((id) => keep.add(id));
     return elements.filter((e) => e.type === "video" || keep.has(e.id) || rects.some((r) => intersects(r, worldBox(e, byId))));
   }, [elements, byId, view, exportRects, selection, editingId, pinned]);
+  drawnCount.current = drawn.length;
   cullBoxes.current = useMemo(() => {
     if (exportRects) return null;
     const m = new Map<string, CullBox>();
@@ -2087,7 +2213,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   // Pictures drawn at no more than their preview's size use the preview (never in an export, which wants every pixel).
   // Lighter levels stretch the preview further before loading the full picture.
   const isSmall = (el: BoardElement) => {
-    if (el.type !== "image" || exportRects) return false;
+    if (exportRects) return false;
+    if (el.type === "gen") return el.width * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+    // A model's picture is 960 px wide: its preview does when the item is drawn small.
+    if (el.type === "model") return Math.max(el.width, el.height) * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+    if (el.type !== "image") return false;
     const c = (el as ImageElement).crop;
     const shown = Math.max(el.width / (c?.width || 1), el.height / (c?.height || 1));
     return shown * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
@@ -2187,6 +2317,54 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     );
   }) : null;
 
+  /** One item as the board draws it. `coming`: on the layer above the board while it comes down (it can't be picked up yet). */
+  const drawItem = (raw: BoardElement, coming = false): React.ReactNode => {
+    if (erasing?.has(raw.id)) {
+      if (!preciseEraser || gesture?.kind !== "erase") return null;
+      // Precise eraser: show what will be left of the stroke as the eraser moves over it.
+      const pen = shown(raw) as PenElement;
+      const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [{ points: pen.points, pressures: pen.pressures }];
+      return (
+        <Group key={raw.id} x={pen.x} y={pen.y} rotation={pen.rotation ?? 0} listening={false}>
+          {left.map((piece, i) => (
+            <PenStroke key={i} points={piece.points} pressures={piece.pressures} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
+          ))}
+        </Group>
+      );
+    }
+    const el = tableLive(shown(raw));
+    if (el.type === "connector") {
+      if (props.showConnectors === false) return null;
+      const c = el as ConnectorElement;
+      const { points: pts, bezier, dash } = connectorView(c);
+      const sel = selection.includes(c.id);
+      const arrow = (
+        <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
+          dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
+          strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
+          pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
+      );
+      if (!c.text) return arrow;
+      // A caption (from Miro, say) sits on the middle of the line, on a patch of the board's color.
+      const mid = pathMiddle(pts, bezier), fs = c.fontSize ?? 14;
+      return [
+        arrow,
+        <KLabel key={`${c.id}-caption`} x={mid.x} y={mid.y} offsetY={fs * 0.75} listening={false}
+          ref={(l) => { if (l) l.offsetX(l.getText().width() / 2); }}>
+          <Tag fill={dark ? DARK_BOARD : props.background ?? "#f8fafc"} cornerRadius={3} />
+          <KText text={c.text} fontSize={fs} padding={3} fill={c.textColor ?? (dark ? "#e2e8f0" : "#1a1a1a")} align="center" />
+        </KLabel>,
+      ];
+    }
+    return (
+      <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
+        zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
+        draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting}
+        hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
+        onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
+    );
+  };
+
   return (
     <div
       ref={containerRef}
@@ -2229,59 +2407,34 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         onContextMenu={(e) => e.evt.preventDefault()}
       >
         <Layer ref={mainLayerRef}>
-          {drawn.map((raw) => withStill(raw, (() => {
-            if (erasing?.has(raw.id)) {
-              if (!preciseEraser || gesture?.kind !== "erase") return null;
-              // Precise eraser: show what will be left of the stroke as the eraser moves over it.
-              const pen = shown(raw) as PenElement;
-              const left = erasePieces(pen, gesture.path, eraserRadius()) ?? [{ points: pen.points, pressures: pen.pressures }];
-              return (
-                <Group key={raw.id} x={pen.x} y={pen.y} rotation={pen.rotation ?? 0} listening={false}>
-                  {left.map((piece, i) => (
-                    <PenStroke key={i} points={piece.points} pressures={piece.pressures} stroke={pen.stroke} width={pen.strokeWidth} tip={pen.tip} opacity={pen.opacity ?? 1} />
-                  ))}
-                </Group>
-              );
-            }
-            const el = tableLive(shown(raw));
-            if (el.type === "connector") {
-              if (props.showConnectors === false) return null;
-              const c = el as ConnectorElement;
-              const { points: pts, bezier, dash } = connectorView(c);
-              const sel = selection.includes(c.id);
-              const arrow = (
-                <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
-                  dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
-                  strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
-                  pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
-              );
-              if (!c.text) return arrow;
-              // A caption (from Miro, say) sits on the middle of the line, on a patch of the board's color.
-              const mid = pathMiddle(pts, bezier), fs = c.fontSize ?? 14;
-              return [
-                arrow,
-                <KLabel key={`${c.id}-caption`} x={mid.x} y={mid.y} offsetY={fs * 0.75} listening={false}
-                  ref={(l) => { if (l) l.offsetX(l.getText().width() / 2); }}>
-                  <Tag fill={dark ? DARK_BOARD : props.background ?? "#f8fafc"} cornerRadius={3} />
-                  <KText text={c.text} fontSize={fs} padding={3} fill={c.textColor ?? (dark ? "#e2e8f0" : "#1a1a1a")} align="center" />
-                </KLabel>,
-              ];
-            }
-            return (
-              <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
-                zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
-                draggable={canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting}
-                hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
-                onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
-            );
-          })()))}
+          {drawn.map((raw) => withStill(raw, landingIds.has(raw.id) ? null : drawItem(raw)))}
           {tableLines}
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
             rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
             ignoreStroke boundBoxFunc={stable.boundBox} anchorDragBoundFunc={stable.anchorBound} onTransformEnd={stable.endTransform} />
         </Layer>
-        <Layer listening={false}>
+        <Layer listening={false} ref={overlayLayerRef}>
+          {landings.map((l) => l.units.map((u, i) => {
+            const k = `${l.key}-${i}`, cx = u.box.x + u.box.width / 2, cy = u.box.y + u.box.height / 2;
+            const inUnit = u.ids.length > 1 ? new Set(u.ids) : null;
+            const items = inUnit ? elements.filter((e) => inUnit.has(e.id)) : [byId.get(u.ids[0])].filter((e): e is BoardElement => !!e);
+            const reg = (part: "group" | "shadow") => (n: Konva.Node | null) => {
+              const cur = landNodes.current.get(k) ?? {};
+              if (n) landNodes.current.set(k, { ...cur, [part]: n });
+              else if (cur[part]) { const { [part]: _gone, ...rest } = cur; if (Object.keys(rest).length) landNodes.current.set(k, rest); else landNodes.current.delete(k); }
+            };
+            // They start invisible, a little above the board; the landing loop moves them from the next frame on.
+            return (
+              <Fragment key={k}>
+                <Shape ref={reg("shadow")} sceneFunc={landShadowScene} bx={u.box.x} by={u.box.y} bw={u.box.width} bh={u.box.height}
+                  oval={u.oval} dark={dark} lift={1} strength={0} k={1 + u.grow} />
+                <Group ref={reg("group")} x={cx} y={cy} offsetX={cx} offsetY={cy} scaleX={1 + u.grow} scaleY={1 + u.grow} opacity={0}>
+                  {items.map((raw) => drawItem(raw, true))}
+                </Group>
+              </Fragment>
+            );
+          }))}
           {selection.map((id) => {
             const el = byId.get(id);
             if (!el || el.type === "connector" || (canEdit && !el.locked)) return null;
@@ -2304,7 +2457,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             );
           })}
           {gesture?.kind === "marquee" && (
-            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={1 / s} />
+            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={(gesture.snip ? 2 : 1) / s}
+              dash={gesture.snip ? [8 / s, 5 / s] : undefined} />
           )}
           {gesture?.kind === "shape" && (() => {
             // While dragging (or holding a finger down on a phone), the ghost is the real shape at the size it will be put down.
@@ -2450,7 +2604,80 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           </div>
         ) : null,
       )}
+      <LandSpots ref={spotsRef} />
       {overlay}
+    </div>
+  );
+});
+
+/**
+ * The shadow under an item that is coming down onto the board: the item's outline (a rounded box or an oval), blurred,
+ * further off and softer the higher the item still is. Only the shadow is drawn: the outline that casts it is kept far
+ * off the canvas, so nothing shows through a see-through picture or a sticker.
+ */
+function landShadowScene(ctx: Konva.Context, shape: Konva.Shape) {
+  const a = shape.attrs as { bx: number; by: number; bw: number; bh: number; oval: boolean; dark: boolean; lift: number; strength: number; k: number };
+  const st = shape.getStage(), layer = shape.getLayer();
+  if (!st || !layer || !(a.strength > 0)) return;
+  const c = (ctx as unknown as { _context: CanvasRenderingContext2D })._context, pr = layer.getCanvas().getPixelRatio(), s = st.scaleX();
+  const w = a.bw * s * a.k, h = a.bh * s * a.k;
+  const x = (a.bx + a.bw / 2) * s + st.x() - w / 2, y = (a.by + a.bh / 2) * s + st.y() - h / 2;
+  const FAR = 20000;
+  c.save();
+  c.setTransform(pr, 0, 0, pr, 0, 0);
+  c.shadowColor = `rgba(${a.dark ? "0,0,0" : "19,33,43"},${((a.dark ? 0.55 : 0.28) * a.strength).toFixed(3)})`;
+  c.shadowBlur = (8 + a.lift * 16) * pr;
+  c.shadowOffsetX = FAR * pr;
+  c.shadowOffsetY = (3 + a.lift * 12) * pr;
+  c.fillStyle = "#000";
+  c.beginPath();
+  if (a.oval) c.ellipse(x + w / 2 - FAR, y + h / 2, (w / 2) * 0.86, (h / 2) * 0.86, 0, 0, Math.PI * 2);
+  else if (typeof c.roundRect === "function") c.roundRect(x - FAR, y, w, h, Math.min(8, w / 4, h / 4));
+  else c.rect(x - FAR, y, w, h);
+  c.fill();
+  c.restore();
+}
+
+/**
+ * The ripple and sparkles where an item lands: plain HTML over the board, moved only by transform and opacity, so the
+ * browser plays them without redrawing the board. `scale` is the zoom when it landed (the ripple grows by the same
+ * amount on screen whatever the item's size).
+ */
+type LandSpotsHandle = { add: (spots: { box: R; oval: boolean; delay: number }[], scale: number) => void };
+/** The ripples playing now. They keep their own list and drop each one when it is over, so the board never re-renders for them. */
+const LandSpots = memo(forwardRef<LandSpotsHandle>(function LandSpots(_, ref) {
+  const [spots, setSpots] = useState<{ key: number; box: R; oval: boolean; delay: number; scale: number }[]>([]);
+  const timers = useRef(new Set<number>());
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  useImperativeHandle(ref, () => ({
+    add: (list, scale) => {
+      const added = list.map((x) => ({ ...x, scale, key: ++landSeq }));
+      setSpots((cur) => [...cur, ...added]);
+      const t = window.setTimeout(() => {
+        timers.current.delete(t);
+        setSpots((cur) => cur.filter((x) => !added.some((a) => a.key === x.key)));
+      }, LAND_TOTAL_MS + 60);
+      timers.current.add(t);
+    },
+  }), []);
+  return <>{spots.map((x) => <LandSpot key={x.key} box={x.box} oval={x.oval} scale={x.scale} delay={x.delay} />)}</>;
+}));
+
+const LandSpot = memo(function LandSpot({ box, oval, scale, delay }: { box: R; oval: boolean; scale: number; delay: number }) {
+  const w = Math.max(1, box.width * scale), h = Math.max(1, box.height * scale);
+  return (
+    <div className="land-spot pointer-events-none absolute z-[4]" aria-hidden
+      style={{
+        ...worldToScreenStyle(box.x, box.y), width: `calc(${cssNum(box.width)}px * var(--cam-s))`, height: `calc(${cssNum(box.height)}px * var(--cam-s))`,
+        ["--land-delay" as string]: `${Math.round(delay)}ms`, ["--land-kx" as string]: cssNum(1 + 36 / w, 4), ["--land-ky" as string]: cssNum(1 + 36 / h, 4),
+      }}>
+      <span className={`land-ripple ${oval ? "land-ripple-oval" : ""}`} />
+      {sparkles(w, h).map((p, i) => (
+        <svg key={i} className={`land-sparkle ${p.mint ? "land-sparkle-mint" : ""}`} width={p.size} height={p.size} viewBox="0 0 10 10"
+          style={{ left: `${p.fx * 100}%`, top: `${p.fy * 100}%`, ["--dx" as string]: `${cssNum(p.dx)}px`, ["--dy" as string]: `${cssNum(p.dy)}px` }}>
+          <path d="M5 0 6.2 3.8 10 5 6.2 6.2 5 10 3.8 6.2 0 5 3.8 3.8Z" fill="currentColor" />
+        </svg>
+      ))}
     </div>
   );
 });

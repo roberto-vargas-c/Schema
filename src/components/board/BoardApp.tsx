@@ -3,11 +3,22 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video, StickyNote, LayoutList } from "lucide-react";
-import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
+import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, Upload, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video, StickyNote, LayoutList } from "lucide-react";
+import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type ModelElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
-import { KeystonePicker } from "./KeystonePicker";
+import { HtmlEmbedDialog, type EmbedDialogTab, type EmbedDraft } from "./HtmlEmbedDialog";
+import { HtmlEmbeds } from "./HtmlEmbeds";
+import { loadEmbedFile, useEmbedRuns } from "./embedRuns";
+import { EMBED_HEADER, liveUrlFor, looksLikeHtmlPage } from "@/lib/board/htmlEmbed";
+import { runsOnBoard } from "@/lib/board/types";
+import { GoogleEmbeds } from "./GoogleEmbeds";
+import { GoogleDialog, SheetRangeDialog } from "./GoogleDialog";
+import { driveFileName, readSheetRange, type PickedFile, type SheetCells } from "./googleDriveClient";
+import { cleanGoogleTitle, GOOGLE_KINDS, googleFileFromUrl, googleOpenUrl } from "@/lib/board/googleFiles";
+import type { TableElement } from "@/lib/board/types";
+/** The size of a cell on a new table (as for tables drawn with the table tool). */
+const TABLE_CELL = { width: 160, height: 40 };
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
 import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
@@ -25,7 +36,9 @@ import { SwatchesPanel } from "./plugins/SwatchesPanel";
 import { useBoardColors } from "./boardColors";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
-import { RenderPanel } from "./plugins/RenderPanel";
+import { loadImage, RenderPanel } from "./plugins/RenderPanel";
+import { GenPanel, NodeFlowOverlay, useGenFlow } from "./plugins/GenFlow";
+import { isGen } from "@/lib/board/gen";
 import { MoviesPanel } from "./plugins/MoviesPanel";
 import { copyPoster, getMovieSite, getMovieStyle, loadMovie, movieCardFields } from "./plugins/movieCards";
 import { movieRef } from "@/lib/movieLinks";
@@ -53,6 +66,10 @@ import { primeGif } from "./gif";
 import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQuality, QUALITIES, type Quality } from "./imageQuality";
 import { CropDialog, applyCrop } from "./CropDialog";
 import { VideoPlayer } from "./VideoPlayer";
+import { ViewerFrame } from "./ViewerFrame";
+import { ModelViewer } from "./model3d/ModelViewer";
+import { captureModelView } from "./modelCapture";
+import { MODEL_ACCEPT, MODEL_FORMATS, modelCaption, modelFormatOf, readModelView, unreadableModel, type ModelView } from "@/lib/board/models";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
 import { copyItems, dataToDoc, docToData, itemsToCopy } from "./clip";
 import { SlidesPanel } from "./SlidesPanel";
@@ -62,6 +79,7 @@ import { deckElements, SAMPLE, slideElements, slideTheme, type SlideLayoutId, ty
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
+import { DARK_BOARD } from "@/lib/board/darkMode";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
 import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
@@ -76,7 +94,7 @@ import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
 import { ChatPanel, useChat } from "./Chat";
-import { CallDock, CallInvite, useCall } from "./Call";
+import { CallDock, CallInvite, CallMenu, useCall } from "./Call";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
 import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
@@ -89,6 +107,7 @@ import { finishTips } from "@/app/actions/onboarding";
 import { localizeElements } from "@/lib/i18n/content";
 import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 import { tr, trn } from "@/lib/i18n";
+import { HoldLoading } from "@/components/LoadingScreen";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
 
@@ -101,7 +120,7 @@ export type BoardAppProps = {
   canManage: boolean;
   shareToken: string | null;
   /** The largest file the server takes, and whether big ones go up in pieces (kept in the database) or whole (object storage). */
-  uploads?: { maxBytes: number; pieces: boolean };
+  uploads?: { maxBytes: number; pieces: boolean; /** The largest 3D model. */ modelMaxBytes?: number };
   sharing: Sharing | null;
   teams: { id: string; name: string }[];
   realtimeUrl: string;
@@ -127,10 +146,15 @@ export type BoardAppProps = {
   pinnedPlugins?: PluginId[] | null;
   /** First-time onboarding: show the board tips once (src/components/onboarding/BoardTips). */
   tips?: boolean;
+  /** The separate address HTML embeds are served from (EMBED_ORIGIN); empty to use the app's own, still sandboxed. */
+  embedOrigin?: string;
 };
 
 export function BoardApp(p: BoardAppProps) {
   const FILE_MAX_BYTES = p.uploads?.maxBytes ?? DEFAULT_FILE_MAX_BYTES;
+  const MODEL_MAX = p.uploads?.modelMaxBytes ?? FILE_MAX_BYTES;
+  /** The largest file of this kind the board takes. */
+  const limitFor = (f: File) => (kindOf(f) === "model" ? MODEL_MAX : FILE_MAX_BYTES);
   const { elements: liveElements, peers, status, synced, me, api: rawApi, session, votes, doc: ydoc, signal } = useBoard(p.boardId, p.shareToken, p.realtimeUrl);
   // Version history preview: show a saved version read-only instead of the live board.
   const [preview, setPreview] = useState<{ id: string; label: string; elements: BoardElement[] } | null>(null);
@@ -219,16 +243,26 @@ export function BoardApp(p: BoardAppProps) {
   /** The table cell last clicked: where the table colors panel puts row, column and cell colors. */
   const [tableCell, setTableCell] = useState<{ id: string; r: number; c: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const comments = useComments(p.boardId, p.shareToken);
+  const comments = useComments(p.boardId, p.shareToken, signal);
   const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);
   const setCallPresence = useCallback((c: import("./useBoard").CallPresence | null) => rawApi.setPresence("call", c), [rawApi]);
-  const call = useCall(p.boardId, p.shareToken, signal, peers, setCallPresence);
+  const call = useCall(p.boardId, p.shareToken, signal, peers, me?.id ?? null, setCallPresence);
 
   // Private mode: tag notes created while it's on so others see them face-down until it ends.
   const privateOn = !!session.privateMode?.on;
-  const api = useMemo(() => (privateOn && me
+  const plainApi = useMemo(() => (privateOn && me
     ? { ...rawApi, add: (els: BoardElement[]) => rawApi.add(els.map((e) => ({ ...e, privateOwner: me.id }))) }
     : rawApi), [rawApi, privateOn, me]);
+  // What this page and the panels add (dropped and pasted files, items from panels and menus, templates) lands on the
+  // board with a small animation. The canvas gets the plain one and plays the landing itself where it fits (not for a pen
+  // stroke or a connector being drawn).
+  const api = useMemo(() => ({
+    ...plainApi,
+    add: (els: BoardElement[], opts?: { land?: boolean }) => {
+      plainApi.add(els);
+      if (opts?.land !== false) canvasRef.current?.land(els.map((e) => e.id));
+    },
+  }), [plainApi]);
   const hiddenIds = useMemo(() => (privateOn
     ? new Set(elements.filter((e) => e.privateOwner && e.privateOwner !== me?.id).map((e) => e.id))
     : undefined), [privateOn, elements, me?.id]);
@@ -526,6 +560,10 @@ export function BoardApp(p: BoardAppProps) {
   }, [elements, selection, setSelection]);
 
   const selected = useMemo(() => elements.filter((e) => selection.includes(e.id)), [elements, selection]);
+  // HTML embeds and live pages: which of them run in this tab (see embedRuns.ts).
+  const runEmbeds = useMemo(() => elements.filter(runsOnBoard) as EmbedElement[], [elements]);
+  const embedRuns = useEmbedRuns(runEmbeds);
+  const embedOrigin = p.embedOrigin ?? "";
   /** Saves the files behind the given elements (images, videos, PDFs, uploaded files). Editors only; the server checks too. */
   const downloadSelection = async (els: BoardElement[]) => {
     if (!canEdit) return;
@@ -689,9 +727,14 @@ export function BoardApp(p: BoardAppProps) {
     try { localStorage.setItem("schema.shapeStyle", JSON.stringify(st)); } catch { /* private mode */ }
   };
   const [tableSize, setTableSize] = useState<TableSize>(DEFAULT_TABLE_SIZE);
-  const [embedDialog, setEmbedDialog] = useState<string | null>(null);
+  /** The embed dialog: adding one (a link, HTML, or a widget from AI), or the code of one on the board. */
+  const [embedDialog, setEmbedDialog] = useState<{ tab: EmbedDialogTab; el?: EmbedElement; draft?: EmbedDraft; by?: string | null } | null>(null);
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
   const [playingVideo, setPlayingVideo] = useState<VideoElement | null>(null);
+  // The 3D model being turned: in place over its item, or expanded to the whole screen. One at a time, so a board with
+  // many models only ever draws one of them live; the others stay pictures.
+  const [liveModel, setLiveModel] = useState<{ id: string; expanded: boolean } | null>(null);
+  const modelInputRef = useRef<HTMLInputElement>(null);
   const [cropping, setCropping] = useState<string | null>(null);
   const [insideMap, setInsideMap] = useState<string | null>(null);
   /** Re-encodes the selected pictures at a lower quality (and makes it the default for new uploads). */
@@ -768,6 +811,11 @@ export function BoardApp(p: BoardAppProps) {
       setToast(trn(files.length, "Added {n} file to “{folder}”.", "Added {n} files to “{folder}”.", { folder: el?.title || tr("Folder") }));
     }
   };
+  // Dragging files (or a sticker from the panel) over the board: what is being dragged, and the folder under it, if any.
+  const [dropHover, setDropHover] = useState<{ kind: "files" | "item"; folderId: string | null } | null>(null);
+  const dropPadRef = useRef<HTMLDivElement | null>(null);
+  const dropPt = useRef({ x: 0, y: 0 });
+  const dropFolder = dropHover?.folderId ? elements.find((e): e is FolderElement => e.id === dropHover.folderId && e.type === "folder") ?? null : null;
   /** The folder under a board point, if any (the topmost). */
   const folderAt = (pt: { x: number; y: number }) => {
     for (let i = elements.length - 1; i >= 0; i--) {
@@ -914,6 +962,28 @@ export function BoardApp(p: BoardAppProps) {
     setSelection([first.id]);
   };
   /** The Expand or Collapse button for the selection: a PDF item, some of its laid-out pages, or a PDF added page by page. */
+  const selectedRunEmbed = selected.length === 1 && runsOnBoard(selected[0]) ? (selected[0] as EmbedElement) : null;
+  /** What the edit bar offers for a selected Google file, or for a table read from Google Sheets. */
+  const selectedGoogle = (() => {
+    if (selected.length !== 1) return undefined;
+    const el = selected[0];
+    if (el.type === "embed" && (el as EmbedElement).google) {
+      const g = (el as EmbedElement).google!;
+      return {
+        onOpen: () => { window.open(googleOpenUrl(g, (el as EmbedElement).url), "_blank", "noopener,noreferrer"); },
+        onTable: g.kind === "spreadsheet" && !g.published && p.user ? () => setSheetFor(el as EmbedElement) : undefined,
+      };
+    }
+    if (el.type === "table" && el.meta?.sheet) {
+      const src = el.meta.sheet;
+      return {
+        onOpen: () => { window.open(googleOpenUrl({ kind: "spreadsheet", id: src.file, gid: src.gid }), "_blank", "noopener,noreferrer"); },
+        onRefresh: p.user ? () => { void refreshSheetTable(el as TableElement); } : undefined,
+        from: src.name ? `${src.name} · ${src.range}` : src.range,
+      };
+    }
+    return undefined;
+  })();
   const selectedPdf = (() => {
     if (!selected.length || !canEdit) return undefined;
     const byId = (id: string) => elements.find((e) => e.id === id);
@@ -982,11 +1052,139 @@ export function BoardApp(p: BoardAppProps) {
     if (captionId && elements.some((e) => e.id === captionId)) patches.push({ id: captionId, patch: { text: mapCaption(view) } });
     api.updateMany(patches);
   };
+  const liveModelEl = liveModel ? (elements.find((e) => e.id === liveModel.id && e.type === "model") as ModelElement | undefined) : undefined;
+  /** Opens a model to turn it: in place when its item is large enough on screen to work in, otherwise on the whole screen. */
+  const openModel = (el: ModelElement, expanded = false) => {
+    const roomy = el.width * camera.scale >= 340 && el.height * camera.scale >= 260 && !el.rotation;
+    setPlayingVideo(null);
+    setViewing(null);
+    setLiveModel({ id: el.id, expanded: expanded || !roomy || presenting });
+  };
+  /** Keeps a view of a model (camera, layers) and its picture as what the board shows for it. */
+  const saveModelView = async (id: string, view: ModelView, poster: Blob) => {
+    try {
+      const url = await uploadBlob(poster, "model.webp");
+      api.update(id, { view, poster: url } as Partial<BoardElement>);
+    } catch (e) {
+      setError(tr("Couldn't save the view: {reason}", { reason: e instanceof Error ? e.message : tr("it failed") }));
+      throw e;
+    }
+  };
+  /** Puts a picture taken inside a model's viewer on the board: right of the model, as tall as it, and selected. */
+  const addModelShot = async (model: ModelElement, picture: Blob, size: { width: number; height: number }) => {
+    try {
+      const src = await uploadBlob(picture, `${(model.name || "model").replace(/\.[^.]+$/, "")}-view.jpg`);
+      const cur = (api.get(model.id) as ModelElement | undefined) ?? model;
+      const height = cur.height, width = height * (size.width / Math.max(1, size.height));
+      // Right of the model, in the first free spot: past the pictures already taken of it and anything else in that row.
+      const others = elementsRef.current.filter((e) => e.id !== cur.id && e.type !== "frame" && e.type !== "connector");
+      let x = cur.x + cur.width + 32;
+      for (let moved = true, tries = 0; moved && tries < 200; tries++) {
+        moved = false;
+        for (const e of others) {
+          if (e.x < x + width && e.x + e.width > x && e.y < cur.y + height && e.y + e.height > cur.y) { x = e.x + e.width + 32; moved = true; }
+        }
+      }
+      const el = makeElement("image", x, cur.y, { width, height, fill: "transparent", stroke: "transparent", meta: { shot: true, shotOf: cur.id } }) as ImageElement;
+      el.src = src;
+      api.add([el]);
+      setSelection([el.id]);
+      setToast(tr("Picture added next to the model"));
+    } catch (e) {
+      setError(tr("Couldn't add the picture: {reason}", { reason: e instanceof Error ? e.message : tr("it failed") }));
+      throw e;
+    }
+  };
+  // ── Google files ──
+  const [googleDialog, setGoogleDialog] = useState(false);
+  /** The Google Sheets item whose range is being added as a table. */
+  const [sheetFor, setSheetFor] = useState<EmbedElement | null>(null);
+  /** Puts Google files on the board in a row, each as a live item with its title; names Google didn't give are looked up. */
+  const addGoogleFiles = useCallback((files: PickedFile[], at?: { x: number; y: number }) => {
+    if (!files.length) return;
+    const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const els = files.map((f) => {
+      const k = GOOGLE_KINDS[f.ref.kind];
+      const el = makeElement("embed", 0, 0, { width: k.width, height: k.height }) as EmbedElement;
+      el.google = f.ref;
+      el.url = f.ref.kind === "map" && f.url ? f.url : googleOpenUrl(f.ref, f.url);
+      el.title = f.title || undefined;
+      el.site = k.label;
+      return el;
+    });
+    const total = els.reduce((n, e) => n + e.width, 0) + 40 * (els.length - 1);
+    let x = c.x - total / 2;
+    for (const el of els) { el.x = x; el.y = c.y - el.height / 2; x += el.width + 40; }
+    api.add(els);
+    setSelection(els.map((e) => e.id));
+    setTool("select");
+    for (const [i, f] of files.entries()) {
+      if (f.title) continue;
+      const el = els[i];
+      void (async () => {
+        // Google tells Schema the name of a file this person picked before; any other file's name comes from its public page, if it has one.
+        let title = p.user ? await driveFileName(f.ref) : null;
+        if (!title) {
+          const r = await fetch(`/api/unfurl?url=${encodeURIComponent(el.url)}`).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+          title = cleanGoogleTitle(r?.title) || null;
+        }
+        if (title && api.get(el.id)) api.update(el.id, { title } as Partial<BoardElement>);
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, setSelection, p.user]);
+  /** A table of a spreadsheet's range, under the spreadsheet. */
+  const addSheetTable = (from: EmbedElement, c: SheetCells) => {
+    if (!c.cells.length || !c.cells[0].length) { setToast(tr("That range is empty")); return; }
+    const rows = c.cells.length, cols = c.cells[0].length;
+    const el = makeElement("table", from.x, from.y + from.height + 60, {
+      width: Math.min(1600, cols * TABLE_CELL.width), height: rows * TABLE_CELL.height, cells: c.cells, header: true,
+      meta: { sheet: { file: from.google!.id, range: c.range, ...(from.google!.gid ? { gid: from.google!.gid } : {}), name: (from.title || c.title || "").slice(0, 120), at: new Date().toISOString() } },
+    } as Partial<BoardElement>);
+    api.add([el]);
+    setSelection([el.id]);
+    canvasRef.current && flyTo(canvasRef.current.cameraFor(unionRect([elBounds(from), elBounds(el)])!, 120));
+    setToast(c.cut ? tr("Added the first 60 rows and 20 columns") : tr("Added the range as a table"));
+  };
+  /** Reads a table's Google Sheets range again and replaces its cells. */
+  const refreshSheetTable = async (t: TableElement) => {
+    const src = t.meta?.sheet;
+    if (!src) return;
+    try {
+      const c = await readSheetRange(src.file, src.range, src.gid);
+      if (!c.cells.length || !c.cells[0].length) { setToast(tr("That range is empty")); return; }
+      const sameShape = c.cells.length === t.cells.length && c.cells[0].length === (t.cells[0]?.length ?? 0);
+      api.update(t.id, {
+        cells: c.cells, meta: { ...t.meta, sheet: { ...src, at: new Date().toISOString() } },
+        // Its rows or columns changed: even ones again, at the usual cell size.
+        ...(sameShape ? {} : { colWidths: undefined, rowHeights: undefined, colors: undefined, width: Math.min(1600, c.cells[0].length * TABLE_CELL.width), height: c.cells.length * TABLE_CELL.height }),
+      } as Partial<BoardElement>);
+      setToast(tr("Table refreshed from Google Sheets"));
+    } catch (e) {
+      const err = e as { notPicked?: boolean; needsConnect?: boolean; message?: string };
+      setToast(err.needsConnect || err.notPicked ? tr("Only someone who added this spreadsheet from their Google Drive can refresh it") : tr(err.message || "Couldn't reach Google Sheets"));
+    }
+  };
+
   const addEmbed = useCallback(async (rawUrl: string, at?: { x: number; y: number }) => {
     let url = rawUrl.trim();
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
     try { new URL(url); } catch { setError(tr("That doesn't look like a link")); return; }
+    // A Google Doc, Sheet, Slides deck, Form, Drawing, Drive file or map shows live.
+    const google = googleFileFromUrl(url);
+    if (google) { addGoogleFiles([{ ref: google, title: "", url }], at); return; }
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    // A Claude artifact, or a site's embed code: the page itself goes on the board, live in a frame. It starts for the
+    // person who added it; everyone else is asked first.
+    const page = liveUrlFor(rawUrl);
+    if (page) {
+      const w = 480, h = 360 + EMBED_HEADER;
+      const live = makeElement("embed", c.x - w / 2, c.y - h / 2, { width: w, height: h, url: page.url, live: true, site: page.site, title: page.site === "Claude" ? tr("Claude artifact") : page.site } as Partial<BoardElement>) as EmbedElement;
+      api.add([live]);
+      setSelection([live.id]);
+      embedRuns.allow(live);
+      return;
+    }
     const el = makeElement("embed", c.x - 180, c.y - 60) as EmbedElement;
     el.url = url;
     api.add([el]);
@@ -1022,7 +1220,38 @@ export function BoardApp(p: BoardAppProps) {
       }
     } catch { /* keep the card as it is: the placeholder icon stays */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, setSelection, p.boardId, p.shareToken]);
+  }, [api, setSelection, p.boardId, p.shareToken, embedRuns, addGoogleFiles]);
+
+  /** Saves an embed's code (a new file each time) and puts it on the board, or into the embed being edited. */
+  const saveHtmlEmbed = useCallback(async (draft: EmbedDraft, editing?: EmbedElement) => {
+    const share = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
+    const res = await fetch(`/api/boards/${p.boardId}/embeds${share}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ html: draft.html }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { key?: string; bytes?: number; error?: string };
+    if (!res.ok || !data.key) throw new Error(data.error ? tr(data.error) : tr("Couldn't save the embed. Try again"));
+    const html = { key: data.key, bytes: data.bytes ?? 0, ...(draft.prompt ? { prompt: draft.prompt.slice(0, 500) } : {}) };
+    const cur = editing ? api.get(editing.id) : undefined;
+    if (cur) {
+      api.update(cur.id, { html, title: draft.title } as Partial<BoardElement>);
+      embedRuns.allow({ ...(cur as EmbedElement), html });
+      return;
+    }
+    const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const w = 420, h = 320 + EMBED_HEADER;
+    const el = makeElement("embed", c.x - w / 2, c.y - h / 2, { width: w, height: h, url: "", title: draft.title, html } as Partial<BoardElement>) as EmbedElement;
+    api.add([el]);
+    setSelection([el.id]);
+    embedRuns.allow(el);
+  }, [api, setSelection, p.boardId, p.shareToken, embedRuns]);
+
+  /** Opens an embed's code: to change it (editors), or just to read what would run. */
+  const openEmbedCode = useCallback(async (el: EmbedElement) => {
+    if (!el.html) return;
+    const file = await loadEmbedFile(embedOrigin, el.html.key);
+    if (!file) { setError(tr("Couldn't load the embed's code. Try again")); return; }
+    setEmbedDialog({ tab: "html", el, draft: { title: el.title ?? "", html: file.html, prompt: el.html.prompt }, by: file.stamp?.by.name ?? null });
+  }, [embedOrigin]);
 
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
@@ -1062,6 +1291,29 @@ export function BoardApp(p: BoardAppProps) {
       URL.revokeObjectURL(preview);
     }
   };
+  // While files are on their way up, a card waits where they will land: one picture shows itself at the size it will
+  // have, anything else a small card that counts the files. It fades as the items land in its place.
+  const [dropPods, setDropPods] = useState<DropPod[]>([]);
+  const startPod = (files: File[], at: { x: number; y: number }) => {
+    const id = newId();
+    const patch = (v: Partial<DropPod>) => setDropPods((ps) => ps.map((x) => (x.id === id ? { ...x, ...v } : x)));
+    const one = files.length === 1 && /^image\/(png|jpeg|webp|gif|avif)$/.test(files[0].type) ? files[0] : null;
+    const preview = one ? URL.createObjectURL(one) : undefined;
+    setDropPods((ps) => [...ps, { id, x: at.x, y: at.y, preview, total: files.length, done: 0 }]);
+    if (preview) {
+      const img = new window.Image();
+      // The same size the picture gets on the board (see below).
+      img.onload = () => { const k = Math.min(1, 480 / Math.max(img.width, img.height, 1)); patch({ w: img.width * k, h: img.height * k }); };
+      img.src = preview;
+    }
+    return {
+      step: (done: number) => patch({ done }),
+      end: () => {
+        patch({ leaving: true });
+        setTimeout(() => { setDropPods((ps) => ps.filter((x) => x.id !== id)); if (preview) URL.revokeObjectURL(preview); }, 200);
+      },
+    };
+  };
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
   const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
     // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
@@ -1086,9 +1338,15 @@ export function BoardApp(p: BoardAppProps) {
     // Those run in the background: the person keeps working and is told when each one is on the board.
     const shrinkAt = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     [...shrink].forEach(([f, dims], i) => void shrinkInBackground(f, { x: shrinkAt.x + i * 40, y: shrinkAt.y + i * 40 }, dims));
-    const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
-    const skipped = list.length - files.length - declined - shrink.size;
-    if (!files.length) { if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
+    const files = list.filter((f) => f.size <= limitFor(f));
+    // A model over the limit gets its own message: what the limit is, and how to make the file smaller.
+    const bigModels = list.filter((f) => kindOf(f) === "model" && f.size > MODEL_MAX);
+    const tooBig = bigModels.length ? tr("“{name}” is {size}. 3D models can be up to {limit} MB here: export only the layers the board needs, or save the model as .glb, which is much smaller.",
+      { name: bigModels[0].name, size: formatBytes(bigModels[0].size), limit: Math.round(MODEL_MAX / 1024 / 1024) }) : null;
+    const skipped = list.length - files.length - declined - shrink.size - bigModels.length;
+    if (!files.length) { if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
+    // 3D and CAD files no browser can read still go on the board as a file to download, with a word on what to export instead.
+    const unreadable = files.map((f) => unreadableModel(f.name)).find(Boolean) ?? null;
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const created: BoardElement[] = [];
     const failed: string[] = [];
@@ -1107,6 +1365,7 @@ export function BoardApp(p: BoardAppProps) {
     const items: BoardElement[][] = [];
     // Multi-page PDFs added as one item each: their next pages are rendered in the background once they're on the board.
     const pdfDocsAdded: string[] = [];
+    const pod = startPod(files, origin);
     try {
       for (let [i, f] of files.entries()) {
         const tag = files.length > 1 ? ` ${i + 1}/${files.length}` : "";
@@ -1164,6 +1423,18 @@ export function BoardApp(p: BoardAppProps) {
               pdf.destroy();
               items.push(els);
             }
+          } else if (kind === "model") {
+            // Read here first: that checks the file can be drawn at all, and takes the picture the board shows of it.
+            const format = modelFormatOf(f.name)!;
+            setImporting(tr("Reading 3D model{tag}…", { tag }));
+            const { readModelFile } = await import("./model3d/poster");
+            const read = await readModelFile(f, format).catch((e) => { throw new Error(tr(e instanceof Error && e.message ? e.message : "This model can't be shown.")); });
+            setImporting(tr("Uploading 3D model{tag}…", { tag }));
+            const src = await uploadBlob(new File([f], f.name, { type: MODEL_FORMATS[format].mime }), f.name);
+            const poster = await uploadBlob(read.poster, "model.webp").catch(() => undefined);
+            const el = makeElement("model", 0, 0, { width: 480, height: 392, fill: "transparent", stroke: "transparent" }) as ModelElement;
+            Object.assign(el, { src, name: f.name, format, size: f.size, view: read.view, ...(poster && { poster }), ...(read.layers.length && { layers: read.layers }) });
+            items.push([el]);
           } else if (kind === "video") {
             setImporting(tr("Uploading video{tag}…", { tag }));
             const url = await uploadBlob(f, f.name);
@@ -1188,6 +1459,7 @@ export function BoardApp(p: BoardAppProps) {
         } catch (e) {
           failed.push(`${f.name}: ${e instanceof Error ? e.message : "upload failed"}`);
         }
+        pod.step(i + 1);
       }
       // Rows about as wide as they are tall, centered on the drop point.
       const gap = 32;
@@ -1230,6 +1502,8 @@ export function BoardApp(p: BoardAppProps) {
         }
       })();
       if (failed.length) setError(tr("Couldn't add {files}", { files: failed.join("; ") }));
+      else if (tooBig) setError(tooBig);
+      else if (unreadable) setToast(tr(unreadable));
       else if (skipped) setToast(trn(skipped, "{n} file was skipped (files must be under {mb} MB)", "{n} files were skipped (files must be under {mb} MB)", { mb: FILE_MAX_BYTES / 1024 / 1024 }));
       else if (autoUsed) {
         const label = tr(QUALITIES.find((x) => x.id === autoUsed)!.label).replace(/^\w+ \((.*)\)$/, "$1");
@@ -1237,6 +1511,7 @@ export function BoardApp(p: BoardAppProps) {
       }
     } finally {
       setImporting(null);
+      pod.end();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, p.boardId, q, setSelection]);
@@ -1270,7 +1545,7 @@ export function BoardApp(p: BoardAppProps) {
     } catch { return null; }
   }, [p.boardId, q]);
 
-  const pluginCtx: PluginContext | null = plugin ? {
+  const pluginCtx: PluginContext = {
     elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, fetchImage, unit, boardTitle: title, boardId: p.boardId,
     exportImage: async (rect, pixelsPerUnit, type = "image/jpeg") => {
       // without the selection outline in the picture
@@ -1285,12 +1560,68 @@ export function BoardApp(p: BoardAppProps) {
     boardScale: session.boardScale ?? null, user: p.user ? { id: p.user.id, name: p.user.name } : null,
     center: () => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 },
     focus: (els) => { const b = unionRect(els.map(elBounds)); if (b && canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); },
+    reveal: (els) => {
+      const b = unionRect(els.map(elBounds)), m = 64 / camera.scale; // room for the node controls on either side
+      if (b) canvasRef.current?.reveal({ x: b.x - m, y: b.y, width: b.width + m * 2, height: b.height }, isPhone ? 0 : 344);
+    },
     place: (els, o) => { if (els.length) { setPlacingState({ el: els[0], with: els.slice(1), ...o }); setSelection([]); setTool("select"); } },
-  } : null;
+  };
+  // AI image nodes (part of the AI render plug-in): the one selected item gets the node controls, and a selected node its panel.
+  const flowOn = canEdit && (!p.plugins || p.plugins.includes("render"));
+  const flowItem = flowOn && tool === "select" && selected.length === 1 && !selected[0].locked ? selected[0] : null;
+  const genNode = flowItem && isGen(flowItem) ? flowItem : null;
+  // A node's panel opens on the right: the node moves clear of it if it would sit underneath.
+  const genNodeId = genNode?.id;
+  useEffect(() => {
+    const el = genNodeId ? elements.find((e) => e.id === genNodeId) : null;
+    if (el) pluginCtx.reveal([el]);
+  }, [genNodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dark = useDarkMode();
+  // An open 3D model is drawn over the board, not on it: a screenshot gets the view it shows right now, drawn where it sits.
+  const withOpenModel = async (flat: Blob, area: { x: number; y: number; width: number; height: number }): Promise<Blob | null> => {
+    const m = liveModelEl;
+    if (!m || m.rotation || liveModel?.expanded) return null;
+    // The view fills the item's whole box, so nothing of the picture underneath (its name strip, the 3D badge) shows around it.
+    const w = { x: m.x, y: m.y, width: m.width, height: m.height };
+    if (w.x >= area.x + area.width || w.x + w.width <= area.x || w.y >= area.y + area.height || w.y + w.height <= area.y) return null;
+    const url = URL.createObjectURL(flat);
+    let viewUrl = "";
+    try {
+      const base = await loadImage(url);
+      const k = base.width / area.width; // picture pixels per board unit
+      const view = await captureModelView(m.id, Math.max(2, Math.round(w.width * k)), Math.max(2, Math.round(w.height * k)), dark ? DARK_BOARD : "#ffffff");
+      if (!view) return null;
+      viewUrl = URL.createObjectURL(view);
+      const c = document.createElement("canvas");
+      c.width = base.width; c.height = base.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(base, 0, 0);
+      g.drawImage(await loadImage(viewUrl), (w.x - area.x) * k, (w.y - area.y) * k, w.width * k, w.height * k);
+      return await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
+    } catch { return null; } finally { URL.revokeObjectURL(url); if (viewUrl) URL.revokeObjectURL(viewUrl); }
+  };
+  const genFlow = useGenFlow(pluginCtx, q, {
+    active: !!genNode, scale: camera.scale, edit: (id) => canvasRef.current?.edit(id),
+    paper: dark ? DARK_BOARD : session.background ?? "#f8fafc",
+    pickArea: () => { setSelection([]); setTool("snip"); },
+    capture: async (rect, pixelsPerUnit) => {
+      const c = canvasRef.current;
+      if (!c) return null;
+      // Off-screen items aren't normally drawn: draw (and load) what is in the area first.
+      await c.prepareExport([rect]);
+      try {
+        const img = c.exportImage({ rect, pixelsPerUnit, type: "image/png" });
+        if (!img) return null;
+        const flat = await (await fetch(img.url)).blob();
+        return (await withOpenModel(flat, img.rect)) ?? flat;
+      } finally { c.endExport(); }
+    },
+  });
+  // Leaving the screenshot tool without taking one forgets which node it was for.
+  useEffect(() => { if (tool !== "snip") genFlow.snipCancel(); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
   const boardColorList = useBoardColors(elements);
   const [moreOpen, setMoreOpen] = useState(false);
   const isPhone = useIsPhone();
-  const dark = useDarkMode();
   // Tapping anywhere outside the header closes the phone "More" menu.
   useEffect(() => {
     if (!moreOpen) return;
@@ -1501,7 +1832,9 @@ export function BoardApp(p: BoardAppProps) {
         pasteFromMiro(clip, at);
         return;
       }
-      if (looksLikeUrl(text)) { e.preventDefault(); addEmbed(text); return; }
+      if (looksLikeUrl(text) || liveUrlFor(text)) { e.preventDefault(); addEmbed(text); return; }
+      // A whole page of HTML: it opens in the embed dialog, next to its preview, rather than landing as a wall of notes.
+      if (looksLikeHtmlPage(text)) { e.preventDefault(); setEmbedDialog({ tab: "html", draft: { title: "", html: text } }); return; }
       const imgs = clip ? [] : htmlImageSources(html);
       const notes = pastedNotes(text, html);
       if (!imgs.length && !notes.length) return;
@@ -1779,9 +2112,26 @@ export function BoardApp(p: BoardAppProps) {
   }
 
   return (
-    <div className="board-root fixed inset-0 select-none"
-      onDragOver={(e) => { if (canEdit) e.preventDefault(); }}
+    <div className={`board-root fixed inset-0 select-none ${prefs.reduceMotion ? "reduce-motion" : ""}`}
+      onDragOver={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        // Something that can land here (files, or a sticker or GIF from the panel) lights up the board and the spot under the pointer.
+        const types = e.dataTransfer.types;
+        const kind = types.includes("Files") ? "files" : types.includes(STICKER_DRAG_TYPE) ? "item" : null;
+        if (!kind) { if (dropHover) setDropHover(null); return; }
+        const rect = e.currentTarget.getBoundingClientRect();
+        const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+        dropPt.current = { x: sx, y: sy };
+        if (dropPadRef.current) dropPadRef.current.style.transform = `translate(${sx}px, ${sy}px)`;
+        const cam = cameraRef.current;
+        const folder = kind === "files" ? folderAt({ x: (sx - cam.x) / cam.scale, y: (sy - cam.y) / cam.scale }) : null;
+        const folderId = folder && !folder.locked ? folder.id : null;
+        if (!dropHover || dropHover.kind !== kind || dropHover.folderId !== folderId) setDropHover({ kind, folderId });
+      }}
+      onDragLeave={(e) => { if (dropHover && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHover(null); }}
       onDrop={(e) => {
+        setDropHover(null);
         if (!canEdit) return;
         e.preventDefault();
         const files = Array.from(e.dataTransfer.files);
@@ -1808,7 +2158,7 @@ export function BoardApp(p: BoardAppProps) {
         tableCell={tableCell}
         onTableCell={setTableCell}
         elements={elements}
-        api={api}
+        api={plainApi}
         peers={peers}
         canEdit={canEdit && !presenting}
         onManualCamera={() => { if (anim.current) { cancelAnimationFrame(anim.current); anim.current = null; } stopFollowing(); }}
@@ -1833,8 +2183,10 @@ export function BoardApp(p: BoardAppProps) {
         wheelMode={wheelMode}
         panGlide={prefs.panGlide && !prefs.reduceMotion}
         smoothZoom={!prefs.reduceMotion}
+        landMotion={!prefs.reduceMotion}
         onLiveCamera={showZoom}
         onOpenVideo={(el) => setPlayingVideo(el)}
+        onOpenModel={(el) => openModel(el)}
         onOpenDoc={(id) => { setOpenDoc(id); setOpenFolderState(null); setOpenCalendar(null); }}
         onOpenFolder={(id) => setOpenFolder(id)}
         googleEvents={gcal.events}
@@ -1864,7 +2216,10 @@ export function BoardApp(p: BoardAppProps) {
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
         onOpenEmbed={(el) => {
-          if (embedUrlFor(el.url)) setViewing(el);
+          if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
+          // An HTML embed or a live page: double-click starts it (that is the person's go-ahead) and hands it the pointer.
+          else if (runsOnBoard(el)) embedRuns.run(el);
+          else if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
           else if (el.url.startsWith("/api/assets/")) {
             if (canEdit) downloadSelection([el]); else setToast(tr("Only editors can download files from this board."));
@@ -1872,7 +2227,34 @@ export function BoardApp(p: BoardAppProps) {
         }}
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
+        onSnip={(rect) => { void genFlow.snip(rect); }}
         overlay={<>
+          <HtmlEmbeds embeds={runEmbeds} runs={embedRuns} origin={embedOrigin} dark={dark} meId={p.user?.id ?? null}
+            selection={{ ids: selection, all: elements }} interactive={tool === "select"} onCode={openEmbedCode} />
+          {dropFolder && (
+            // The folder the files would go into.
+            <div className="drop-folder pointer-events-none absolute z-[4]"
+              style={{ ...worldToScreenStyle(dropFolder.x, dropFolder.y), width: `calc(${dropFolder.width}px * var(--cam-s))`, height: `calc(${dropFolder.height}px * var(--cam-s))` }} />
+          )}
+          {dropPods.map((d) => (
+            <div key={d.id} className={`drop-pod pointer-events-none absolute z-[4] ${d.leaving ? "drop-pod-leaving" : ""}`}
+              style={{ ...worldToScreenStyle(d.x, d.y), width: d.w ? `calc(${d.w}px * var(--cam-s))` : 168, height: d.h ? `calc(${d.h}px * var(--cam-s))` : 112 }}>
+              {d.preview && <img src={d.preview} alt="" className="drop-pod-preview" draggable={false} />}
+              <span className="drop-pod-sheen" />
+              {!d.preview && (
+                <span className="drop-pod-count">
+                  <Upload size={16} />{d.total > 1 ? `${Math.min(d.done + 1, d.total)} / ${d.total}` : tr("Uploading…")}
+                </span>
+              )}
+              <span className="drop-pod-bar">
+                <span className="drop-pod-bar-done" style={{ transform: `scaleX(${d.done / d.total})` }} />
+                {/* The file on its way: its part of the bar fills slowly, and starts again with the next file. */}
+                {d.done < d.total && <span key={d.done} className="drop-pod-bar-now" style={{ left: `${(d.done / d.total) * 100}%`, width: `${100 / d.total}%` }} />}
+              </span>
+            </div>
+          ))}
+          {!presenting && <NodeFlowOverlay el={flowItem} flow={genFlow} />}
+          <GoogleEmbeds elements={elements} camera={camera} hiddenIds={hiddenIds} selection={selection} />
           {shrinkJobs.map((j) => (
             // A ghost of each video still on its way, where it will land, with its progress.
             <div key={j.id} className="pointer-events-none absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40"
@@ -1888,6 +2270,24 @@ export function BoardApp(p: BoardAppProps) {
               </div>
             </div>
           ))}
+          {liveModelEl && (
+            <ViewerFrame title={liveModelEl.name || tr("3D model")} subtitle={modelCaption(liveModelEl.format, liveModelEl.size)} dark={dark}
+              place={liveModelEl} stay={tool === "snip"} expanded={liveModel!.expanded} onExpanded={(expanded) => setLiveModel({ id: liveModelEl.id, expanded })}
+              onClose={() => setLiveModel(null)}>
+              <ModelViewer key={liveModelEl.src} id={liveModelEl.id} src={liveModelEl.src} format={liveModelEl.format} view={readModelView(liveModelEl.view)}
+                aspect={liveModelEl.width / Math.max(1, liveModelEl.height - 30)} dark={dark}
+                onSaveView={canEdit && !preview ? (view, poster) => saveModelView(liveModelEl.id, view, poster) : undefined}
+                onShot={canEdit && !preview ? (picture, size) => addModelShot(liveModelEl, picture, size) : undefined} />
+            </ViewerFrame>
+          )}
+          {viewing && (
+            // Keystone's live models and embedded players open in the same frame as 3D model files.
+            <ViewerFrame title={viewing.title || viewing.url} dark={dark} expanded onClose={() => setViewing(null)}
+              actions={<a className="btn-ghost h-8 shrink-0 px-2 text-sm" href={viewing.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{" "}{tr("Open")}</a>}>
+              <iframe src={embedUrlFor(viewing.url) ?? undefined} className="absolute inset-0 h-full w-full bg-black" allow="autoplay; fullscreen; picture-in-picture"
+                allowFullScreen sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title={viewing.title || tr("Embedded content")} />
+            </ViewerFrame>
+          )}
           {!presenting && prefs.showComments && <CommentPins comments={comments.comments} activeId={activeComment} draft={commentDraft} showResolved={showResolved}
             onOpen={(id) => { setActiveComment(id); setCommentsOpen(true); }} />}
           {!prefs.reduceMotion && floating.map((r) => (
@@ -1896,6 +2296,23 @@ export function BoardApp(p: BoardAppProps) {
           ))}
         </>}
       />
+
+      {dropHover && (
+        <div className="drop-glow pointer-events-none absolute inset-0 z-[45]" aria-hidden>
+          <div className="drop-glow-frame" />
+          {!dropHover.folderId && (
+            <div ref={(n) => { dropPadRef.current = n; if (n) n.style.transform = `translate(${dropPt.current.x}px, ${dropPt.current.y}px)`; }} className="drop-pad">
+              <span className="drop-pad-ring" />
+              {dropHover.kind === "files" && <span className="drop-pad-label">{tr("Drop to add to the board")}</span>}
+            </div>
+          )}
+          {dropFolder && (
+            <div ref={(n) => { dropPadRef.current = n; if (n) n.style.transform = `translate(${dropPt.current.x}px, ${dropPt.current.y}px)`; }} className="drop-pad">
+              <span className="drop-pad-label">{tr("Drop into “{folder}”", { folder: dropFolder.title || tr("Folder") })}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {followed && (
         <div className="pointer-events-none absolute inset-0 z-[35] border-4" style={{ borderColor: followed.color }}>
@@ -1986,21 +2403,13 @@ export function BoardApp(p: BoardAppProps) {
           </div>
           <div className="relative">
             <button className={`btn-ghost relative p-1.5 ${call.joined ? "bg-emerald-600 text-white hover:bg-emerald-700" : call.inCall.length ? "text-emerald-600" : ""}`}
-              title={call.joined ? tr("In a call") : call.inCall.length ? tr("Join the call") : tr("Call everyone on the board")} onClick={() => setCallMenu((o) => !o)}>
+              title={call.joined ? tr("In a call") : call.inCall.length ? tr("Join the call") : tr("Call people on the board")} onClick={() => setCallMenu((o) => !o)}>
               <Phone size={18} />
               {!call.joined && call.inCall.length > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white" />}
             </button>
             {callMenu && (
-              <div className="card absolute right-0 top-10 z-40 w-56 p-1" onMouseLeave={() => setCallMenu(false)}>
-                {call.joined ? (
-                  <button className="btn-ghost w-full justify-start text-rose-600" onClick={() => { setCallMenu(false); call.leave(); }}><PhoneOff size={16} />{" "}{tr("Leave call")}</button>
-                ) : (
-                  <>
-                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(false); }}><Phone size={16} /> {call.inCall.length ? tr("Join with audio") : tr("Start a voice call")}</button>
-                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(true); }}><Video size={16} /> {call.inCall.length ? tr("Join with video") : tr("Start a video call")}</button>
-                    <p className="px-3 pb-1 text-xs text-slate-500">{call.inCall.length ? tr("{length} on the call now.", { length: call.inCall.length }) : tr("Everyone on this board can see the call and join.")}</p>
-                  </>
-                )}
+              <div className="card absolute right-0 top-10 z-40 w-72 max-w-[calc(100vw-16px)] p-1" onMouseLeave={() => setCallMenu(false)}>
+                <CallMenu call={call} onClose={() => setCallMenu(false)} />
               </div>
             )}
           </div>
@@ -2063,8 +2472,8 @@ export function BoardApp(p: BoardAppProps) {
         </div>
       </header>
 
-      <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
-        onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
+      <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()} onModel={() => modelInputRef.current?.click()}
+        onEmbed={() => setEmbedDialog({ tab: "link" })} onGoogle={() => setGoogleDialog(true)} placingShape={placingShape} setPlacingShape={setPlacingShape}
         shapeStyle={shapeStyle} setShapeStyle={setShapeStyle}
         tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
@@ -2108,6 +2517,8 @@ export function BoardApp(p: BoardAppProps) {
         </div>
       )}
       <input ref={gifInputRef} type="file" multiple accept="image/gif" hidden
+        onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) addFiles(fs); e.target.value = ""; }} />
+      <input ref={modelInputRef} type="file" multiple accept={MODEL_ACCEPT} hidden
         onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) addFiles(fs); e.target.value = ""; }} />
       <input ref={fileRef} type="file" multiple hidden
         onChange={(e) => { const fs = Array.from(e.target.files ?? []); if (fs.length) addFiles(fs); e.target.value = ""; }} />
@@ -2154,8 +2565,15 @@ export function BoardApp(p: BoardAppProps) {
         onQuality={reduceSelectedImages}
         onAiCluster={p.ai ? clusterByTheme : undefined}
         onSelect={setSelection}
+        onOpenModel={selected.length === 1 && selected[0].type === "model" ? () => openModel(selected[0] as ModelElement, true) : undefined}
         onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
         pdf={selectedPdf}
+        embed={selectedRunEmbed ? {
+          running: embedRuns.isRunning(selectedRunEmbed),
+          onRun: () => embedRuns.run(selectedRunEmbed), onStop: () => embedRuns.stop(selectedRunEmbed.id),
+          onCode: selectedRunEmbed.html ? () => { void openEmbedCode(selectedRunEmbed); } : undefined,
+        } : undefined}
+        google={selectedGoogle}
         calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, label: periodLabel(selectedCalendar), showsToday: inPeriod(selectedCalendar, today()), onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
@@ -2215,6 +2633,7 @@ export function BoardApp(p: BoardAppProps) {
           )}
         </div>
       )}
+      <HoldLoading ready={synced} />
       {!synced && status !== "connected" && (
         <div className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-slate-900 px-3 py-1.5 text-xs text-white">{tr("Connecting…")}</div>
       )}
@@ -2269,11 +2688,14 @@ export function BoardApp(p: BoardAppProps) {
       {aiDeckOpen && canEdit && !presenting && (
         <AiDeckDialog boardId={p.boardId} q={q} selected={selected} all={elements} onDeck={aiDeck} onClose={() => setAiDeckOpen(false)} />
       )}
-      {plugin === "trace" && canEdit && !presenting && (
+      {plugin === "trace" && !genNode && canEdit && !presenting && (
         <TracePanel selected={selected} api={api} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }}
           onSelect={setSelection} toast={setToast} onClose={() => setPlugin(null)} />
       )}
-      {plugin && pluginCtx && canEdit && !presenting && (
+      {genNode && !presenting && (
+        <GenPanel node={genNode} ctx={pluginCtx} flow={genFlow} onOpenRender={() => { setSelection([]); openPlugin("render"); }} onClose={() => setSelection([])} />
+      )}
+      {plugin && !genNode && canEdit && !presenting && (
         plugin === "bubbles" ? <BubblePanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
           : plugin === "rooms" ? <RoomsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
             : plugin === "materials" ? <MaterialsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
@@ -2283,7 +2705,7 @@ export function BoardApp(p: BoardAppProps) {
                     : plugin === "movies" ? <MoviesPanel ctx={pluginCtx} share={p.shareToken} onClose={() => setPlugin(null)} />
                       : plugin === "swatches" ? <SwatchesPanel ctx={pluginCtx} onClose={() => setPlugin(null)} /> : null
       )}
-      {plugin === "site" && canEdit && !presenting && (
+      {plugin === "site" && !genNode && canEdit && !presenting && (
         <SitePanel upload={uploadBlob} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }} onClose={() => setPlugin(null)}
           onAdd={(els, focus) => {
             api.add(els);
@@ -2389,21 +2811,14 @@ export function BoardApp(p: BoardAppProps) {
           </div>
         );
       })()}
-      {embedDialog !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setEmbedDialog(null)}>
-          <form className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); if (embedDialog.trim()) addEmbed(embedDialog); setEmbedDialog(null); }}>
-            <h2 className="text-lg font-semibold">{tr("Embed a link")}</h2>
-            <input autoFocus className="input" placeholder={tr("https://… (YouTube, Vimeo, Figma, Loom, Keystone or any web page)")} value={embedDialog}
-              onChange={(e) => setEmbedDialog(e.target.value)} />
-            <p className="text-xs text-slate-500">{tr("Tip: you can also paste a link straight onto the board.")}</p>
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost" onClick={() => setEmbedDialog(null)}>{tr("Cancel")}</button>
-              <button className="btn-primary">{tr("Add")}</button>
-            </div>
-            <KeystonePicker onPick={(url) => { addEmbed(url); setEmbedDialog(null); }} />
-          </form>
-        </div>
+      {googleDialog && <GoogleDialog signedIn={!!p.user} onAdd={(files) => addGoogleFiles(files)} onClose={() => setGoogleDialog(false)} />}
+      {sheetFor && <SheetRangeDialog sheet={sheetFor.google!} title={sheetFor.title ?? ""} onCells={(c) => addSheetTable(sheetFor, c)} onClose={() => setSheetFor(null)} />}
+      {embedDialog && (
+        <HtmlEmbedDialog key={embedDialog.el?.id ?? "new"} tab={embedDialog.tab} initial={embedDialog.draft} editing={!!embedDialog.el} readOnly={!canEdit}
+          ai={!!p.ai && !!p.user} boardId={p.boardId} q={q} origin={embedOrigin} dark={dark} by={embedDialog.by}
+          onLink={(url) => { void addEmbed(url); }}
+          onSave={(draft) => saveHtmlEmbed(draft, embedDialog.el)}
+          onClose={() => setEmbedDialog(null)} />
       )}
       {openDocEl && (
         <DocPanel key={openDocEl.id} doc={ydoc} el={openDocEl} canEdit={canEdit} onClose={() => setOpenDoc(null)}
@@ -2472,21 +2887,6 @@ export function BoardApp(p: BoardAppProps) {
           </div>
         </div>
       )}
-      {viewing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onClick={() => setViewing(null)}>
-          <div className="w-full max-w-4xl space-y-2" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between text-white">
-              <span className="truncate font-medium">{viewing.title || viewing.url}</span>
-              <div className="flex gap-2">
-                <a className="btn-ghost text-white hover:bg-white/10" href={viewing.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{" "}{tr("Open")}</a>
-                <button className="btn-ghost text-white hover:bg-white/10" onClick={() => setViewing(null)}><X size={16} /></button>
-              </div>
-            </div>
-            <iframe src={embedUrlFor(viewing.url) ?? undefined} className="aspect-video w-full rounded-lg bg-black" allow="autoplay; fullscreen; picture-in-picture"
-              allowFullScreen sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" title={viewing.title || tr("Embedded content")} />
-          </div>
-        </div>
-      )}
 
       {scaleDialog && (
         <ScaleDialog lengthPx={scaleDialog.lengthPx} plan={scaleDialog.plan} unit={unit} onClose={() => setScaleDialog(null)}
@@ -2525,12 +2925,17 @@ function formatDuration(sec: number) {
   const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
+/** Files on their way up, shown where they will land (board coordinates, centered there). `w`/`h`: a single picture's size on the board, once read. */
+type DropPod = { id: string; x: number; y: number; w?: number; h?: number; preview?: string; total: number; done: number; leaving?: boolean };
+
 /** First piece of an upload; the server says the size of the rest (see the board's assets route). */
 const UPLOAD_PIECE = 4 * 1024 * 1024;
 /** Largest file the board stores (no object storage on this deployment). */
 const DEFAULT_FILE_MAX_BYTES = 25 * 1024 * 1024;
-/** How a file goes on the board: a picture, PDF pages, a video player, or a file card to download. */
-function kindOf(f: File): "image" | "pdf" | "video" | "file" {
+/** How a file goes on the board: a picture, PDF pages, a video player, a 3D model to turn, or a file card to download. */
+function kindOf(f: File): "image" | "pdf" | "video" | "model" | "file" {
+  // 3D models go by their name: browsers give most of them no type at all.
+  if (modelFormatOf(f.name)) return "model";
   const t = f.type || mediaTypeFromName(f.name);
   if (t === "application/pdf") return "pdf";
   if (["image/png", "image/jpeg", "image/gif", "image/webp"].includes(t)) return "image";

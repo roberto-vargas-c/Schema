@@ -23,6 +23,6 @@ export async function POST(req: Request) {
 export async function DELETE() {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Sign in first" }, { status: 401 });
-  await db.user.update({ where: { id: user.id }, data: { avatar: null, avatarMime: null, avatarVersion: 0 } });
+  await db.user.update({ where: { id: user.id }, data: { avatar: null, avatarMime: null, avatarVersion: 0 }, select: { id: true } });
   return NextResponse.json({ ok: true });
 }

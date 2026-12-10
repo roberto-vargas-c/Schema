@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { APP_URL } from "@/lib/mail";
 import {
   docFragment, makeElement, STICKY_COLORS,
-  type BoardElement, type CalendarElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type ImageElement, type TableElement,
+  type BoardElement, type CalendarElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type GenElement, type ImageElement, type TableElement,
 } from "@/lib/board/types";
 import { periodLabel } from "@/lib/board/calendar";
 
@@ -55,6 +55,12 @@ export async function boardFor(caller: Caller, boardId: string, edit: boolean) {
   return board;
 }
 
+/** The board's saved contents (its Yjs state). Board rows come without them unless asked: they can be megabytes. */
+export async function savedContent(boardId: string): Promise<Uint8Array | null> {
+  const row = await db.board.findUnique({ where: { id: boardId }, select: { content: true } });
+  return row?.content ? new Uint8Array(row.content) : null;
+}
+
 /** What an item says, as one line (or a few for tables and documents). */
 export function itemText(el: BoardElement, doc: Y.Doc): string {
   switch (el.type) {
@@ -64,9 +70,14 @@ export function itemText(el: BoardElement, doc: Y.Doc): string {
       const body = doc.getXmlFragment(docFragment(d.id)).toString().replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, "\n").replace(/<[^>]+>/g, "").replace(/\n{2,}/g, "\n").trim();
       return [d.title, body.slice(0, 4000)].filter(Boolean).join("\n");
     }
+    case "model": {
+      const m = el as import("@/lib/board/types").ModelElement;
+      return `3D model: ${m.name}${m.layers?.length ? ` (layers: ${m.layers.slice(0, 40).join(", ")})` : ""}`;
+    }
     case "embed": { const e = el as EmbedElement; return [e.title, e.url].filter(Boolean).join(" "); }
     case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
     case "folder": { const f = el as FolderElement; return `${f.title} (${f.files.length} files)`; }
+    case "gen": { const g = el as GenElement; return [`AI image node (${g.pictures?.length ?? 0} pictures)`, g.made || el.text].filter(Boolean).join(": "); }
     case "calendar": { const c = el as CalendarElement; return `calendar: ${periodLabel(c)}${c.title ? ` (${c.title})` : ""}`; }
     case "card": {
       const c = el as CardElement;
@@ -189,7 +200,7 @@ export const TOOLS: Tool[] = [
     run: async (caller, args) => {
       const { board_id, layout } = parse(ReadArgs, args);
       const board = await boardFor(caller, board_id, false);
-      return boardText(board.title, board.id, board.content ? new Uint8Array(board.content) : null, !!layout);
+      return boardText(board.title, board.id, await savedContent(board.id), !!layout);
     },
   },
   {

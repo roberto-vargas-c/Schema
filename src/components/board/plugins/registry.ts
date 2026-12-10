@@ -38,6 +38,7 @@ export const PLUGINS: PluginInfo[] = [
       "Eight looks, from daylight and dusk to watercolor and collage",
       "Follow the drawing exactly, loosely, or in between",
       "Up to four options at once, then variations",
+      "AI image nodes: press + on a picture or note to chain references, prompts and results on the board",
       "Circle a part with the pen and repaint just that part",
       "Upscale 2× with Magnific, for print",
     ],

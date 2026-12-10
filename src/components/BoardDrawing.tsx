@@ -8,7 +8,7 @@ import { stickerUrl } from "@/lib/board/stickers";
 import { bands, cells, periodLabel, today } from "@/lib/board/calendar";
 import { tipColor, type PenTip } from "@/lib/board/penTips";
 import {
-  fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement,
+  fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
@@ -253,6 +253,17 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
         </g>
       );
     }
+    case "gen": {
+      const g = el as GenElement;
+      const pic = g.pictures?.[0];
+      const foot = el.height * 0.12;
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={el.width * 0.04} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          {pic && <Picture src={pic.src} x={el.x + 3} y={el.y + 3} width={el.width - 6} height={el.height - foot - 3} />}
+        </g>
+      );
+    }
     case "folder": {
       const f = el as FolderElement;
       const tab = Math.min(40, el.height * 0.2);
@@ -274,6 +285,16 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
           {(m.title || m.site) && (
             <text x={el.x + pic + 16} y={el.y + 34} fontSize={16} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{m.title || m.site}</text>
           )}
+        </g>
+      );
+    }
+    case "model": {
+      const poster = (el as { poster?: string }).poster;
+      const own = !!poster && /^\/api\/assets\/[0-9a-f]{32}$/.test(poster);
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+          {own && <image href={`${poster}/thumb`} x={el.x} y={el.y} width={el.width} height={el.height} preserveAspectRatio="xMidYMid meet" />}
         </g>
       );
     }
