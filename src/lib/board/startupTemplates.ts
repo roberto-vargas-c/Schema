@@ -279,7 +279,7 @@ export const STARTUP_BUILD: Record<StartupTemplateId, () => BoardElement[]> = {
     ];
     slides.forEach((sl, i) => {
       const x = (i % 2) * 1060, y = Math.floor(i / 2) * 680;
-      b.frame(x, y, 960, 540, `${i + 1} · ${sl.t}`, "#ffffff");
+      b.frame(x, y, 960, 540, `${i + 1} · ${sl.t}`, "#ffffff").slide = { n: i + 1 };
       b.band(x, y, 24, 540, "#4338ca");
       b.text(x + 80, y + 50, 800, sl.h, 44, INK);
       b.text(x + 80, y + 120, 800, sl.s, 22);

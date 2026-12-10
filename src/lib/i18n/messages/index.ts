@@ -4,8 +4,10 @@ import { APP } from "./app";
 import { CATALOG } from "./catalog";
 import { LANDING } from "./landing";
 import { MATERIALS } from "./materials";
+import { SLIDES } from "./slides";
 import { TEMPLATES } from "./templates";
 
 export type Catalog = Record<string, readonly [de: string, es: string]>;
 
-export const MESSAGES: Catalog = { ...MATERIALS, ...TEMPLATES, ...CATALOG, ...LANDING, ...APP };
+// SLIDES comes first, so wording the app already has for a shared word (Agenda, Medium, Next) is kept.
+export const MESSAGES: Catalog = { ...SLIDES, ...MATERIALS, ...TEMPLATES, ...CATALOG, ...LANDING, ...APP };

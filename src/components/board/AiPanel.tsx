@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network } from "lucide-react";
+import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network, Presentation } from "lucide-react";
 import { AiChat } from "./AiChat";
 import type { BoardElement } from "@/lib/board/types";
 import { tr, trj, trn } from "@/lib/i18n";
@@ -25,8 +25,10 @@ export function textItems(els: BoardElement[]): AiItem[] {
 }
 
 export function AiPanel({
-  enabled, boardId, q, selected, all, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onClose,
+  enabled, boardId, q, selected, all, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onDeck, onClose,
 }: {
+  /** Opens "Create a presentation with AI". */
+  onDeck: () => void;
   enabled: boolean; boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
   /** The workspace's MCP servers Ask can use, and the page that manages them (null for guests). */
   mcpServers: string[]; mcpHref: string | null;
@@ -95,6 +97,12 @@ export function AiPanel({
                 <FileText size={15} /> {working("summarize", tr("Summarize"))}
               </button>
             </div>
+          </section>
+
+          <section className="space-y-2 border-t border-slate-100 pt-3">
+            <div className="text-xs font-medium uppercase tracking-wide text-slate-400">{tr("Presentation")}</div>
+            <p className="text-slate-500">{tr("Summarize the board, or what you selected, into slides you can edit and present.")}</p>
+            <button className="btn-outline w-full" disabled={!!busy} onClick={onDeck}><Presentation size={15} /> {tr("Create a presentation…")}</button>
           </section>
 
           <section className="space-y-2 border-t border-slate-100 pt-3">

@@ -47,6 +47,8 @@ export interface BaseElement {
   opacity?: number;
   /** Font id from FONTS; the default sans-serif when missing. */
   font?: string;
+  /** Text drawn in bold (headlines on slides, mostly). */
+  bold?: boolean;
   /** Text alignment; each type has its own default. */
   align?: "left" | "center" | "right";
   /** Shapes: where the text sits inside; the middle when missing. */
@@ -63,9 +65,18 @@ export interface BaseElement {
   groupId?: string;
   /** Set on elements created while private mode is on; others see them hidden until it ends. */
   privateOwner?: string;
+  /** Frames: this frame is a slide of the board's presentation (see slides.ts). */
+  slide?: SlideInfo;
   /** What a plug-in knows about the element (a room bubble, a material swatch, a review stamp…). */
   meta?: PluginMeta;
 }
+
+/** A frame's place in the presentation: `n` orders the slides, a hidden slide is skipped, and `notes` are the speaker's own. */
+export type SlideInfo = {
+  n: number; hidden?: boolean; notes?: string;
+  /** Drawn from a slide layout (a template, "Add slide" or the AI): its words are a presentation, not the board's working notes. */
+  made?: boolean;
+};
 
 /** A room of the program: its name, how many, and the area of one, in m². */
 export type RoomProgram = { name: string; area: number; count?: number; group?: string };

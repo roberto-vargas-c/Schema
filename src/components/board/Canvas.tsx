@@ -1981,6 +1981,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       fontSize: (isFrame ? 15 : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16) * s,
       lineHeight: 1.25,
       fontFamily: isFrame ? undefined : fontFamily(editing.font),
+      fontWeight: !isFrame && editing.bold ? 700 : undefined,
       textAlign: isFrame ? "left" : editing.align ?? (editing.type === "text" ? "left" : "center"),
       background: editing.type === "text" || isFrame ? "rgba(255,255,255,0.9)" : editing.type === "topic" && (editing as TopicElement).level > 0 ? "#ffffff" : editing.fill,
       color: editing.type === "text" ? editing.stroke : editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827",

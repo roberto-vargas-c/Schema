@@ -49,6 +49,7 @@ function slim(e: BoardElement): BoardElement | null {
     ...(e.fontSize ? { fontSize: e.fontSize } : {}),
     ...(e.opacity !== undefined && e.opacity < 1 ? { opacity: e.opacity } : {}),
     ...(e.font ? { font: e.font } : {}),
+    ...(e.bold ? { bold: true } : {}),
     ...(e.align ? { align: e.align } : {}),
     ...(e.valign ? { valign: e.valign } : {}),
     ...(e.textColor ? { textColor: e.textColor } : {}),

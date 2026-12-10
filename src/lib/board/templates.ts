@@ -1,6 +1,7 @@
 import { makeElement, newId, textureUrl, type BoardElement, type Material, type RoomProgram } from "./types";
 import { Builder, Y, columns, matrix } from "./templateBuilder";
 import { STARTUP_BUILD, type StartupTemplateId } from "./startupTemplates";
+import { templateDeck } from "./slideLayouts";
 
 // ── Catalog ─────────────────────────────────────────────────────────────────
 
@@ -42,6 +43,7 @@ export type TemplateId =
   | "blank" | "kanban" | "retro" | "brainstorm" | "flowchart"
   | "kickoff" | "impact-effort" | "assumptions" | "risk" | "mindmap" | "brainstorm-grid" | "dot-voting" | "roadmap" | "timeline"
   | "start-stop" | "swot" | "journey" | "empathy" | "agenda" | "outline" | "checkin"
+  | "deck-schema" | "deck-night" | "deck-studio"
   | "arch-brief" | "site-analysis" | "design-review" | "materials" | "precedents" | "charrette" | "stages"
   | StartupTemplateId;
 
@@ -98,6 +100,12 @@ export const TEMPLATES: TemplateInfo[] = [
     description: "A timed agenda, notes, decisions and actions with owners and dates.", keywords: "minutes meeting" },
   { id: "outline", name: "Presentation outline", color: "#0284c7", categories: ["present", "educators"],
     description: "Six slides as frames, from title to next steps. Present turns them into a slideshow.", keywords: "slides deck storyboard" },
+  { id: "deck-schema", name: "Presentation: Schema", color: "#0f8573", featured: 2.5, categories: ["present", "plan", "architects", "product", "educators"],
+    description: "Ten bold slides in Schema's colors: title, agenda, section, key points, two columns, picture and text, comparison, timeline, big statement and closing. Edit them in the Slides panel.", keywords: "slides deck slideshow keynote powerpoint bold brand" },
+  { id: "deck-night", name: "Presentation: Night", color: "#13212b", categories: ["present", "product", "startup"],
+    description: "The same ten slides on a dark ground with teal and amber, for big screens and dim rooms.", keywords: "slides deck slideshow keynote powerpoint dark bold" },
+  { id: "deck-studio", name: "Presentation: Studio", color: "#c2410c", categories: ["present", "architecture", "studio", "architects"],
+    description: "Ten slides on warm paper with serif headlines and a terracotta accent, for client and design presentations.", keywords: "slides deck slideshow keynote powerpoint client review bold" },
   { id: "checkin", name: "Team check-in", color: "#f43f5e", featured: 10, categories: ["connect", "workshops", "facilitators", "educators"],
     description: "A weather scale for how everyone arrives, and one question to warm up.", keywords: "icebreaker warm up mood" },
   // Architecture
@@ -485,6 +493,10 @@ const BUILD: Record<TemplateId, () => BoardElement[]> = {
     return b.els;
   },
 
+  "deck-schema": () => templateDeck("schema"),
+  "deck-night": () => templateDeck("night"),
+  "deck-studio": () => templateDeck("studio"),
+
   outline: () => {
     const b = new Builder();
     const slides = [
@@ -497,7 +509,7 @@ const BUILD: Record<TemplateId, () => BoardElement[]> = {
     ];
     slides.forEach((sl, i) => {
       const x = (i % 3) * 1060, y = Math.floor(i / 3) * 680;
-      b.frame(x, y, 960, 540, sl.t, "#ffffff");
+      b.frame(x, y, 960, 540, sl.t, "#ffffff").slide = { n: i + 1 };
       b.band(x, y, 24, 540, "#0284c7");
       b.text(x + 80, y + 160, 800, sl.h, 48, "#0f172a");
       b.text(x + 80, y + 260, 800, sl.s, 24);

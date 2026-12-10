@@ -113,6 +113,89 @@ export async function summarizeItems(items: { id: string; text: string }[]) {
   );
 }
 
+// ── Presentation ────────────────────────────────────────────────────────────
+
+/** The slide layouts the AI may pick (see src/lib/board/slideLayouts.ts; "picture and text" is left to people, who have the picture). */
+const DECK_LAYOUTS = ["title", "agenda", "section", "points", "two-column", "comparison", "timeline", "statement", "closing"] as const;
+const deckOut = z.object({
+  title: z.string(),
+  slides: z.array(z.object({
+    layout: z.enum(DECK_LAYOUTS), title: z.string(), subtitle: z.string(), points: z.array(z.string()),
+    left_heading: z.string(), left_points: z.array(z.string()), right_heading: z.string(), right_points: z.array(z.string()),
+    notes: z.string(),
+  })),
+});
+export type DeckItem = { id: string; text: string; frame?: string };
+
+/** Board items grouped under the frame they sit in, so the model sees how the board is organized. */
+function groupedXml(items: DeckItem[]) {
+  const esc = (t: string) => t.replace(/</g, "&lt;");
+  const groups = new Map<string, DeckItem[]>();
+  for (const i of items) groups.set(i.frame ?? "", [...(groups.get(i.frame ?? "") ?? []), i]);
+  const body = [...groups].map(([frame, list]) => {
+    const inner = list.map((i) => `<item>${esc(i.text)}</item>`).join("\n");
+    return frame ? `<frame title="${esc(frame).replace(/"/g, "&quot;")}">\n${inner}\n</frame>` : inner;
+  }).join("\n");
+  return `<board_items>\n${body}\n</board_items>`;
+}
+
+/** Summarizes board items into a presentation: a list of slides, each in one of the board's slide layouts. */
+export async function generateDeck(items: DeckItem[], opts: { slides: number; brief: string; boardTitle: string }) {
+  const n = Math.max(3, Math.min(15, Math.round(opts.slides)));
+  const str = { type: "string" }, list = { type: "array", items: { type: "string" } };
+  const out = await ask(
+    `Summarize this board into a presentation of about ${n} slides for people who were not in the room. Work out the story first: what was decided or found, why it matters, what happens next. Then write the slides.
+
+Rules for the deck:
+- The first slide has layout "title" (title: a short name for the presentation; subtitle: one line that says what it is about; points: empty).
+- With 6 or more slides, the second slide has layout "agenda" and its points are the 3 to 5 parts of the talk.
+- The last slide has layout "closing": its title is a short closing line, and its points are up to 3 concrete next steps (empty if the board implies none).
+- One idea per slide. A slide's title states that idea as a claim or finding (at most 60 characters), not a topic label.
+- "points": at most 5 points of at most 14 words each. Use it for most content slides.
+- "two-column": two groups side by side, each with a heading and up to 4 points (left_heading, left_points, right_heading, right_points).
+- "comparison": two options or a before and after, with the same fields as two-column.
+- "timeline": phases or dates in order; 3 to 5 points, each written as "When: what happens".
+- "statement": one key number, decision or quote as the title (at most 120 characters), with its source in subtitle.
+- "section": a divider before a new part, only in decks of 9 or more slides.
+- subtitle on content slides is a label of 1 to 3 words (such as "Findings" or "Risks"). Leave fields a layout does not use empty.
+- notes: 1 to 3 sentences the speaker can say for that slide, with detail that is not on the slide.
+- Use only what the board says. Do not invent numbers, names or dates. Vary the layouts where the content fits them.
+
+<request>The board is called "${opts.boardTitle.replace(/</g, "&lt;").slice(0, 200)}".${opts.brief ? ` The person asked for: ${opts.brief.replace(/</g, "&lt;")}` : ""}</request>
+
+${groupedXml(items)}`,
+    {
+      type: "object", additionalProperties: false, required: ["title", "slides"],
+      properties: {
+        title: str,
+        slides: {
+          type: "array",
+          items: {
+            type: "object", additionalProperties: false,
+            required: ["layout", "title", "subtitle", "points", "left_heading", "left_points", "right_heading", "right_points", "notes"],
+            properties: {
+              layout: { type: "string", enum: [...DECK_LAYOUTS] }, title: str, subtitle: str, points: list,
+              left_heading: str, left_points: list, right_heading: str, right_points: list, notes: str,
+            },
+          },
+        },
+      },
+    },
+    deckOut,
+    "medium",
+  );
+  const cut = (t: string, max: number) => t.trim().slice(0, max);
+  const pts = (p: string[], max: number) => p.map((x) => cut(x, 240)).filter(Boolean).slice(0, max);
+  const slides = out.slides.filter((s) => s.title.trim()).slice(0, 20).map((s) => ({
+    layout: s.layout, title: cut(s.title, 200), subtitle: cut(s.subtitle, 160), points: pts(s.points, 6),
+    left: { heading: cut(s.left_heading, 120), points: pts(s.left_points, 5) },
+    right: { heading: cut(s.right_heading, 120), points: pts(s.right_points, 5) },
+    notes: cut(s.notes, 1500),
+  }));
+  if (!slides.length) throw new AiError("The AI didn't come back with any slides. Try again.");
+  return { title: cut(out.title, 120), slides };
+}
+
 // ── Ideas ───────────────────────────────────────────────────────────────────
 
 const ideasOut = z.object({ ideas: z.array(z.string()) });

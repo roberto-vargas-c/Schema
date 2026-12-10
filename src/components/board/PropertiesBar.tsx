@@ -281,6 +281,8 @@ export function PropertiesBar({
                 {/* Resizing a sticky note or text scales its size, so list that size too when it isn't one of the presets. */}
                 {[...new Set([12, 14, 16, 18, 24, 32, 48, 64, first.fontSize ?? 16])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
+              <button title={tr("Bold")} aria-pressed={!!first.bold} onClick={() => setAll({ bold: !first.bold })}
+                className={`rounded-md px-2 py-1 text-sm font-bold ${first.bold ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>B</button>
               <div className="flex items-center gap-0.5">
                 {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([a, Icon]) => (
                   <button key={a} title={tr("Align text {a}", { a: tr(a) })} onClick={() => setAll({ align: a })}
