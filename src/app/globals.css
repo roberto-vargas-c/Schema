@@ -45,6 +45,102 @@ body { background: #f6f7f9; color: var(--color-ink); }
 }
 .reaction-float { animation: reaction-float 2.5s ease-out forwards; }
 
+/* ── Things landing on the board ──────────────────────────────────────────────
+   The ripple and sparkles where an item lands, the glow while a file is dragged over the board, and the card that waits
+   while files upload. All of it moves by transform and opacity only, so the browser plays it without redrawing the board.
+   Timing matches src/lib/board/landing.ts (the whole landing stays under 400 ms). `.reduce-motion` is the board's
+   "Reduce motion" setting, which starts from the system's. */
+.land-spot { contain: layout style; }
+.land-ripple {
+  position: absolute; inset: -3px; border-radius: 10px; opacity: 0;
+  border: 2px solid var(--color-brand-500); box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.45), 0 0 16px rgba(20, 163, 139, 0.4);
+  animation: land-ripple 215ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--land-delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+.land-ripple-oval { border-radius: 9999px; }
+@keyframes land-ripple {
+  0% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(var(--land-kx, 1.1), var(--land-ky, 1.1)); }
+}
+.land-sparkle {
+  position: absolute; opacity: 0; color: var(--color-brand-500);
+  transform: translate(-50%, -50%) scale(0.3);
+  animation: land-sparkle 215ms ease-out var(--land-delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+.land-sparkle-mint { color: #2dd4bf; }
+@keyframes land-sparkle {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3) rotate(0deg); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, 0px))) scale(1) rotate(70deg); }
+}
+
+.drop-glow-frame {
+  position: absolute; inset: 8px; border-radius: 18px; border: 2px dashed var(--color-brand-500);
+  background: rgba(20, 163, 139, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.5), inset 0 0 48px rgba(20, 163, 139, 0.16);
+  animation: drop-glow-in 140ms ease-out both, drop-glow-pulse 1.6s ease-in-out 140ms infinite;
+}
+@keyframes drop-glow-in { from { opacity: 0; transform: scale(1.01); } to { opacity: 1; transform: scale(1); } }
+@keyframes drop-glow-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+.drop-pad { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.drop-pad-ring {
+  position: absolute; left: -46px; top: -34px; width: 92px; height: 68px; border-radius: 12px;
+  border: 2px dashed var(--color-brand-500); background: rgba(94, 234, 212, 0.16);
+  box-shadow: 0 0 18px rgba(20, 163, 139, 0.3);
+  animation: drop-pad-breathe 1.1s ease-in-out infinite;
+}
+@keyframes drop-pad-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+.drop-pad-label {
+  position: absolute; top: 46px; left: 0; transform: translateX(-50%); white-space: nowrap;
+  border-radius: 9999px; background: var(--color-ink); color: #fff; padding: 4px 10px; font-size: 12px; font-weight: 500;
+  box-shadow: 0 4px 14px rgba(19, 33, 43, 0.25);
+}
+.drop-folder {
+  border-radius: 12px; border: 2px dashed var(--color-brand-500); background: rgba(94, 234, 212, 0.16);
+  box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.3), 0 0 22px rgba(20, 163, 139, 0.35);
+  animation: drop-pad-breathe 1.1s ease-in-out infinite;
+}
+
+.drop-pod {
+  transform: translate(-50%, -50%); overflow: hidden; border-radius: 10px; min-width: 56px; min-height: 40px;
+  border: 2px dashed rgba(20, 163, 139, 0.75); background: rgba(203, 245, 236, 0.55);
+  box-shadow: 0 6px 20px rgba(19, 33, 43, 0.12);
+  animation: drop-pod-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+html.dark .drop-pod { background: rgba(20, 163, 139, 0.16); }
+html.dark .drop-pod-sheen { background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.16) 50%, transparent 70%); }
+html.dark .drop-pad-label { background: #e2e8f0; color: var(--color-ink); }
+html.dark .drop-pod-bar { background: rgba(255, 255, 255, 0.16); }
+@keyframes drop-pod-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.9); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.drop-pod-leaving { animation: drop-pod-out 180ms ease-out forwards; }
+@keyframes drop-pod-out { from { opacity: 1; } to { opacity: 0; } }
+.drop-pod-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.45; }
+.drop-pod-sheen {
+  position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  animation: drop-pod-sheen 1.25s ease-in-out infinite;
+}
+@keyframes drop-pod-sheen { to { transform: translateX(100%); } }
+.drop-pod-count {
+  position: absolute; inset: 0 0 4px 0; display: flex; align-items: center; justify-content: center; gap: 6px;
+  color: var(--color-brand-700); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+html.dark .drop-pod-count { color: #5eead4; }
+.drop-pod-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(19, 33, 43, 0.14); }
+.drop-pod-bar-done { position: absolute; inset: 0; background: var(--color-brand-500); transform-origin: left; transition: transform 200ms ease-out; }
+.drop-pod-bar-now {
+  position: absolute; top: 0; bottom: 0; background: var(--color-brand-500); transform-origin: left; transform: scaleX(0.04);
+  animation: drop-pod-creep 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+@keyframes drop-pod-creep { to { transform: scaleX(0.92); } }
+
+.reduce-motion .land-spot { display: none; }
+.reduce-motion .drop-glow-frame, .reduce-motion .drop-pad-ring, .reduce-motion .drop-folder, .reduce-motion .drop-pod,
+.reduce-motion .drop-pod-leaving, .reduce-motion .drop-pod-sheen { animation: none; }
+.reduce-motion .drop-pod-sheen { display: none; }
+.reduce-motion .drop-pod-bar-now { animation: none; transform: scaleX(0.5); }
+
 /* Board documents (Tiptap) */
 .doc-editor { color: #1e293b; font-size: 15px; line-height: 1.65; min-height: 50vh; }
 .doc-editor > * + * { margin-top: 0.6em; }

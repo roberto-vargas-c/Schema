@@ -10,6 +10,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Sticky notes, rectangles, ellipses, diamonds, free text, frames
 - Freehand pen and highlighter with 8 / 4 thicknesses, color swatches, a color wheel and an eyedropper (picks from anywhere on screen in Chrome and Edge, from the board elsewhere). Hold Shift for a straight line
 - Drop, paste or upload many files at once: images, animated GIFs (they play on the board), PDFs (one image per page), videos (MP4, WebM, MOV; play in place or full screen) and any other file (a card that downloads it), up to 25 MB each
+- What you put on the board lands on it: a dropped or pasted file, an item from a panel or the toolbar, or a template comes down over a soft shadow, settles with a small bounce and leaves a ripple with a few sparkles, all in under 400 ms. While files are dragged over the board it shows a dashed glow and the spot (or folder) they will go to, and while they upload a card waits where they will land. *Reduce motion* turns the movement off, and a view that already draws many items gets only the ripple (`src/lib/board/landing.ts`, tested in `tests/landing.test.ts`)
 - Image quality (Original, High 2560 px, Medium 1600 px, Low 1024 px): pick it on selected pictures or PDF pages to make them lighter; new uploads and PDF imports use the same setting
 - Images and PDF pages: mirror horizontally or vertically, crop (free or 1:1, 4:3, 16:9, 3:4)
 - Transparency for shapes, images, stickers and strokes
