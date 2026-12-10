@@ -49,7 +49,7 @@ function Label({ el, color, align = "center", pad = 12, valign = "middle" }: {
   const x = a === "left" ? el.x + pad : a === "right" ? el.x + el.width - pad : el.x + el.width / 2;
   return (
     <text x={x} y={top} fontSize={size} fill={el.textColor ?? color} textAnchor={a === "left" ? "start" : a === "right" ? "end" : "middle"}
-      fontFamily={fontFamily(el.font)}>
+      fontFamily={fontFamily(el.font)} fontWeight={el.bold ? 700 : undefined}>
       {lines.map((l, i) => <tspan key={i} x={x} dy={i ? lh : 0}>{l}</tspan>)}
     </text>
   );
@@ -348,16 +348,18 @@ export function drawingBox(els: BoardElement[], pad = 40) {
 }
 
 /** A drawing of board elements (in stacking order), fitted into its box. */
-export const BoardDrawing = memo(function BoardDrawing({ elements, dark, className, preserveAspectRatio = "xMidYMid meet" }: {
+export const BoardDrawing = memo(function BoardDrawing({ elements, dark, className, preserveAspectRatio = "xMidYMid meet", area }: {
   elements: BoardElement[]; dark: boolean; className?: string; preserveAspectRatio?: string;
+  /** Show exactly this part of the board (a slide's frame) instead of everything with a margin. */
+  area?: { x: number; y: number; width: number; height: number };
 }) {
   const { els, box, byId } = useMemo(() => {
-    const box = drawingBox(elements);
+    const box = area ? { x: area.x, y: area.y, w: area.width, h: area.height } : drawingBox(elements);
     // Frames at the back, then connectors under the shapes they join.
     const ordered = [...elements.filter((e) => e.type === "frame"), ...elements.filter((e) => e.type === "connector"), ...elements.filter((e) => e.type !== "frame" && e.type !== "connector")]
       .map((e) => (dark ? forDark(e) : e));
     return { els: ordered, box, byId: new Map(elements.map((e) => [e.id, e])) };
-  }, [elements, dark]);
+  }, [elements, dark, area?.x, area?.y, area?.width, area?.height]); // eslint-disable-line react-hooks/exhaustive-deps
   const P = dark ? SURFACE.dark : SURFACE.light;
   return (
     <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className={className} preserveAspectRatio={preserveAspectRatio} aria-hidden>

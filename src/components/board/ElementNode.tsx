@@ -458,7 +458,7 @@ export function labelHeight(el: BoardElement): number {
   const size = el.fontSize ?? 16;
   if (!el.text) return size * 1.25;
   measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
-  measurer.setAttrs({ text: el.text, width: Math.max(1, el.width - 20), fontSize: size, fontFamily: fontFamily(el.font) });
+  measurer.setAttrs({ text: el.text, width: Math.max(1, el.width - 20), fontSize: size, fontFamily: fontFamily(el.font), fontStyle: el.bold ? "bold" : "normal" });
   return measurer.height();
 }
 
@@ -482,12 +482,12 @@ export function stickyFontSize(el: BoardElement, text = el.text ?? ""): number {
   if (!text) return size;
   const pad = stickyPad(el);
   const w = Math.max(1, el.width - pad * 2), h = Math.max(1, el.height - pad * 2);
-  const key = `${size}|${w.toFixed(1)}|${h.toFixed(1)}|${el.font ?? ""}|${text}`;
+  const key = `${size}|${w.toFixed(1)}|${h.toFixed(1)}|${el.font ?? ""}${el.bold ? "|b" : ""}|${text}`;
   const hit = fitCache.get(key);
   if (hit !== undefined) return hit;
   measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
   const fits = (fs: number) => {
-    measurer!.setAttrs({ text, width: w, fontSize: fs, fontFamily: fontFamily(el.font) });
+    measurer!.setAttrs({ text, width: w, fontSize: fs, fontFamily: fontFamily(el.font), fontStyle: el.bold ? "bold" : "normal" });
     return measurer!.height() <= h + 0.5;
   };
   let best = size;
@@ -526,6 +526,7 @@ export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
       height={el.type === "text" ? undefined : Math.max(1, el.height - pad * 2)}
       fontSize={sticky ? stickyFontSize(el) : el.fontSize ?? 16}
       fontFamily={fontFamily(el.font)}
+      fontStyle={el.bold ? "bold" : "normal"}
       fill={el.type === "text" ? el.stroke : el.textColor ?? textColorFor(el.fill)}
       align={el.align ?? (el.type === "text" ? "left" : "center")}
       verticalAlign={el.type === "text" ? "top" : el.valign ?? "middle"}

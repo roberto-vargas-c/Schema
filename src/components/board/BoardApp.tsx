@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, Upload, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
+import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, Upload, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video, StickyNote, LayoutList } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type ModelElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
@@ -71,7 +71,11 @@ import { ModelViewer } from "./model3d/ModelViewer";
 import { captureModelView } from "./modelCapture";
 import { MODEL_ACCEPT, MODEL_FORMATS, modelCaption, modelFormatOf, readModelView, unreadableModel, type ModelView } from "@/lib/board/models";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
-import { dataToDoc, docToData } from "./clip";
+import { copyItems, dataToDoc, docToData, itemsToCopy } from "./clip";
+import { SlidesPanel } from "./SlidesPanel";
+import { AiDeckDialog, deckSlides, type AiDeck } from "./AiDeckDialog";
+import { addSlides, deckOf, editSlide, joinDeck, moveSlide, nextSlideSpot, playable, readingOrder, removeSlides, slidePicture, SLIDE_H, SLIDE_W } from "@/lib/board/slides";
+import { deckElements, SAMPLE, slideElements, slideTheme, type SlideLayoutId, type SlideThemeId } from "@/lib/board/slideLayouts";
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
@@ -420,21 +424,27 @@ export function BoardApp(p: BoardAppProps) {
   }, [vote, votes, myVotes]);
 
   // ── Presentation (frames as slides) ──
-  const frames = useMemo(() => elements.filter((e) => e.type === "frame").sort((a, b) =>
-    Math.abs(a.y - b.y) < Math.min(a.height, b.height) / 2 ? a.x - b.x : a.y - b.y), [elements]);
+  const frames = useMemo(() => readingOrder(elements.filter((e) => e.type === "frame")), [elements]);
+  // The slides: every frame in reading order, or the frames picked in the Slides panel, in its order (see slides.ts).
+  const deck = useMemo(() => deckOf(elements), [elements]);
+  const slides = useMemo(() => playable(deck), [deck]);
   const [slide, setSlide] = useState<number | null>(null);
+  const [notesOn, setNotesOn] = useState(false);
   const presenting = slide !== null;
-  const startPresenting = (toEveryone: boolean) => {
-    if (!frames.length) { setToast(tr("Add frames to the board first. Each frame becomes a slide.")); return; }
+  const startPresenting = (toEveryone: boolean, fromId?: string) => {
+    if (!slides.length) {
+      setToast(deck.slides.length ? tr("Every slide is hidden. Show at least one in the Slides panel.") : tr("Add frames to the board first. Each frame becomes a slide."));
+      return;
+    }
     setSelection([]);
     setCommentsOpen(false); setChatOpen(false);
     setVoteOpen(false);
     setFollowing(null);
-    setSlide(0);
+    setSlide(Math.max(0, slides.findIndex((f) => f.id === fromId)));
     if (toEveryone) rawApi.setPresence("presenting", true);
   };
   const stopPresenting = useCallback(() => { setSlide(null); rawApi.setPresence("presenting", false); }, [rawApi]);
-  const current = slide !== null ? frames[Math.min(slide, frames.length - 1)] : undefined;
+  const current = slide !== null ? slides[Math.min(slide, slides.length - 1)] : undefined;
   useEffect(() => {
     if (!current || !canvasRef.current) return;
     flyTo(canvasRef.current.cameraFor({ x: current.x, y: current.y - 34, width: current.width, height: current.height + 34 }, 48));
@@ -442,13 +452,14 @@ export function BoardApp(p: BoardAppProps) {
   useEffect(() => {
     if (!presenting) return;
     const key = (e: KeyboardEvent) => {
-      if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); e.stopPropagation(); setSlide((s) => Math.min((s ?? 0) + 1, frames.length - 1)); }
+      if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); e.stopPropagation(); setSlide((s) => Math.min((s ?? 0) + 1, slides.length - 1)); }
       if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); setSlide((s) => Math.max((s ?? 0) - 1, 0)); }
       if (e.key === "Escape") stopPresenting();
+      if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); setNotesOn((o) => !o); }
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [presenting, frames.length, stopPresenting]);
+  }, [presenting, slides.length, stopPresenting]);
   // Auto-follow someone who presents to everyone.
   const presenter = peers.find((x) => x.presenting);
   useEffect(() => {
@@ -1922,6 +1933,73 @@ export function BoardApp(p: BoardAppProps) {
     revealEls([...selected, ...els]);
     setToast(tr("Added {length} idea notes.", { length: els.length }));
   };
+  // ── Slides: the presentation's edit mode ──
+  const [slidesOpen, setSlidesOpen] = useState(false);
+  const [aiDeckOpen, setAiDeckOpen] = useState(false);
+  // The Slides panel shares the right-hand spot with the other panels.
+  const openSlides = () => { setSlidesOpen(true); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); setPlugin(null); };
+  useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen || plugin) setSlidesOpen(false); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen, plugin]);
+  /** Brings part of the board into the space the Slides panel leaves free: between the toolbar and the panel, under the top bar. */
+  const showBesidePanel = (r: { x: number; y: number; width: number; height: number }, panel = slidesOpen) => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const size = c.size(), left = 76, free = size.width - 344 - left;
+    if (!panel || free < 420) { flyTo(c.cameraFor({ x: r.x, y: r.y - 34, width: r.width, height: r.height + 34 }, 60)); return; }
+    const scale = Math.min((free - 60) / r.width, (size.height - 240) / r.height);
+    flyTo({ scale, x: left + (free - r.width * scale) / 2 - r.x * scale, y: (size.height + 40 - r.height * scale) / 2 - r.y * scale });
+  };
+  /** Goes to a slide and selects its frame. */
+  const goToSlide = (f: BoardElement, select = true) => {
+    if (select) setSelection([f.id]);
+    showBesidePanel(f);
+  };
+  const patchSlides = (patches: { id: string; patch: Partial<BoardElement> }[]) => { if (patches.length) api.updateMany(patches); };
+  /** Puts new slides on the board and into the presentation: after the slide at `after`, or at the end. */
+  const addSlideElements = (els: BoardElement[], after?: number, keepFrames = false) => {
+    const base = Date.now();
+    const joined = joinDeck(deck, els.map((e) => (e.type === "frame" ? e : { ...e, z: base + e.z })), after, keepFrames);
+    ydoc.transact(() => { api.add(joined.els); api.updateMany(joined.patches); });
+    return joined.els;
+  };
+  const addSlide = (layout: SlideLayoutId, themeId: SlideThemeId, after?: number) => {
+    const prev = deck.slides[after ?? deck.slides.length - 1];
+    const at = nextSlideSpot(elements, prev, { width: SLIDE_W, height: SLIDE_H }, canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 });
+    const els = addSlideElements(localizeElements(slideElements(SAMPLE[layout], slideTheme(themeId), at.x, at.y), tr), after, true);
+    const frame = els.find((e) => e.type === "frame");
+    if (frame) goToSlide(frame);
+  };
+  const duplicateSlide = (f: BoardElement, index: number) => {
+    const src = itemsToCopy([f.id], elements);
+    const at = nextSlideSpot(elements, f, f, { x: f.x, y: f.y });
+    const copies = copyItems(src, at.x - f.x, at.y - f.y);
+    // Documents keep their content outside the element, so copy it too.
+    ydoc.transact(() => src.forEach((e, i) => {
+      if (e.type === "doc") copyXml(ydoc.getXmlFragment(docFragment(e.id)), ydoc.getXmlFragment(docFragment(copies[i].id)));
+    }));
+    const joined = joinDeck(deck, copies, index, true);
+    ydoc.transact(() => { api.add(joined.els); api.updateMany(joined.patches); });
+    const frame = joined.els.find((e) => e.type === "frame");
+    if (frame) goToSlide(frame);
+  };
+  const deleteSlide = (f: BoardElement) => {
+    api.remove(slidePicture(f, elements).filter((e) => !e.locked || e.id === f.id).map((e) => e.id));
+    setSelection([]);
+    setToast(tr("Slide deleted. Undo brings it back."));
+  };
+  /** The AI's slides: laid out under everything on the board, added to the presentation, and shown in the Slides panel. */
+  const aiDeck = (r: AiDeck, themeId: SlideThemeId) => {
+    setAiDeckOpen(false);
+    const box = unionRect(elements.filter((e) => e.type !== "connector").map(elBounds));
+    const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const at = box ? { x: Math.round(box.x), y: Math.round(box.y + box.height + 300) } : { x: Math.round(c.x - SLIDE_W / 2), y: Math.round(c.y - SLIDE_H / 2) };
+    const els = addSlideElements(deckElements(deckSlides(r), slideTheme(themeId), at.x, at.y, 4));
+    const made = els.filter((e) => e.type === "frame");
+    openSlides();
+    setSelection([]);
+    const b = unionRect(made.map(elBounds));
+    if (b) showBesidePanel(b, true);
+    setToast(trn(made.length, "Added {n} slide. Edit it like anything else on the board; Undo takes it away.", "Added {n} slides. Edit them like anything else on the board; Undo takes them away."));
+  };
   /** Adds a built-in template in the middle of the view (or to the right of what's there), as ordinary board items. */
   const insertTemplate = (t: TemplateInfo) => {
     const els = localizeElements(templateElements(t.id), tr);
@@ -1936,7 +2014,10 @@ export function BoardApp(p: BoardAppProps) {
       const k = e as ConnectorElement;
       return { ...k, z: base + k.z, from: { ...k.from, x: k.from.x + dx, y: k.from.y + dy }, to: { ...k.to, x: k.to.x + dx, y: k.to.y + dy } };
     }) as BoardElement[]);
-    api.add(moved);
+    // A template's slides follow the slides the board already has.
+    const joined = joinDeck(deck, moved);
+    api.add(joined.els);
+    if (joined.patches.length) api.updateMany(joined.patches);
     setSelection([]);
     setTemplatesOpen(false);
     revealEls(moved);
@@ -2243,15 +2324,26 @@ export function BoardApp(p: BoardAppProps) {
         </div>
       )}
 
+      {presenting && current && notesOn && (
+        <div data-speaker-notes className="absolute bottom-20 left-1/2 z-30 max-h-[35vh] w-[min(44rem,calc(100vw-24px))] -translate-x-1/2 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-900/90 px-4 py-3 text-base leading-relaxed text-white shadow-xl">
+          <div className="mb-1 text-xs font-medium uppercase tracking-wide text-white/50">{tr("Speaker notes · only on your screen")}</div>
+          {current.slide?.notes || <span className="text-white/60">{tr("No notes for this slide.")}</span>}
+        </div>
+      )}
       {presenting && current && (
         <div className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-2 text-sm text-white shadow-xl">
           <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={slide === 0} onClick={() => setSlide((s) => Math.max(0, (s ?? 0) - 1))} title={tr("Previous (←)")}>
             <ChevronLeft size={18} />
           </button>
-          <span className="min-w-[10ch] text-center tabular-nums">{(slide ?? 0) + 1} / {frames.length} · {current.text || tr("Frame")}</span>
-          <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={slide === frames.length - 1} onClick={() => setSlide((s) => Math.min(frames.length - 1, (s ?? 0) + 1))} title={tr("Next (→)")}>
+          <span className="min-w-[10ch] max-w-[50vw] truncate text-center tabular-nums">{Math.min(slide ?? 0, slides.length - 1) + 1} / {slides.length} · {current.text || tr("Frame")}</span>
+          <button className="rounded p-1 hover:bg-white/10 disabled:opacity-30" disabled={(slide ?? 0) >= slides.length - 1} onClick={() => setSlide((s) => Math.min(slides.length - 1, (s ?? 0) + 1))} title={tr("Next (→)")}>
             <ChevronRight size={18} />
           </button>
+          {slides.some((f) => f.slide?.notes) && (
+            <button className={`rounded p-1 hover:bg-white/10 ${notesOn ? "bg-white/20" : ""}`} aria-pressed={notesOn} onClick={() => setNotesOn((o) => !o)} title={tr("Speaker notes (N)")}>
+              <StickyNote size={16} />
+            </button>
+          )}
           <button className="ml-2 flex items-center gap-1 rounded bg-white/10 px-2 py-1 hover:bg-white/20" onClick={stopPresenting}><X size={14} />{" "}{tr("Exit")}</button>
         </div>
       )}
@@ -2337,12 +2429,14 @@ export function BoardApp(p: BoardAppProps) {
             <Vote size={18} />
           </button>
           <div className="relative" data-keep-open>
-            <button className="btn-ghost p-1.5" title={tr("Present frames as slides")} onClick={() => setPresentMenu((o) => !o)}><Presentation size={18} /></button>
+            <button className={`btn-ghost p-1.5 ${slidesOpen ? "bg-slate-100" : ""}`} title={tr("Present frames as slides")} data-present-button onClick={() => setPresentMenu((o) => !o)}><Presentation size={18} /></button>
             {presentMenu && (
               <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 p-1" onMouseLeave={() => setPresentMenu(false)}>
                 <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(false); }}>{tr("Present on my screen")}</button>
                 {canEdit && <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(true); }}>{tr("Present to everyone")}</button>}
-                <p className="px-3 pb-1 text-xs text-slate-500">{trn(frames.length, "{n} frame, shown in reading order.", "{n} frames, shown in reading order.")}</p>
+                <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); openSlides(); }}><LayoutList size={16} /> {canEdit ? tr("Edit slides") : tr("See the slides")}</button>
+                <p className="px-3 pb-1 text-xs text-slate-500">{deck.picked ? trn(slides.length, "{n} slide, in the order set in the Slides panel.", "{n} slides, in the order set in the Slides panel.")
+                  : trn(frames.length, "{n} frame, shown in reading order.", "{n} frames, shown in reading order.")}</p>
               </div>
             )}
           </div>
@@ -2580,7 +2674,19 @@ export function BoardApp(p: BoardAppProps) {
       {aiOpen && canEdit && !presenting && (
         <AiPanel enabled={!!p.ai} boardId={p.boardId} q={q} selected={selected} all={elements}
           mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
-          onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onClose={() => setAiOpen(false)} />
+          onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
+      )}
+      {slidesOpen && !presenting && !preview && (
+        <SlidesPanel deck={deck} elements={elements} selection={selection} dark={dark} canEdit={canEdit} ai={canEdit && !!p.ai}
+          onGo={(f) => goToSlide(f, canEdit)} onMove={(from, to) => patchSlides(moveSlide(deck, from, to))}
+          onHide={(id, hidden) => patchSlides(editSlide(deck, id, { hidden }))} onNotes={(id, notes) => patchSlides(editSlide(deck, id, { notes }))}
+          onAdd={addSlide} onDuplicate={duplicateSlide} onDelete={deleteSlide}
+          onRemove={(id) => patchSlides(removeSlides(deck, [id]))} onInclude={(f) => patchSlides(addSlides(deck, [f]))}
+          onOnly={(ids) => patchSlides(removeSlides(deck, deck.slides.filter((f) => !ids.includes(f.id)).map((f) => f.id)))}
+          onPresent={(fromId) => startPresenting(false, fromId)} onAi={() => setAiDeckOpen(true)} onClose={() => setSlidesOpen(false)} />
+      )}
+      {aiDeckOpen && canEdit && !presenting && (
+        <AiDeckDialog boardId={p.boardId} q={q} selected={selected} all={elements} onDeck={aiDeck} onClose={() => setAiDeckOpen(false)} />
       )}
       {plugin === "trace" && !genNode && canEdit && !presenting && (
         <TracePanel selected={selected} api={api} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }}
