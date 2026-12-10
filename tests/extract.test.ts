@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  averageHex, bestTile, cleanFound, cropAround, cutoutItems, flowGroups, hintsFor, maskUsable, materialSwatch, nextMaterialCode, shapeMask, sourcePicture,
+  averageHex, bestTile, centerSquare, cleanFound, cropAround, cutoutItems, flowGroups, hintsFor, maskUsable, materialSwatch, nextMaterialCode, shapeMask, sourcePicture,
 } from "../src/lib/board/extract";
 import { makeElement, type BoardElement, type ImageElement } from "../src/lib/board/types";
 
@@ -38,6 +38,13 @@ test("the model's answer is made safe to use", () => {
   assert.deepEqual(f.objects[0].box, { x: 0, y: 0, width: 0.5, height: 0.5 });
   assert.deepEqual(f.objects[0].point, { x: 0.1, y: 0.1 });
   near(f.objects[1].point, { x: 0.65, y: 0.2 });
+  // a library match is kept only when the library has it; a missing search phrase is made from the name
+  const lib = cleanFound({ materials: [
+    { name: "Oak", finish: "", box: [0, 0, 500, 500], library: "oak", search: "light oak wood floor texture" },
+    { name: "Unobtainium", finish: "", box: [0, 0, 500, 500], library: "made-up", search: "" },
+  ], objects: [{ name: "Sofa", box: [0, 0, 500, 500], point: [250, 250] }] }, new Set(["oak"]));
+  assert.deepEqual(lib.materials.map((m) => [m.library, m.search]), [["oak", "light oak wood floor texture"], [undefined, "Unobtainium texture"]]);
+  assert.equal(lib.objects[0].search, "Sofa isolated on white");
   assert.deepEqual(cleanFound(null), { materials: [], objects: [] });
   assert.deepEqual(cleanFound({ materials: "x", objects: 3 }), { materials: [], objects: [] });
 });
@@ -66,13 +73,18 @@ test("a material's tile avoids the next surface", () => {
   assert.ok(edge.x + edge.side <= W && edge.y + edge.side <= H);
 });
 
+test("a stock texture is used by its middle", () => {
+  assert.deepEqual(centerSquare(1200, 800), { x: 200, y: 0, side: 800 });
+  assert.deepEqual(centerSquare(600, 900), { x: 0, y: 150, side: 600 });
+});
+
 test("a tile's average color", () => {
   assert.equal(averageHex(picture(4, 4, (x) => (x < 2 ? [100, 100, 100] : [200, 200, 200]))), "#969696");
   assert.equal(averageHex(new Uint8ClampedArray(16)), "#94a3b8"); // nothing to see
 });
 
 test("the crop and hints for a cutout", () => {
-  const o = { name: "Lamp", box: { x: 0.5, y: 0.5, width: 0.2, height: 0.4 }, point: { x: 0.6, y: 0.6 } };
+  const o = { name: "Lamp", box: { x: 0.5, y: 0.5, width: 0.2, height: 0.4 }, point: { x: 0.6, y: 0.6 }, search: "" };
   const crop = cropAround(o.box, 1000, 500);
   assert.deepEqual(crop, { x: 470, y: 220, width: 260, height: 260 });
   // an object against the picture's edge gets no margin there
@@ -115,6 +127,9 @@ test("a material from a picture is a material board swatch", () => {
   assert.deepEqual(swatch.meta, { material: { code: "M02", name: "Wool boucle", finish: "Cream", color: "#d8cfc0" }, sampleOf: "pic1" });
   assert.equal(caption.text, "M02 · Wool boucle\nCream");
   assert.equal(caption.groupId, swatch.groupId);
+  // one that shows a stock photo keeps whose it is
+  const stock = { id: 7, title: "Oak", preview: "https://img.example/7.jpg", author: "A. Maker", page: "https://example.com/7" };
+  assert.deepEqual(materialSwatch({ code: "M04", name: "Oak", color: "#b58f5c" }, "/api/assets/a2", 220, { stock })[0].meta?.stock, { id: 7, author: "A. Maker", page: "https://example.com/7" });
   // without a picture it is a chip of the material's color, as before
   assert.equal(materialSwatch({ code: "M03", name: "Paint", color: "#ffffff" }, "")[0].type, "rect");
 });

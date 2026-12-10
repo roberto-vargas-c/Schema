@@ -3,16 +3,22 @@ import { boardAndAccess } from "@/lib/boardAccess";
 import { AiError, aiEnabled, findInPicture } from "@/lib/ai";
 import { PER_HOUR, allowAi } from "@/lib/aiLimit";
 import { recordUse } from "@/lib/usage";
+import { credsFor } from "@/lib/renderUsage";
 
 /** The picture arrives already shrunk by the board (LOOK_MAX_SIDE, JPEG), so this is generous. */
 const MAX_BYTES = 4 * 1024 * 1024;
 const PICTURE = new Set(["image/png", "image/jpeg", "image/webp"]);
 
-/** Whether this person can have pictures on this board looked at: the server has an AI key and they can edit. */
+/**
+ * Whether this person can have pictures on this board looked at (the server has an AI key and they can edit), and whether stock
+ * pictures can stand in for what is found (they or the server have a Magnific key).
+ */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const r = await boardAndAccess(id, new URL(req.url).searchParams.get("share"));
-  return NextResponse.json({ enabled: aiEnabled(), allowed: !!(r?.access.canEdit && r.user) });
+  const allowed = !!(r?.access.canEdit && r.user);
+  const stock = allowed && (await credsFor(r!.user!.id))?.provider === "magnific";
+  return NextResponse.json({ enabled: aiEnabled(), allowed, stock });
 }
 
 /**

@@ -6,10 +6,14 @@ import { hexOf, type RGB } from "./palette";
 
 /** A part of a picture, in fractions of its width and height (0–1), from its top left corner. */
 export type Box = { x: number; y: number; width: number; height: number };
-/** A material seen in a picture: what it is, and a box around a part of the picture that shows it. */
-export type FoundMaterial = { name: string; finish: string; box: Box };
-/** A piece of furniture or an object in a picture: its name, the box around it, and a point that is on it. */
-export type FoundObject = { name: string; box: Box; point: { x: number; y: number } };
+/**
+ * A material seen in a picture: what it is, and a box around a part of the picture that shows it. `library` is the id of the
+ * closest material in the bundled library (materialLibrary.ts), if one is close; `search` is what to look for in a stock
+ * library to find a picture of it, in English.
+ */
+export type FoundMaterial = { name: string; finish: string; box: Box; library?: string; search: string };
+/** A piece of furniture or an object in a picture: its name, the box around it, a point that is on it, and its stock search. */
+export type FoundObject = { name: string; box: Box; point: { x: number; y: number }; search: string };
 export type Found = { materials: FoundMaterial[]; objects: FoundObject[] };
 
 export const MAX_MATERIALS = 8;
@@ -33,9 +37,9 @@ function boxOf(v: unknown, least: number): Box | null {
 /**
  * What the model answered, made safe to use: boxes inside the picture and big enough to crop, names trimmed, each material
  * once (by name and finish), at most MAX_MATERIALS and MAX_OBJECTS. A point that is not inside its object's box becomes the
- * box's middle.
+ * box's middle. A library id that isn't in `libraryIds` is dropped, and a missing search phrase is made from the name.
  */
-export function cleanFound(raw: unknown): Found {
+export function cleanFound(raw: unknown, libraryIds?: ReadonlySet<string>): Found {
   const r = (raw ?? {}) as { materials?: unknown; objects?: unknown };
   const materials: FoundMaterial[] = [];
   const seen = new Set<string>();
@@ -44,7 +48,8 @@ export function cleanFound(raw: unknown): Found {
     const key = `${name}|${finish}`.toLowerCase();
     if (!name || !box || seen.has(key)) continue;
     seen.add(key);
-    materials.push({ name, finish, box });
+    const library = label(m?.library, 60);
+    materials.push({ name, finish, box, ...(library && libraryIds?.has(library) ? { library } : {}), search: label(m?.search, 80) || `${name} texture` });
     if (materials.length >= MAX_MATERIALS) break;
   }
   const objects: FoundObject[] = [];
@@ -53,7 +58,7 @@ export function cleanFound(raw: unknown): Found {
     if (!name || !box) continue;
     const p = Array.isArray(o?.point) && o.point.length === 2 ? { x: num(o.point[0]) / 1000, y: num(o.point[1]) / 1000 } : null;
     const inside = p && p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height;
-    objects.push({ name, box, point: inside ? p! : { x: box.x + box.width / 2, y: box.y + box.height / 2 } });
+    objects.push({ name, box, point: inside ? p! : { x: box.x + box.width / 2, y: box.y + box.height / 2 }, search: label(o?.search, 80) || `${name} isolated on white` });
     if (objects.length >= MAX_OBJECTS) break;
   }
   return { materials, objects };
@@ -120,6 +125,19 @@ export function averageHex(rgba: ArrayLike<number>): string {
   }
   return hexOf((n ? [r / n, g / n, b / n] : [148, 163, 184]) as RGB);
 }
+
+/** The biggest square in the middle of a w × h picture (a stock texture is used by its middle). */
+export function centerSquare(width: number, height: number): Tile {
+  const side = Math.max(1, Math.min(width, height));
+  return { x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), side };
+}
+
+/** A picture found in the stock library: its id there, a preview to show, who made it and its page. */
+export type StockPicture = { id: number; title: string; preview: string; author: string; page: string };
+
+/** A stock product picture shows one object and little else: the whole frame is the object's box, its middle the point on it. */
+export const wholeFrame = (name: string): FoundObject =>
+  ({ name, box: { x: 0.02, y: 0.02, width: 0.96, height: 0.96 }, point: { x: 0.5, y: 0.5 }, search: "" });
 
 // ── An object's mask ──
 
@@ -202,6 +220,9 @@ export const maskUsable = (m: { box: unknown; cover: number }) => !!m.box && m.c
 
 // ── On the board ──
 
+/** What an item keeps of the stock picture it shows, so it can be credited and found again. */
+export const stockCredit = (p: StockPicture) => ({ id: p.id, author: p.author, page: p.page });
+
 /** The next free material code on a board: M01, M02… */
 export function nextMaterialCode(els: BoardElement[], taken: string[] = []) {
   const used = new Set([...els.map((e) => e.meta?.material?.code), ...taken]);
@@ -216,10 +237,10 @@ export const materialCaption = (m: Material) =>
  * A material swatch as the Material board plug-in makes them, at (0, 0): a square `side` wide showing a picture (`src`) or,
  * without one, the material's color, and a caption under it, grouped. `of` is the picture a sample was cropped from.
  */
-export function materialSwatch(mat: Material, src: string, side = 220, opts: { of?: string; groupId?: string; z?: number } = {}): BoardElement[] {
+export function materialSwatch(mat: Material, src: string, side = 220, opts: { of?: string; groupId?: string; z?: number; stock?: StockPicture } = {}): BoardElement[] {
   const groupId = opts.groupId ?? newId();
   const k = side / 220;
-  const meta = { material: mat, ...(opts.of ? { sampleOf: opts.of } : {}) };
+  const meta = { material: mat, ...(opts.of ? { sampleOf: opts.of } : {}), ...(opts.stock ? { stock: stockCredit(opts.stock) } : {}) };
   const z = opts.z ?? Date.now();
   let swatch: BoardElement;
   if (src) {
@@ -240,10 +261,10 @@ export function materialSwatch(mat: Material, src: string, side = 220, opts: { o
  * it, grouped. It remembers its name and the picture it came from. `fontSize` is the name's, so cutouts of one picture can
  * share a size; without it the name is sized to the cutout.
  */
-export function cutoutItems(name: string, src: string, width: number, height: number, opts: { of?: string; groupId?: string; z?: number; fontSize?: number } = {}): BoardElement[] {
+export function cutoutItems(name: string, src: string, width: number, height: number, opts: { of?: string; groupId?: string; z?: number; fontSize?: number; stock?: StockPicture } = {}): BoardElement[] {
   const groupId = opts.groupId ?? newId();
   const z = opts.z ?? Date.now();
-  const meta = { cutout: { name, ...(opts.of ? { of: opts.of } : {}) } };
+  const meta = { cutout: { name, ...(opts.of ? { of: opts.of } : {}) }, ...(opts.stock ? { stock: stockCredit(opts.stock) } : {}) };
   const pic = makeElement("image", 0, 0, { width, height, fill: "transparent", stroke: "transparent", groupId, z, meta }) as ImageElement;
   pic.src = src;
   const fontSize = Math.max(4, Math.round((opts.fontSize ?? Math.max(width, height) * 0.06) * 10) / 10);

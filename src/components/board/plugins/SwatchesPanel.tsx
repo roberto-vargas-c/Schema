@@ -70,14 +70,14 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
   const image = ctx.selected.length === 1 && ctx.selected[0].type === "image" ? (ctx.selected[0] as ImageElement) : null;
   const [tab, setTab] = useState<Tab>("colors");
   // Whether the AI tabs can work here, asked when one is first opened.
-  const [ai, setAi] = useState<{ enabled: boolean; allowed: boolean } | null>(null);
+  const [ai, setAi] = useState<{ enabled: boolean; allowed: boolean; stock: boolean } | null>(null);
   useEffect(() => {
     if (tab === "colors" || ai) return;
     let live = true;
     const share = new URLSearchParams(window.location.search).get("share");
     fetch(`/api/boards/${ctx.boardId}/extract${share ? `?share=${encodeURIComponent(share)}` : ""}`)
-      .then((r) => r.json()).then((d) => { if (live) setAi({ enabled: !!d.enabled, allowed: !!d.allowed }); })
-      .catch(() => { if (live) setAi({ enabled: true, allowed: true }); }); // let the request itself say what is wrong
+      .then((r) => r.json()).then((d) => { if (live) setAi({ enabled: !!d.enabled, allowed: !!d.allowed, stock: !!d.stock }); })
+      .catch(() => { if (live) setAi({ enabled: true, allowed: true, stock: false }); }); // let the request itself say what is wrong
     return () => { live = false; };
   }, [tab, ai, ctx.boardId]);
   // A swatch, sample or cutout that is selected leads back to the picture it was taken from.
