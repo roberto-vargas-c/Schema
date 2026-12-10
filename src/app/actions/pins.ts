@@ -10,6 +10,6 @@ export async function setPluginPinned(pluginId: string, pinned: boolean): Promis
   if (!isPluginId(pluginId)) throw new Error("Unknown plug-in");
   const me = await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { pinnedPlugins: true } });
   const next = togglePin(me.pinnedPlugins, pluginId, pinned);
-  await db.user.update({ where: { id: user.id }, data: { pinnedPlugins: next } });
+  await db.user.update({ where: { id: user.id }, data: { pinnedPlugins: next }, select: { id: true } });
   return next;
 }

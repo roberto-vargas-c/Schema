@@ -19,6 +19,8 @@ export type PluginContext = {
   select: (ids: string[]) => void;
   /** Moves the view to show these elements. */
   focus: (els: BoardElement[]) => void;
+  /** Moves the view only as far as needed to have these elements on screen (zooming out if they don't fit, never in). */
+  reveal: (els: BoardElement[]) => void;
   /**
    * Shows els as a ghost under the pointer until a click puts them down (Esc cancels): the first one centered on the
    * pointer, the rest where they sit relative to it. They are sized to the zoom like other new items unless keepSize.

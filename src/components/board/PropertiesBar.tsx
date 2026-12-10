@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, RefreshCw, ExternalLink } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, RefreshCw, ExternalLink } from "lucide-react";
 import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
@@ -18,7 +18,7 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, google, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, onOpenModel, pdf, calendar, google, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -29,6 +29,8 @@ export function PropertiesBar({
   onSelect?: (ids: string[]) => void;
   /** Saves the selected images, videos, PDFs and files; missing when there's nothing to save. */
   onDownload?: () => void;
+  /** A 3D model is selected: open it to turn it. */
+  onOpenModel?: () => void;
   /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
   pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
   /** A Google file is selected (open it, read a Sheets range as a table), or a table read from Google Sheets (open its spreadsheet, read it again). */
@@ -512,6 +514,11 @@ export function PropertiesBar({
       <button className="rounded-md p-1.5 hover:bg-slate-100" title={locked ? tr("Unlock") : tr("Lock")} onClick={() => setAll({ locked: !locked })}>
         {locked ? <Unlock size={16} /> : <Lock size={16} />}
       </button>
+      {onOpenModel && (
+        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" title={tr("Turn, zoom and switch layers (double-click)")} onClick={onOpenModel}>
+          <Box size={16} /><span>{tr("Open in 3D")}</span>
+        </button>
+      )}
       {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Crop and trim video")} aria-label={tr("Crop and trim video")} onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
       {google && <>
         {google.onTable && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Put a range of this spreadsheet on the board as a table")} onClick={google.onTable}><Table2 size={15} />{" "}{tr("Range as a table")}</button>}

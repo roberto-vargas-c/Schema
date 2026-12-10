@@ -1,6 +1,6 @@
 "use client";
 
-import type { BoardElement, EmbedElement, FolderElement, FolderFile, ImageElement, VideoElement } from "@/lib/board/types";
+import type { BoardElement, EmbedElement, FolderElement, GenElement, FolderFile, ImageElement, ModelElement, VideoElement } from "@/lib/board/types";
 import { tr } from "@/lib/i18n";
 
 /** Something in the selection that can be saved as a file: a stored file, a PDF rebuilt from its pages, or a folder as a .zip. */
@@ -30,9 +30,15 @@ export function downloadsFor(selected: BoardElement[], all: BoardElement[]): Dow
     } else if (el.type === "image") {
       const img = el as ImageElement;
       if (img.src) out.push({ url: img.src, name: img.plan?.name || "image" });
+    } else if (el.type === "gen") {
+      // every picture the node has made
+      (el as GenElement).pictures?.forEach((g, i) => out.push({ url: g.src, name: `ai-image-${i + 1}` }));
     } else if (el.type === "video") {
       const v = el as VideoElement;
       if (v.src) out.push({ url: v.src, name: v.name || "video" });
+    } else if (el.type === "model") {
+      const m = el as ModelElement;
+      if (m.src) out.push({ url: m.src, name: m.name || "model" });
     } else if (el.type === "folder") {
       const f = el as FolderElement;
       if (f.files?.length) out.push({ zip: f.files, name: `${(f.title || tr("Folder")).trim() || tr("Folder")}.zip` });

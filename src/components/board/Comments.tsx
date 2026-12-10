@@ -5,34 +5,44 @@ import { Check, MessageCircle, Trash2, X } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import { worldToScreenStyle } from "./geometry";
 import { tr } from "@/lib/i18n";
+import type { BoardSignal } from "./useBoard";
 
 type Author = { id: string; name: string; color: string };
 export type CommentT = {
   id: string; x: number; y: number; body: string; resolved: boolean; createdAt: string; author: Author; replies?: CommentT[];
 };
 
-export function useComments(boardId: string, share: string | null) {
+/** How often comments are asked for again when no ping arrived: a backstop for changes made outside the board (an AI tool) or missed while reconnecting. */
+const REFRESH_MS = 60_000;
+
+export function useComments(boardId: string, share: string | null, signal: BoardSignal) {
   const q = share ? `?share=${encodeURIComponent(share)}` : "";
   const [comments, setComments] = useState<CommentT[]>([]);
   const load = useCallback(async () => {
     const r = await fetch(`/api/boards/${boardId}/comments${q}`);
     if (r.ok) setComments((await r.json()).comments);
   }, [boardId, q]);
+  // Everyone on the board is told when comments change (like chat), so nobody has to keep asking. Asking every few seconds from
+  // every open tab, seen or not, was the app's largest use of the database.
   useEffect(() => {
-    load();
-    const t = setInterval(load, 4000);
-    return () => clearInterval(t);
+    void load();
+    const t = setInterval(() => { if (!document.hidden) void load(); }, REFRESH_MS);
+    const seen = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", seen);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", seen); };
   }, [load]);
+  useEffect(() => signal.listen((s) => { if (s.kind === "comments") void load(); }), [signal, load]);
+  const changed = async () => { signal.send({ kind: "comments" }); await load(); };
   const send = async (data: { body: string; x?: number; y?: number; parentId?: string }) => {
     const r = await fetch(`/api/boards/${boardId}/comments${q}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
-    await load();
+    await changed();
     return r.ok ? (await r.json()).comment as CommentT : null;
   };
   const patch = async (id: string, data: { resolved?: boolean }) => {
     await fetch(`/api/comments/${id}${q}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
-    await load();
+    await changed();
   };
-  const remove = async (id: string) => { await fetch(`/api/comments/${id}${q}`, { method: "DELETE" }); await load(); };
+  const remove = async (id: string) => { await fetch(`/api/comments/${id}${q}`, { method: "DELETE" }); await changed(); };
   return { comments, send, patch, remove };
 }
 

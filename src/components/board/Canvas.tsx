@@ -21,6 +21,7 @@ import {
   type SymbolElement,
   type EmbedElement,
   type VideoElement,
+  type ModelElement,
   type WallElement,
   type ConnectorSide,
   type ConnectorStyle,
@@ -31,6 +32,7 @@ import {
   type ImageElement,
   type StickerElement,
   type CalendarElement,
+  type GenElement,
   hasPoints,
   fontFamily,
   arrowSize,
@@ -72,6 +74,7 @@ import {
   type Rect as R,
 } from "./geometry";
 import { tr } from "@/lib/i18n";
+import { shownPicture } from "@/lib/board/gen";
 import { createWheelClassifier, zoomEase } from "@/lib/board/wheel";
 import { installCulling, withFullDetail, type CullBox } from "./boardDraw";
 
@@ -81,6 +84,8 @@ export type Tool =
   | "measure" | "area" | "wall" | "cloud" | "highlighter" | "calibrate" | "symbol"
   // wipes ink under it, or whole pen strokes (eraserMode)
   | "eraser"
+  // takes a picture of part of the board: drag an area, or click an item, a frame or empty space (the whole view)
+  | "snip"
   // content blocks
   | "card" | "table" | "mindmap" | "shape";
 
@@ -94,6 +99,8 @@ export type CanvasHandle = {
   /** Camera that fits a world rect on screen (used for presenting frames). */
   cameraFor: (r: R, pad?: number) => Camera;
   size: () => { width: number; height: number };
+  /** Starts writing on a note, text box or shape, as a double-click does. */
+  edit: (id: string) => void;
   viewportCenter: () => { x: number; y: number };
   /** Move the camera (zooming out if needed, never in) so a world rect is on screen, leaving `rightInset` px free for a side panel. */
   reveal: (r: R, rightInset?: number) => void;
@@ -141,6 +148,8 @@ type Props = {
   /** A pen, highlighter or eraser stroke just started (the pen menu closes so it doesn't cover the drawing). */
   onDrawStart?: () => void;
   onOpenVideo?: (el: VideoElement) => void;
+  /** A 3D model was double-clicked (or its 3D button pressed): open it to turn it. */
+  onOpenModel?: (el: ModelElement) => void;
   onOpenDoc?: (id: string) => void;
   /** Opens a folder's panel (double-click), for viewers too. */
   onOpenFolder?: (id: string) => void;
@@ -196,6 +205,8 @@ type Props = {
   /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
   onOpenPdf?: (el: ImageElement) => boolean;
   onComment: (p: { x: number; y: number }) => void;
+  /** The screenshot tool picked a part of the board (board units). */
+  onSnip?: (rect: R) => void;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
   onManualCamera?: () => void;
@@ -224,7 +235,7 @@ type Gesture =
   | { kind: "pan"; startX: number; startY: number; cam: Camera }
   /** A finger (or pen) holding a picked item: the ghost follows it and lifting puts it down. */
   | { kind: "place" }
-  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean }
+  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean; /** The screenshot tool's box, and the item under where it started. */ snip?: boolean; hit?: string }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
   /** A connector being drawn: each end is attached only when it is on a connection point or an outline (`connectorTarget`). */
   | { kind: "connector"; fromId?: string; fromSide?: ConnectorSide; toId?: string; toSide?: ConnectorSide; x0: number; y0: number; x1: number; y1: number }
@@ -792,7 +803,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const viewKeys = useRef({ zoomAround, zoomToward, fitContent });
   viewKeys.current = { zoomAround, zoomToward, fitContent };
 
+  const startEditRef = useRef<(id: string) => void>(() => {});
   useImperativeHandle(ref, () => ({
+    edit: (id) => startEditRef.current(id),
     zoomBy: (f) => zoomAround(f, size.width / 2, size.height / 2),
     zoomTo: (s) => zoomToward(s, size.width / 2, size.height / 2),
     fitContent,
@@ -842,6 +855,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const srcs = new Set<string>();
       for (const e of inside) {
         if (e.type === "image") srcs.add((e as ImageElement).src);
+        else if (e.type === "gen") { const p = shownPicture(e as GenElement); if (p) srcs.add(p.src); }
         else if (e.type === "sticker" && (e as StickerElement).sticker) { const u = stickerUrl((e as StickerElement).sticker!); if (u) srcs.add(u); }
       }
       await Promise.all([...srcs].map((src) => Promise.race([loadImage(src), new Promise((r) => setTimeout(r, 15000))])));
@@ -916,6 +930,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       // A press right after a gesture, before the idle moment that redraws what Konva picks items from: draw it now.
       if (!live.current && hitStale.current) { hitStale.current = false; mainLayerRef.current?.drawHit(); }
       if (e.pointerType !== "touch") return;
+      // Fingers on a viewer opened over the board (a 3D model) turn and zoom that, not the board.
+      if ((e.target as Element | null)?.closest?.("[data-own-gestures]")) return;
       pinch.current.pts.set(e.pointerId, local(e));
       if (pinch.current.pts.size === 2) begin();
     };
@@ -1172,6 +1188,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
     if (tool === "comment") { onComment(p); setTool("select"); return; }
+    if (tool === "snip") {
+      setGesture({ kind: "marquee", x0: p.x, y0: p.y, x1: p.x, y1: p.y, additive: false, snip: true, hit: elementIdFromTarget(e.target) ?? undefined });
+      return;
+    }
 
     if (tool === "select" || !canEdit) {
       const id = elementIdFromTarget(e.target);
@@ -1496,6 +1516,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         width: len, height: t, rotation: (a * 180) / Math.PI, fill: "#374151", stroke: "#1f2937",
       });
       api.add([el]);
+      return;
+    }
+    if (g.kind === "marquee" && g.snip) {
+      const r = normRect(g.x0, g.y0, g.x1, g.y1);
+      const hit = g.hit ? byId.get(g.hit) : undefined;
+      const sz = liveSize();
+      // A drag takes its box; a click takes the item under it, or the whole view on empty space.
+      const rect = r.width * camera.scale > 8 && r.height * camera.scale > 8 ? r
+        : hit && hit.type !== "connector" ? worldBox(hit, byId)
+          : { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: sz.width / camera.scale, height: sz.height / camera.scale };
+      setTool("select");
+      props.onSnip?.(rect);
       return;
     }
     if (g.kind === "marquee") {
@@ -1871,6 +1903,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   // ── Text editing ─────────────────────────────────────────────────────────
+  useEffect(() => { startEditRef.current = (id) => { setEditingCell(null); startEdit(id); }; });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
@@ -1879,6 +1912,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!el) return;
     if (el.type === "embed") { onOpenEmbed?.(el as EmbedElement); return; }
     if (el.type === "video") { onOpenVideo?.(el as VideoElement); return; }
+    if (el.type === "model") { if (!hiddenIds?.has(id)) props.onOpenModel?.(el as ModelElement); return; }
     if (el.type === "doc") { props.onOpenDoc?.(el.id); return; }
     if (el.type === "folder") { props.onOpenFolder?.(el.id); return; }
     if (el.type === "calendar") { props.onOpenCalendar?.(el.id); return; }
@@ -2086,7 +2120,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   // Pictures drawn at no more than their preview's size use the preview (never in an export, which wants every pixel).
   // Lighter levels stretch the preview further before loading the full picture.
   const isSmall = (el: BoardElement) => {
-    if (el.type !== "image" || exportRects) return false;
+    if (exportRects) return false;
+    if (el.type === "gen") return el.width * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+    // A model's picture is 960 px wide: its preview does when the item is drawn small.
+    if (el.type === "model") return Math.max(el.width, el.height) * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+    if (el.type !== "image") return false;
     const c = (el as ImageElement).crop;
     const shown = Math.max(el.width / (c?.width || 1), el.height / (c?.height || 1));
     return shown * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
@@ -2303,7 +2341,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             );
           })}
           {gesture?.kind === "marquee" && (
-            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={1 / s} />
+            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={(gesture.snip ? 2 : 1) / s}
+              dash={gesture.snip ? [8 / s, 5 / s] : undefined} />
           )}
           {gesture?.kind === "shape" && (() => {
             // While dragging (or holding a finger down on a phone), the ghost is the real shape at the size it will be put down.
