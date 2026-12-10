@@ -26,6 +26,8 @@ import { useBoardColors } from "./boardColors";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
 import { RenderPanel } from "./plugins/RenderPanel";
+import { GenPanel, NodeFlowOverlay, useGenFlow } from "./plugins/GenFlow";
+import { isGen } from "@/lib/board/gen";
 import { MoviesPanel } from "./plugins/MoviesPanel";
 import { copyPoster, getMovieSite, getMovieStyle, loadMovie, movieCardFields } from "./plugins/movieCards";
 import { movieRef } from "@/lib/movieLinks";
@@ -58,6 +60,7 @@ import { dataToDoc, docToData } from "./clip";
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
+import { DARK_BOARD } from "@/lib/board/darkMode";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
 import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
@@ -1259,7 +1262,7 @@ export function BoardApp(p: BoardAppProps) {
     } catch { return null; }
   }, [p.boardId, q]);
 
-  const pluginCtx: PluginContext | null = plugin ? {
+  const pluginCtx: PluginContext = {
     elements, selected, api, select: setSelection, toast: setToast, upload: uploadBlob, fetchImage, unit, boardTitle: title, boardId: p.boardId,
     exportImage: async (rect, pixelsPerUnit, type = "image/jpeg") => {
       // without the selection outline in the picture
@@ -1274,12 +1277,43 @@ export function BoardApp(p: BoardAppProps) {
     boardScale: session.boardScale ?? null, user: p.user ? { id: p.user.id, name: p.user.name } : null,
     center: () => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 },
     focus: (els) => { const b = unionRect(els.map(elBounds)); if (b && canvasRef.current) flyTo(canvasRef.current.cameraFor(b, 120)); },
+    reveal: (els) => {
+      const b = unionRect(els.map(elBounds)), m = 64 / camera.scale; // room for the node controls on either side
+      if (b) canvasRef.current?.reveal({ x: b.x - m, y: b.y, width: b.width + m * 2, height: b.height }, isPhone ? 0 : 344);
+    },
     place: (els, o) => { if (els.length) { setPlacingState({ el: els[0], with: els.slice(1), ...o }); setSelection([]); setTool("select"); } },
-  } : null;
+  };
+  // AI image nodes (part of the AI render plug-in): the one selected item gets the node controls, and a selected node its panel.
+  const flowOn = canEdit && (!p.plugins || p.plugins.includes("render"));
+  const flowItem = flowOn && tool === "select" && selected.length === 1 && !selected[0].locked ? selected[0] : null;
+  const genNode = flowItem && isGen(flowItem) ? flowItem : null;
+  // A node's panel opens on the right: the node moves clear of it if it would sit underneath.
+  const genNodeId = genNode?.id;
+  useEffect(() => {
+    const el = genNodeId ? elements.find((e) => e.id === genNodeId) : null;
+    if (el) pluginCtx.reveal([el]);
+  }, [genNodeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dark = useDarkMode();
+  const genFlow = useGenFlow(pluginCtx, q, {
+    active: !!genNode, scale: camera.scale, edit: (id) => canvasRef.current?.edit(id),
+    paper: dark ? DARK_BOARD : session.background ?? "#f8fafc",
+    pickArea: () => { setSelection([]); setTool("snip"); },
+    capture: async (rect, pixelsPerUnit) => {
+      const c = canvasRef.current;
+      if (!c) return null;
+      // Off-screen items aren't normally drawn: draw (and load) what is in the area first.
+      await c.prepareExport([rect]);
+      try {
+        const img = c.exportImage({ rect, pixelsPerUnit, type: "image/png" });
+        return img ? await (await fetch(img.url)).blob() : null;
+      } finally { c.endExport(); }
+    },
+  });
+  // Leaving the screenshot tool without taking one forgets which node it was for.
+  useEffect(() => { if (tool !== "snip") genFlow.snipCancel(); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
   const boardColorList = useBoardColors(elements);
   const [moreOpen, setMoreOpen] = useState(false);
   const isPhone = useIsPhone();
-  const dark = useDarkMode();
   // Tapping anywhere outside the header closes the phone "More" menu.
   useEffect(() => {
     if (!moreOpen) return;
@@ -1791,7 +1825,9 @@ export function BoardApp(p: BoardAppProps) {
         }}
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
+        onSnip={(rect) => { void genFlow.snip(rect); }}
         overlay={<>
+          {!presenting && <NodeFlowOverlay el={flowItem} flow={genFlow} />}
           {shrinkJobs.map((j) => (
             // A ghost of each video still on its way, where it will land, with its progress.
             <div key={j.id} className="pointer-events-none absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40"
@@ -2163,11 +2199,14 @@ export function BoardApp(p: BoardAppProps) {
           mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
           onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onClose={() => setAiOpen(false)} />
       )}
-      {plugin === "trace" && canEdit && !presenting && (
+      {plugin === "trace" && !genNode && canEdit && !presenting && (
         <TracePanel selected={selected} api={api} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }}
           onSelect={setSelection} toast={setToast} onClose={() => setPlugin(null)} />
       )}
-      {plugin && pluginCtx && canEdit && !presenting && (
+      {genNode && !presenting && (
+        <GenPanel node={genNode} ctx={pluginCtx} flow={genFlow} onOpenRender={() => { setSelection([]); openPlugin("render"); }} onClose={() => setSelection([])} />
+      )}
+      {plugin && !genNode && canEdit && !presenting && (
         plugin === "bubbles" ? <BubblePanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
           : plugin === "rooms" ? <RoomsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
             : plugin === "materials" ? <MaterialsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
@@ -2177,7 +2216,7 @@ export function BoardApp(p: BoardAppProps) {
                     : plugin === "movies" ? <MoviesPanel ctx={pluginCtx} share={p.shareToken} onClose={() => setPlugin(null)} />
                       : plugin === "swatches" ? <SwatchesPanel ctx={pluginCtx} onClose={() => setPlugin(null)} /> : null
       )}
-      {plugin === "site" && canEdit && !presenting && (
+      {plugin === "site" && !genNode && canEdit && !presenting && (
         <SitePanel upload={uploadBlob} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }} onClose={() => setPlugin(null)}
           onAdd={(els, focus) => {
             api.add(els);

@@ -18,7 +18,7 @@ export type Clip = { v: 1; board: string; elements: BoardElement[]; docs: Record
 
 const TYPES = new Set<ElementType>([
   "sticky", "rect", "ellipse", "diamond", "text", "connector", "pen", "image", "frame", "dimension", "area", "wall", "cloud", "symbol",
-  "card", "table", "topic", "shape", "embed", "video", "sticker", "doc", "folder", "calendar",
+  "card", "table", "topic", "shape", "embed", "video", "sticker", "doc", "folder", "calendar", "gen",
 ]);
 
 /**

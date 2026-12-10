@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { APP_URL } from "@/lib/mail";
 import {
   docFragment, makeElement, STICKY_COLORS,
-  type BoardElement, type CalendarElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type ImageElement, type TableElement,
+  type BoardElement, type CalendarElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type GenElement, type ImageElement, type TableElement,
 } from "@/lib/board/types";
 import { periodLabel } from "@/lib/board/calendar";
 
@@ -73,6 +73,7 @@ export function itemText(el: BoardElement, doc: Y.Doc): string {
     case "embed": { const e = el as EmbedElement; return [e.title, e.url].filter(Boolean).join(" "); }
     case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
     case "folder": { const f = el as FolderElement; return `${f.title} (${f.files.length} files)`; }
+    case "gen": { const g = el as GenElement; return [`AI image node (${g.pictures?.length ?? 0} pictures)`, g.made || el.text].filter(Boolean).join(": "); }
     case "calendar": { const c = el as CalendarElement; return `calendar: ${periodLabel(c)}${c.title ? ` (${c.title})` : ""}`; }
     case "card": {
       const c = el as CardElement;
