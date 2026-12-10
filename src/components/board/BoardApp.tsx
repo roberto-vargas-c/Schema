@@ -78,7 +78,7 @@ import { groupRemapper } from "./arrange";
 import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
 import { ChatPanel, useChat } from "./Chat";
-import { CallDock, CallInvite, useCall } from "./Call";
+import { CallDock, CallInvite, CallMenu, useCall } from "./Call";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
 import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
@@ -227,7 +227,7 @@ export function BoardApp(p: BoardAppProps) {
   const comments = useComments(p.boardId, p.shareToken, signal);
   const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);
   const setCallPresence = useCallback((c: import("./useBoard").CallPresence | null) => rawApi.setPresence("call", c), [rawApi]);
-  const call = useCall(p.boardId, p.shareToken, signal, peers, setCallPresence);
+  const call = useCall(p.boardId, p.shareToken, signal, peers, me?.id ?? null, setCallPresence);
 
   // Private mode: tag notes created while it's on so others see them face-down until it ends.
   const privateOn = !!session.privateMode?.on;
@@ -2022,21 +2022,13 @@ export function BoardApp(p: BoardAppProps) {
           </div>
           <div className="relative">
             <button className={`btn-ghost relative p-1.5 ${call.joined ? "bg-emerald-600 text-white hover:bg-emerald-700" : call.inCall.length ? "text-emerald-600" : ""}`}
-              title={call.joined ? tr("In a call") : call.inCall.length ? tr("Join the call") : tr("Call everyone on the board")} onClick={() => setCallMenu((o) => !o)}>
+              title={call.joined ? tr("In a call") : call.inCall.length ? tr("Join the call") : tr("Call people on the board")} onClick={() => setCallMenu((o) => !o)}>
               <Phone size={18} />
               {!call.joined && call.inCall.length > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white" />}
             </button>
             {callMenu && (
-              <div className="card absolute right-0 top-10 z-40 w-56 p-1" onMouseLeave={() => setCallMenu(false)}>
-                {call.joined ? (
-                  <button className="btn-ghost w-full justify-start text-rose-600" onClick={() => { setCallMenu(false); call.leave(); }}><PhoneOff size={16} />{" "}{tr("Leave call")}</button>
-                ) : (
-                  <>
-                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(false); }}><Phone size={16} /> {call.inCall.length ? tr("Join with audio") : tr("Start a voice call")}</button>
-                    <button className="btn-ghost w-full justify-start" onClick={() => { setCallMenu(false); void call.join(true); }}><Video size={16} /> {call.inCall.length ? tr("Join with video") : tr("Start a video call")}</button>
-                    <p className="px-3 pb-1 text-xs text-slate-500">{call.inCall.length ? tr("{length} on the call now.", { length: call.inCall.length }) : tr("Everyone on this board can see the call and join.")}</p>
-                  </>
-                )}
+              <div className="card absolute right-0 top-10 z-40 w-72 max-w-[calc(100vw-16px)] p-1" onMouseLeave={() => setCallMenu(false)}>
+                <CallMenu call={call} onClose={() => setCallMenu(false)} />
               </div>
             )}
           </div>
