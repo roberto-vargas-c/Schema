@@ -558,6 +558,8 @@ export const APP: Catalog = {
   "Rendering {d}/{t}…": ["Wird gerendert {d}/{t} …", "Renderizando {d}/{t}…"],
   "Uploading {page}/{length}…": ["Wird hochgeladen {page}/{length} …", "Subiendo {page}/{length}…"],
   "Uploading…": ["Wird hochgeladen …", "Subiendo…"],
+  "Drop to add to the board": ["Loslassen, um es aufs Board zu legen", "Suelta para añadirlo al tablero"],
+  "Drop into “{folder}”": ["In „{folder}“ ablegen", "Suelta en «{folder}»"],
   "Choose a PDF or an image (PNG, JPEG, WebP)": ["Wählen Sie ein PDF oder ein Bild (PNG, JPEG, WebP)", "Elige un PDF o una imagen (PNG, JPEG, WebP)"],
   "Imported {length} sheets. Set the scale to start measuring.": ["{length} Blätter importiert. Legen Sie den Maßstab fest, um zu messen.", "{length} láminas importadas. Fija la escala para empezar a medir."],
   "Plan imported. Set the scale to start measuring.": ["Plan importiert. Legen Sie den Maßstab fest, um zu messen.", "Plano importado. Fija la escala para empezar a medir."],

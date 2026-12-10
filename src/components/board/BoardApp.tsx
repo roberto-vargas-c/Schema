@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
+import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, Upload, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type ModelElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
@@ -238,9 +238,19 @@ export function BoardApp(p: BoardAppProps) {
 
   // Private mode: tag notes created while it's on so others see them face-down until it ends.
   const privateOn = !!session.privateMode?.on;
-  const api = useMemo(() => (privateOn && me
+  const plainApi = useMemo(() => (privateOn && me
     ? { ...rawApi, add: (els: BoardElement[]) => rawApi.add(els.map((e) => ({ ...e, privateOwner: me.id }))) }
     : rawApi), [rawApi, privateOn, me]);
+  // What this page and the panels add (dropped and pasted files, items from panels and menus, templates) lands on the
+  // board with a small animation. The canvas gets the plain one and plays the landing itself where it fits (not for a pen
+  // stroke or a connector being drawn).
+  const api = useMemo(() => ({
+    ...plainApi,
+    add: (els: BoardElement[], opts?: { land?: boolean }) => {
+      plainApi.add(els);
+      if (opts?.land !== false) canvasRef.current?.land(els.map((e) => e.id));
+    },
+  }), [plainApi]);
   const hiddenIds = useMemo(() => (privateOn
     ? new Set(elements.filter((e) => e.privateOwner && e.privateOwner !== me?.id).map((e) => e.id))
     : undefined), [privateOn, elements, me?.id]);
@@ -782,6 +792,11 @@ export function BoardApp(p: BoardAppProps) {
       setToast(trn(files.length, "Added {n} file to “{folder}”.", "Added {n} files to “{folder}”.", { folder: el?.title || tr("Folder") }));
     }
   };
+  // Dragging files (or a sticker from the panel) over the board: what is being dragged, and the folder under it, if any.
+  const [dropHover, setDropHover] = useState<{ kind: "files" | "item"; folderId: string | null } | null>(null);
+  const dropPadRef = useRef<HTMLDivElement | null>(null);
+  const dropPt = useRef({ x: 0, y: 0 });
+  const dropFolder = dropHover?.folderId ? elements.find((e): e is FolderElement => e.id === dropHover.folderId && e.type === "folder") ?? null : null;
   /** The folder under a board point, if any (the topmost). */
   const folderAt = (pt: { x: number; y: number }) => {
     for (let i = elements.length - 1; i >= 0; i--) {
@@ -1162,6 +1177,29 @@ export function BoardApp(p: BoardAppProps) {
       URL.revokeObjectURL(preview);
     }
   };
+  // While files are on their way up, a card waits where they will land: one picture shows itself at the size it will
+  // have, anything else a small card that counts the files. It fades as the items land in its place.
+  const [dropPods, setDropPods] = useState<DropPod[]>([]);
+  const startPod = (files: File[], at: { x: number; y: number }) => {
+    const id = newId();
+    const patch = (v: Partial<DropPod>) => setDropPods((ps) => ps.map((x) => (x.id === id ? { ...x, ...v } : x)));
+    const one = files.length === 1 && /^image\/(png|jpeg|webp|gif|avif)$/.test(files[0].type) ? files[0] : null;
+    const preview = one ? URL.createObjectURL(one) : undefined;
+    setDropPods((ps) => [...ps, { id, x: at.x, y: at.y, preview, total: files.length, done: 0 }]);
+    if (preview) {
+      const img = new window.Image();
+      // The same size the picture gets on the board (see below).
+      img.onload = () => { const k = Math.min(1, 480 / Math.max(img.width, img.height, 1)); patch({ w: img.width * k, h: img.height * k }); };
+      img.src = preview;
+    }
+    return {
+      step: (done: number) => patch({ done }),
+      end: () => {
+        patch({ leaving: true });
+        setTimeout(() => { setDropPods((ps) => ps.filter((x) => x.id !== id)); if (preview) URL.revokeObjectURL(preview); }, 200);
+      },
+    };
+  };
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
   const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
     // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
@@ -1213,6 +1251,7 @@ export function BoardApp(p: BoardAppProps) {
     const items: BoardElement[][] = [];
     // Multi-page PDFs added as one item each: their next pages are rendered in the background once they're on the board.
     const pdfDocsAdded: string[] = [];
+    const pod = startPod(files, origin);
     try {
       for (let [i, f] of files.entries()) {
         const tag = files.length > 1 ? ` ${i + 1}/${files.length}` : "";
@@ -1306,6 +1345,7 @@ export function BoardApp(p: BoardAppProps) {
         } catch (e) {
           failed.push(`${f.name}: ${e instanceof Error ? e.message : "upload failed"}`);
         }
+        pod.step(i + 1);
       }
       // Rows about as wide as they are tall, centered on the drop point.
       const gap = 32;
@@ -1357,6 +1397,7 @@ export function BoardApp(p: BoardAppProps) {
       }
     } finally {
       setImporting(null);
+      pod.end();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, p.boardId, q, setSelection]);
@@ -1862,9 +1903,26 @@ export function BoardApp(p: BoardAppProps) {
   }
 
   return (
-    <div className="board-root fixed inset-0 select-none"
-      onDragOver={(e) => { if (canEdit) e.preventDefault(); }}
+    <div className={`board-root fixed inset-0 select-none ${prefs.reduceMotion ? "reduce-motion" : ""}`}
+      onDragOver={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        // Something that can land here (files, or a sticker or GIF from the panel) lights up the board and the spot under the pointer.
+        const types = e.dataTransfer.types;
+        const kind = types.includes("Files") ? "files" : types.includes(STICKER_DRAG_TYPE) ? "item" : null;
+        if (!kind) { if (dropHover) setDropHover(null); return; }
+        const rect = e.currentTarget.getBoundingClientRect();
+        const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+        dropPt.current = { x: sx, y: sy };
+        if (dropPadRef.current) dropPadRef.current.style.transform = `translate(${sx}px, ${sy}px)`;
+        const cam = cameraRef.current;
+        const folder = kind === "files" ? folderAt({ x: (sx - cam.x) / cam.scale, y: (sy - cam.y) / cam.scale }) : null;
+        const folderId = folder && !folder.locked ? folder.id : null;
+        if (!dropHover || dropHover.kind !== kind || dropHover.folderId !== folderId) setDropHover({ kind, folderId });
+      }}
+      onDragLeave={(e) => { if (dropHover && !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHover(null); }}
       onDrop={(e) => {
+        setDropHover(null);
         if (!canEdit) return;
         e.preventDefault();
         const files = Array.from(e.dataTransfer.files);
@@ -1891,7 +1949,7 @@ export function BoardApp(p: BoardAppProps) {
         tableCell={tableCell}
         onTableCell={setTableCell}
         elements={elements}
-        api={api}
+        api={plainApi}
         peers={peers}
         canEdit={canEdit && !presenting}
         onManualCamera={() => { if (anim.current) { cancelAnimationFrame(anim.current); anim.current = null; } stopFollowing(); }}
@@ -1916,6 +1974,7 @@ export function BoardApp(p: BoardAppProps) {
         wheelMode={wheelMode}
         panGlide={prefs.panGlide && !prefs.reduceMotion}
         smoothZoom={!prefs.reduceMotion}
+        landMotion={!prefs.reduceMotion}
         onLiveCamera={showZoom}
         onOpenVideo={(el) => setPlayingVideo(el)}
         onOpenModel={(el) => openModel(el)}
@@ -1962,6 +2021,28 @@ export function BoardApp(p: BoardAppProps) {
         overlay={<>
           <HtmlEmbeds embeds={runEmbeds} runs={embedRuns} origin={embedOrigin} dark={dark} meId={p.user?.id ?? null}
             selection={{ ids: selection, all: elements }} interactive={tool === "select"} onCode={openEmbedCode} />
+          {dropFolder && (
+            // The folder the files would go into.
+            <div className="drop-folder pointer-events-none absolute z-[4]"
+              style={{ ...worldToScreenStyle(dropFolder.x, dropFolder.y), width: `calc(${dropFolder.width}px * var(--cam-s))`, height: `calc(${dropFolder.height}px * var(--cam-s))` }} />
+          )}
+          {dropPods.map((d) => (
+            <div key={d.id} className={`drop-pod pointer-events-none absolute z-[4] ${d.leaving ? "drop-pod-leaving" : ""}`}
+              style={{ ...worldToScreenStyle(d.x, d.y), width: d.w ? `calc(${d.w}px * var(--cam-s))` : 168, height: d.h ? `calc(${d.h}px * var(--cam-s))` : 112 }}>
+              {d.preview && <img src={d.preview} alt="" className="drop-pod-preview" draggable={false} />}
+              <span className="drop-pod-sheen" />
+              {!d.preview && (
+                <span className="drop-pod-count">
+                  <Upload size={16} />{d.total > 1 ? `${Math.min(d.done + 1, d.total)} / ${d.total}` : tr("Uploading…")}
+                </span>
+              )}
+              <span className="drop-pod-bar">
+                <span className="drop-pod-bar-done" style={{ transform: `scaleX(${d.done / d.total})` }} />
+                {/* The file on its way: its part of the bar fills slowly, and starts again with the next file. */}
+                {d.done < d.total && <span key={d.done} className="drop-pod-bar-now" style={{ left: `${(d.done / d.total) * 100}%`, width: `${100 / d.total}%` }} />}
+              </span>
+            </div>
+          ))}
           {!presenting && <NodeFlowOverlay el={flowItem} flow={genFlow} />}
           {shrinkJobs.map((j) => (
             // A ghost of each video still on its way, where it will land, with its progress.
@@ -2004,6 +2085,23 @@ export function BoardApp(p: BoardAppProps) {
           ))}
         </>}
       />
+
+      {dropHover && (
+        <div className="drop-glow pointer-events-none absolute inset-0 z-[45]" aria-hidden>
+          <div className="drop-glow-frame" />
+          {!dropHover.folderId && (
+            <div ref={(n) => { dropPadRef.current = n; if (n) n.style.transform = `translate(${dropPt.current.x}px, ${dropPt.current.y}px)`; }} className="drop-pad">
+              <span className="drop-pad-ring" />
+              {dropHover.kind === "files" && <span className="drop-pad-label">{tr("Drop to add to the board")}</span>}
+            </div>
+          )}
+          {dropFolder && (
+            <div ref={(n) => { dropPadRef.current = n; if (n) n.style.transform = `translate(${dropPt.current.x}px, ${dropPt.current.y}px)`; }} className="drop-pad">
+              <span className="drop-pad-label">{tr("Drop into “{folder}”", { folder: dropFolder.title || tr("Folder") })}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {followed && (
         <div className="pointer-events-none absolute inset-0 z-[35] border-4" style={{ borderColor: followed.color }}>
@@ -2588,6 +2686,9 @@ function formatDuration(sec: number) {
   const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
+/** Files on their way up, shown where they will land (board coordinates, centered there). `w`/`h`: a single picture's size on the board, once read. */
+type DropPod = { id: string; x: number; y: number; w?: number; h?: number; preview?: string; total: number; done: number; leaving?: boolean };
+
 /** First piece of an upload; the server says the size of the rest (see the board's assets route). */
 const UPLOAD_PIECE = 4 * 1024 * 1024;
 /** Largest file the board stores (no object storage on this deployment). */
