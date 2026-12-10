@@ -15,7 +15,7 @@ export type FramePlace = { x: number; y: number; width: number; height: number; 
  *
  * It must be rendered inside the board's canvas (its `overlay`), which is what gives it the camera to follow.
  */
-export function ViewerFrame({ title, subtitle, place, expanded, onExpanded, onClose, actions, dark, children }: {
+export function ViewerFrame({ title, subtitle, place, expanded, onExpanded, onClose, actions, dark, stay, children }: {
   title: string; subtitle?: string;
   /** The item it opens over; without one it is always expanded. */
   place?: FramePlace | null;
@@ -23,6 +23,8 @@ export function ViewerFrame({ title, subtitle, place, expanded, onExpanded, onCl
   /** Buttons before expand and close. */
   actions?: React.ReactNode;
   dark?: boolean;
+  /** Stays open through presses on the board (while the screenshot tool marks out an area around it). */
+  stay?: boolean;
   children: React.ReactNode;
 }) {
   const full = expanded || !place;
@@ -49,14 +51,14 @@ export function ViewerFrame({ title, subtitle, place, expanded, onExpanded, onCl
   }, [expanded, place, onExpanded, onClose]);
   // In place, a press anywhere else on the board puts the item's picture back.
   useEffect(() => {
-    if (full) return;
+    if (full || stay) return;
     const away = (e: PointerEvent) => {
       const t = e.target as Node | null;
       if (t instanceof HTMLCanvasElement && !ref.current?.contains(t)) onClose();
     };
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
-  }, [full, onClose]);
+  }, [full, stay, onClose]);
 
   const btn = "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 max-sm:h-9 max-sm:w-9";
   return (
