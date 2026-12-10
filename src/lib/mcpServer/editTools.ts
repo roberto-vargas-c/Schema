@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import { STICKY_COLORS, type BoardElement, type CalendarElement } from "@/lib/board/types";
 import { isDay, layoutDays, periodStart } from "@/lib/board/calendar";
 import type { BoardChange } from "@/lib/board/drop";
-import { COLORS, ToolError, boardFor, boardUrl, parse, type Caller, type Tool } from "./tools";
+import { COLORS, ToolError, boardFor, boardUrl, parse, savedContent, type Caller, type Tool } from "./tools";
 
 // Tools that move, edit and delete what's on a board. Like the others they act as the person who connected the assistant,
 // and only on boards they can edit. Locked items and other people's private notes are left alone. Before an edit or a
@@ -52,7 +52,8 @@ const TEXT_TYPES = new Set(["sticky", "text", "rect", "ellipse", "diamond", "sha
 export async function editable(caller: Caller, boardId: string, ids: string[], allow: { locked?: boolean } = {}) {
   const board = await boardFor(caller, boardId, true);
   const doc = new Y.Doc();
-  if (board.content) Y.applyUpdate(doc, new Uint8Array(board.content));
+  const content = await savedContent(board.id);
+  if (content) Y.applyUpdate(doc, content);
   const map = elementsMap(doc);
   const els = new Map<string, BoardElement>();
   const missing: string[] = [], locked: string[] = [];

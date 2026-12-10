@@ -55,6 +55,12 @@ export async function boardFor(caller: Caller, boardId: string, edit: boolean) {
   return board;
 }
 
+/** The board's saved contents (its Yjs state). Board rows come without them unless asked: they can be megabytes. */
+export async function savedContent(boardId: string): Promise<Uint8Array | null> {
+  const row = await db.board.findUnique({ where: { id: boardId }, select: { content: true } });
+  return row?.content ? new Uint8Array(row.content) : null;
+}
+
 /** What an item says, as one line (or a few for tables and documents). */
 export function itemText(el: BoardElement, doc: Y.Doc): string {
   switch (el.type) {
@@ -189,7 +195,7 @@ export const TOOLS: Tool[] = [
     run: async (caller, args) => {
       const { board_id, layout } = parse(ReadArgs, args);
       const board = await boardFor(caller, board_id, false);
-      return boardText(board.title, board.id, board.content ? new Uint8Array(board.content) : null, !!layout);
+      return boardText(board.title, board.id, await savedContent(board.id), !!layout);
     },
   },
   {

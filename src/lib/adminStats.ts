@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
+import { summarizeStorage, type PersonStorage } from "./storageCost";
 
 /**
  * Everything the super-admin stats page (/admin) shows, read straight from the database in one go. Counts and sums only, except
@@ -55,6 +56,37 @@ function spread(values: number[]) {
   return { avg: s.reduce((a, b) => a + b, 0) / s.length, median: s[Math.floor(s.length / 2)], max: s[s.length - 1] };
 }
 
+/**
+ * What each person keeps, added up inside Postgres (only the totals travel). Sizes are as stored (`pg_column_size`: compressed, and
+ * read from the value's header rather than the bytes themselves), so they match what the host bills. A board, its history and its
+ * files count for whoever created the board.
+ */
+async function storageByPerson(): Promise<PersonStorage[]> {
+  const rows = await db.$queryRaw<{ id: string; name: string; email: string; boards: bigint; files: bigint; board_b: bigint; version_b: bigint; file_b: bigint; other_b: bigint; r2_b: bigint }[]>(Prisma.sql`
+    WITH b AS (
+      SELECT "createdById" AS u, count(*) AS boards, sum(coalesce(pg_column_size(content), 0) + coalesce(pg_column_size(preview), 0)) AS bytes
+      FROM "Board" GROUP BY 1
+    ), v AS (
+      SELECT bo."createdById" AS u, sum(pg_column_size(v.content)) AS bytes
+      FROM "BoardVersion" v JOIN "Board" bo ON bo.id = v."boardId" GROUP BY 1
+    ), a AS (
+      SELECT bo."createdById" AS u, count(*) AS files,
+             sum(coalesce(pg_column_size(a.data), 0) + coalesce(pg_column_size(a.thumb), 0)) AS db_bytes,
+             sum(CASE WHEN a.storage = 'r2' THEN a.size ELSE 0 END) AS r2_bytes
+      FROM "Asset" a JOIN "Board" bo ON bo.id = a."boardId" GROUP BY 1
+    ), c AS (
+      SELECT "authorId" AS u, sum(pg_column_size(audio)) AS bytes FROM "ChatMessage" WHERE audio IS NOT NULL GROUP BY 1
+    )
+    SELECT u.id, u.name, u.email, coalesce(b.boards, 0) AS boards, coalesce(a.files, 0) AS files,
+           coalesce(b.bytes, 0) AS board_b, coalesce(v.bytes, 0) AS version_b, coalesce(a.db_bytes, 0) AS file_b,
+           coalesce(pg_column_size(u.avatar), 0) + coalesce(c.bytes, 0) AS other_b, coalesce(a.r2_bytes, 0) AS r2_b
+    FROM "User" u LEFT JOIN b ON b.u = u.id LEFT JOIN v ON v.u = u.id LEFT JOIN a ON a.u = u.id LEFT JOIN c ON c.u = u.id`);
+  return rows.map((r) => ({
+    id: r.id, name: r.name, email: r.email, boards: n(r.boards), files: n(r.files),
+    boardBytes: n(r.board_b), versionBytes: n(r.version_b), dbFileBytes: n(r.file_b), otherBytes: n(r.other_b), r2Bytes: n(r.r2_b),
+  }));
+}
+
 export type RecentSort = "seen" | "new";
 
 export async function loadAdminStats(sort: RecentSort) {
@@ -71,7 +103,7 @@ export async function loadAdminStats(sort: RecentSort) {
     mcpGrants, mcpClients, mcpServers, appTokens, connections,
     storage, assetRows, miroImports,
     errors7, errorsByRoute, recentErrors, mcpServerErrors,
-    methods, focus, onboarding, recent,
+    methods, focus, onboarding, recent, perPerson,
   ] = await Promise.all([
     db.user.count(), db.user.count({ where: { emailVerifiedAt: { not: null } } }), db.workspace.count(), db.board.count(),
     db.folder.count(), db.team.count(), db.comment.count(), db.chatMessage.count(), db.boardTemplate.count(), db.boardVersion.count(),
@@ -153,6 +185,7 @@ export async function loadAdminStats(sort: RecentSort) {
         _count: { select: { memberships: true, boards: true, mcpGrants: true } },
       },
     }),
+    storageByPerson(),
   ]);
 
   const activeBy = new Map(activeSeries.map((r) => [r.day.toISOString().slice(0, 10), n(r.c)]));
@@ -207,6 +240,7 @@ export async function loadAdminStats(sort: RecentSort) {
       dbTotal: n((await db.$queryRaw<{ b: bigint }[]>(Prisma.sql`SELECT pg_database_size(current_database()) AS b`))[0]?.b),
       tables: storage.map((r) => ({ label: r.t, v: n(r.b) })),
       assets: assetRows.map((r) => ({ label: r.storage, count: n(r.c), bytes: n(r.b) })),
+      perPerson: summarizeStorage(perPerson),
     },
     miro: { workspaceImports: n(miroImports[0]?.ws), workspaceImports30: n(miroImports[0]?.ws30), boardImports: n(miroImports[0]?.board), boardImports30: n(miroImports[0]?.board30) },
     errors: {

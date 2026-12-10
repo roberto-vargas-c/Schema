@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
+import { edgeCached } from "@/lib/edgeCache";
 
 /** Previews are small: anything bigger isn't one. */
 const THUMB_MAX_BYTES = 256 * 1024;
@@ -14,8 +15,12 @@ function typeOf(b: Uint8Array) {
 
 // A picture's small preview, shown when the board is zoomed out. Like the picture itself, the asset id is the capability to see it.
 // 404 when the picture has none yet: the board then shrinks the full picture itself (and an editor's board stores the result).
-export async function GET(_req: Request, { params }: { params: Promise<{ aid: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ aid: string }> }) {
   const { aid } = await params;
+  return edgeCached(req, () => thumb(aid));
+}
+
+async function thumb(aid: string) {
   const a = await db.asset.findUnique({ where: { id: aid }, select: { thumb: true } });
   if (!a?.thumb) return new Response("No preview", { status: 404, headers: { "cache-control": "no-store" } });
   const data = new Uint8Array(a.thumb);

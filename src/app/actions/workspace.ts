@@ -325,7 +325,7 @@ export async function createBoard(workspaceId: string, form: FormData) {
   let content: Uint8Array;
   let defaultTitle: string;
   if (template.startsWith("custom:")) {
-    const t = await db.boardTemplate.findFirst({ where: { id: template.slice(7), workspaceId } });
+    const t = await db.boardTemplate.findFirst({ where: { id: template.slice(7), workspaceId }, omit: { elements: false } });
     if (!t) throw new Error("Unknown template");
     content = stateFromElements(t.elements as unknown as BoardElement[]);
     defaultTitle = t.name;
@@ -363,7 +363,7 @@ export async function createBoard(workspaceId: string, form: FormData) {
 /** Copies a board (its saved contents, folder, team and visibility) and opens the copy. */
 export async function duplicateBoard(boardId: string) {
   const user = await requireUser();
-  const board = await db.board.findUniqueOrThrow({ where: { id: boardId } });
+  const board = await db.board.findUniqueOrThrow({ where: { id: boardId }, omit: { content: false } });
   const access = await boardAccessForUser(user.id, board);
   if (!access.canView || !atLeast(await workspaceRole(user.id, board.workspaceId), "MEMBER")) throw new Error("You don't have permission to do that");
   const copy = await db.board.create({
@@ -413,7 +413,7 @@ export async function moveBoardToFolder(boardId: string, form: FormData) {
   const { board, user } = await requireBoardManager(boardId);
   const folderId = String(form.get("folderId") ?? "") || null;
   if (folderId && !(await db.folder.findFirst({ where: { id: folderId, workspaceId: board.workspaceId } }))) throw new Error("Unknown folder");
-  await db.board.update({ where: { id: boardId }, data: { folderId } });
+  await db.board.update({ where: { id: boardId }, data: { folderId }, select: { id: true } });
   await audit(board.workspaceId, user, "board.moved", { type: "board", id: board.id, name: board.title }, { folder: folderId });
   revalidatePath(`/w/${board.workspaceId}`);
 }
@@ -474,7 +474,7 @@ export async function renameBoard(boardId: string, title: string) {
   const user = await requireUser();
   const board = await db.board.findUniqueOrThrow({ where: { id: boardId } });
   if (!(await boardAccessForUser(user.id, board)).canEdit) throw new Error("No edit access");
-  await db.board.update({ where: { id: boardId }, data: { title: name.parse(title) } });
+  await db.board.update({ where: { id: boardId }, data: { title: name.parse(title) }, select: { id: true } });
   revalidatePath(`/w/${board.workspaceId}`);
 }
 
