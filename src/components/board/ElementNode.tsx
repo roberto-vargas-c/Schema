@@ -918,17 +918,17 @@ function coverCrop(pic: { width: number; height: number }, w: number, h: number)
     : { x: 0, y: (pic.height - pic.width / want) / 2, width: pic.width, height: pic.width / want };
 }
 
-const GEN_ACCENT = "#6d5cf0";
+const GEN_ACCENT = "#0f8573";
 
 function GenThumb({ pic, box, on, u, P }: { pic: GenPicture; box: { x: number; y: number; width: number; height: number }; on: boolean; u: number; P: typeof SURFACE.light }) {
   const img = useThumb(pic.src);
   return (
     <Group x={box.x} y={box.y} listening={false}>
-      <Group clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, box.width, box.height, 10 * u); ctx.closePath(); }}>
+      <Group clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, box.width, box.height, 6 * u); ctx.closePath(); }}>
         <Rect width={box.width} height={box.height} fill={P.header} />
         {img && <KImage image={img} crop={coverCrop(img, box.width, box.height)} width={box.width} height={box.height} />}
       </Group>
-      <Rect width={box.width} height={box.height} cornerRadius={10 * u} stroke={on ? GEN_ACCENT : P.rule} strokeWidth={(on ? 3 : 1) * u} />
+      <Rect width={box.width} height={box.height} cornerRadius={6 * u} stroke={on ? GEN_ACCENT : P.rule} strokeWidth={(on ? 3 : 1) * u} />
     </Group>
   );
 }
@@ -957,8 +957,8 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
   const icon = 16 * u, fy = L.footY + (L.foot - icon) / 2;
   return (
     <>
-      <Rect width={el.width} height={el.height} fill={P.paper} cornerRadius={L.radius} stroke={GEN_ACCENT} strokeWidth={2 * u}
-        shadowColor={GEN_ACCENT} shadowForStrokeEnabled={false} shadowOpacity={0.22} shadowBlur={18 * u} shadowOffsetY={4 * u} />
+      <Rect width={el.width} height={el.height} fill={P.paper} cornerRadius={L.radius} stroke={P.rule} strokeWidth={1.5 * u}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.12} shadowBlur={14 * u} shadowOffsetY={4 * u} />
       {main.height > 0 && (
         <Group listening={false} clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(u, u, main.width - 2 * u, main.height - u, [L.radius - u, L.radius - u, 0, 0]); ctx.closePath(); }}>
           <Rect width={main.width} height={main.height} fill={P.header} />
@@ -980,8 +980,8 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
         </Group>
       )}
       <KLabel x={pad} y={pad} listening={false}>
-        <Tag fill="rgba(51,65,85,0.88)" cornerRadius={13 * u} />
-        <Text text={label} fontSize={13 * u} fontStyle="700" fill="#ffffff" padding={7 * u} />
+        <Tag fill={GEN_ACCENT} cornerRadius={6 * u} />
+        <Text text={label} fontSize={13 * u} fontStyle="600" fill="#ffffff" padding={6 * u} />
       </KLabel>
       {L.thumbs.map((t) => <GenThumb key={t.i} pic={pics[t.i]} box={t} on={t.i === Math.min(el.shown ?? 0, pics.length - 1)} u={u} P={P} />)}
       <Group x={pad + 2 * u} y={fy} listening={false}>
@@ -990,7 +990,7 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
       </Group>
       <Text x={pad + icon + 10 * u} y={L.footY} height={L.foot} width={Math.max(1, L.button.x - pad - icon - 16 * u)} verticalAlign="middle" text={count}
         fontSize={14 * u} fill={P.muted} wrap="none" ellipsis listening={false} />
-      <Rect {...L.button} cornerRadius={L.button.height / 2} fill={busy ? P.rule : GEN_ACCENT} listening={false} />
+      <Rect {...L.button} cornerRadius={8 * u} fill={busy ? P.rule : GEN_ACCENT} listening={false} />
       <Text {...L.button} align="center" verticalAlign="middle" text={busy ? tr("Working…") : `✦ ${tr("Generate")}`} fontSize={13 * u} fontStyle="600" fill="#ffffff" listening={false} />
     </>
   );

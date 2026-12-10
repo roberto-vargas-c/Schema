@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, Film, Image as ImageIcon, Images, Maximize2, Plus, Sparkles, SquareArrowOutUpRight, StickyNote, Trash2, Type } from "lucide-react";
+import { Copy, Film, ImageUp, Maximize2, Plus, Sparkles, SquareArrowOutUpRight, StickyNote, SwatchBook, Trash2 } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ConnectorElement, type GenElement, type GenPicture, type ImageElement, type VideoElement } from "@/lib/board/types";
 import {
   FLOW_LINE, GEN_ASPECTS, GEN_MAX_PICTURES, canFeed, feedKind, flowLink, freeSpot, genBusy, genHeight, genInputs, genLayout, genPrompt, isGen, nodeAfter,
@@ -308,13 +308,12 @@ export type GenFlowApi = ReturnType<typeof useGenFlow>;
 // ── On the board ────────────────────────────────────────────────────────────
 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
-const ROUND = "pointer-events-auto absolute flex items-center justify-center rounded-full shadow-md transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
 
-/** Where the + button's choices sit around it (screen pixels from its middle), top to bottom. */
-const FAN: { id: With; dx: number; dy: number }[] = [{ id: "note", dx: 122, dy: -78 }, { id: "none", dx: 138, dy: 0 }, { id: "pictures", dx: 122, dy: 78 }];
+/** Where the + button's choices sit, in screen pixels above and below it. */
+const BRANCH = [-46, 0, 46];
 
 /**
- * The node controls laid over the board for the one selected item: a + button on its right edge that fans out to what can come
+ * The node controls laid over the board for the one selected item: a + button on its right edge that branches out to what can come
  * next (a new AI image node, alone or with a note or reference pictures), and on a node itself the ports on its left edge (prompt
  * note, picture to work from, references) and the buttons over its thumbnails and its Generate button.
  */
@@ -357,23 +356,27 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
   const L = node ? genLayout(node) : null;
   const cam = (px: number) => `calc(${px}px * var(--cam-s))`;
   const busy = !!node && (!!flow.running[node.id] || genBusy(node));
-  const choices: Record<With, { label: string; hint: string; icon: React.ReactNode; cls: string }> = {
-    note: { label: tr("With a prompt"), hint: tr("A new AI image from this, with a note to write what to make"), icon: <Type size={17} />, cls: "border-2 border-amber-400 bg-slate-900 text-amber-300" },
-    none: { label: tr("AI image"), hint: tr("A new AI image made from this"), icon: <ImageIcon size={17} />, cls: "bg-cyan-500 text-white" },
-    pictures: { label: tr("With references"), hint: tr("A new AI image from this, with reference pictures for the look"), icon: <Images size={17} />, cls: "border-2 border-violet-400 bg-slate-900 text-violet-300" },
-  };
-  const ports: { id: "note" | "image" | "reference"; label: string; icon: React.ReactNode; cls: string }[] = [
-    { id: "note", label: tr("Add a note for the prompt"), icon: <Type size={15} />, cls: "border-2 border-amber-400 bg-slate-900 text-amber-300" },
-    { id: "image", label: tr("Add the picture to work from"), icon: <ImageIcon size={15} />, cls: "bg-cyan-500 text-white" },
-    { id: "reference", label: tr("Add reference pictures"), icon: <Images size={15} />, cls: "border-2 border-violet-400 bg-slate-900 text-violet-300" },
+  const choices: { id: With; label: string; hint: string; icon: React.ReactNode }[] = [
+    { id: "note", label: tr("With a prompt"), hint: tr("A new AI image from this, with a note to write what to make"), icon: <StickyNote size={15} /> },
+    { id: "none", label: tr("AI image"), hint: tr("A new AI image made from this"), icon: <Sparkles size={15} /> },
+    { id: "pictures", label: tr("With references"), hint: tr("A new AI image from this, with reference pictures for the look"), icon: <SwatchBook size={15} /> },
+  ];
+  const ports: { id: "note" | "image" | "reference"; label: string; icon: React.ReactNode }[] = [
+    { id: "note", label: tr("Add a note for the prompt"), icon: <StickyNote size={16} /> },
+    { id: "image", label: tr("Add the picture to work from"), icon: <ImageUp size={16} /> },
+    { id: "reference", label: tr("Add reference pictures"), icon: <SwatchBook size={16} /> },
   ];
   return (
     <div data-node-flow onPointerDown={stop} onDoubleClick={stop} className="pointer-events-none absolute left-0 top-0 z-[6] h-0 w-0">
-      {/* A node's ports, down its left edge */}
-      {node && ports.map((p, i) => (
-        <button key={p.id} title={p.label} aria-label={p.label} onClick={() => flow.addInput(node.id, p.id)}
-          className={`${ROUND} h-[34px] w-[34px] ${p.cls}`} style={worldToScreenStyle(el.x, cy, -52, -59 + i * 42)}>{p.icon}</button>
-      ))}
+      {/* A node's ports: a small tool strip on its left edge, in the look of the board's toolbars */}
+      {node && (
+        <div className="pointer-events-auto absolute flex -translate-x-full -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-md" style={worldToScreenStyle(el.x, cy, -14, 0)}>
+          {ports.map((p) => (
+            <button key={p.id} title={p.label} aria-label={p.label} onClick={() => flow.addInput(node.id, p.id)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{p.icon}</button>
+          ))}
+        </div>
+      )}
       {/* Over the node's own drawing: its thumbnails and its Generate button */}
       {node && L && !node.rotation && L.thumbs.map((t) => (
         <button key={t.i} aria-label={tr("Show picture {n}", { n: t.i + 1 })} title={tr("Show picture {n}", { n: t.i + 1 })} onClick={() => flow.show(node.id, t.i)}
@@ -381,29 +384,28 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
       ))}
       {node && L && !node.rotation && (
         <button data-testid="gen-run" aria-label={tr("Generate")} title={busy ? tr("Working…") : tr("Generate")} disabled={busy} onClick={() => flow.run(node.id)}
-          className="pointer-events-auto absolute cursor-pointer rounded-full hover:bg-white/20 disabled:cursor-default"
+          className="pointer-events-auto absolute cursor-pointer rounded-md hover:bg-white/20 disabled:cursor-default"
           style={{ ...worldToScreenStyle(el.x + L.button.x, el.y + L.button.y), width: cam(L.button.width), height: cam(L.button.height) }} />
       )}
-      {/* The + button and what it fans out to */}
+      {/* The + button and the branch of choices it opens */}
       <button data-testid="node-plus" title={tr("Add an AI image after this")} aria-label={tr("Add an AI image after this")} aria-expanded={open} onClick={() => setOpen(!open)}
-        className={`${ROUND} h-9 w-9 border border-slate-600 bg-slate-800 text-white ${open ? "rotate-45" : ""}`} style={worldToScreenStyle(el.x + el.width, cy, 16, -18)}>
-        <Plus size={18} />
+        className="pointer-events-auto absolute flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white shadow-md transition hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-100"
+        style={worldToScreenStyle(el.x + el.width, cy, 16, -16)}>
+        <Plus size={18} className={`transition-transform ${open ? "rotate-45" : ""}`} />
       </button>
       {open && (
-        <div className="absolute h-0 w-0" style={worldToScreenStyle(el.x + el.width, cy, 34, 0)}>
+        <div className="absolute h-0 w-0" style={worldToScreenStyle(el.x + el.width, cy, 48, 0)}>
           <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden>
-            {FAN.map((f) => <path key={f.id} d={`M18,0 C${f.dx * 0.5},0 ${f.dx * 0.55},${f.dy} ${f.dx - 20},${f.dy}`} fill="none" stroke={FLOW_LINE} strokeWidth={2} strokeLinecap="round" />)}
+            {BRANCH.map((dy) => <path key={dy} d={dy ? `M0,0 H14 V${dy - Math.sign(dy) * 6} Q14,${dy} 20,${dy} H30` : "M0,0 H30"} fill="none" stroke={FLOW_LINE} strokeWidth={2} strokeLinecap="round" />)}
           </svg>
-          {FAN.map((f) => {
-            const c = choices[f.id];
-            return (
-              <button key={f.id} data-testid={`node-add-${f.id}`} title={c.hint} onClick={() => { setOpen(false); flow.start(el.id, f.id); }}
-                className="group pointer-events-auto absolute flex items-center gap-2 whitespace-nowrap focus-visible:outline-none" style={{ left: f.dx - 20, top: f.dy - 20 }}>
-                <span className={`flex h-10 w-10 items-center justify-center rounded-full shadow-md transition group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-white ${c.cls}`}>{c.icon}</span>
-                <span className="rounded-full bg-slate-900/90 px-2.5 py-1 text-xs font-medium text-white shadow">{c.label}</span>
-              </button>
-            );
-          })}
+          {choices.map((c, i) => (
+            <button key={c.id} data-testid={`node-add-${c.id}`} title={c.hint} onClick={() => { setOpen(false); flow.start(el.id, c.id); }}
+              className="pointer-events-auto absolute flex h-9 -translate-y-1/2 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white py-1 pl-1 pr-3 text-sm font-medium text-slate-800 shadow-md transition hover:border-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              style={{ left: 30, top: BRANCH[i] }}>
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-50 text-brand-700">{c.icon}</span>
+              {c.label}
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -486,9 +488,9 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
           <p className="text-[11px] text-amber-700">{trn(takes, "This model takes {n} reference picture; the others are left out.", "This model takes {n} reference pictures; the others are left out.")}</p>
         )}
         <div className="grid grid-cols-3 gap-1">
-          <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "note")}><Type size={13} /> {tr("Note")}</button>
-          <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "image")}><ImageIcon size={13} /> {tr("Image")}</button>
-          <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "reference")}><Images size={13} /> {tr("References")}</button>
+          <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "note")}><StickyNote size={13} /> {tr("Note")}</button>
+          <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "image")}><ImageUp size={13} /> {tr("Image")}</button>
+          <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "reference")}><SwatchBook size={13} /> {tr("References")}</button>
         </div>
       </Section>
 

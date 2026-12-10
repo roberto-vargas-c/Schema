@@ -259,7 +259,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       const foot = el.height * 0.12;
       return (
         <g>
-          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={el.width * 0.06} fill={P.paper} stroke="#6d5cf0" strokeWidth={3} />
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={el.width * 0.04} fill={P.paper} stroke={P.rule} strokeWidth={2} />
           {pic && <Picture src={pic.src} x={el.x + 3} y={el.y + 3} width={el.width - 6} height={el.height - foot - 3} />}
         </g>
       );

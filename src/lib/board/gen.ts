@@ -12,7 +12,7 @@ const PER_ROW = 4;
 /** A run counts as still going for this long; after that the node stops showing it (the tab that started it was closed). */
 export const GEN_BUSY_MS = 4 * 60_000;
 /** The color of the lines between the nodes of a flow. */
-export const FLOW_LINE = "#0e9fbd";
+export const FLOW_LINE = "#14a38b";
 
 /** Shapes to pick from for a node with no picture to work from. */
 export const GEN_ASPECTS = ["1:1", "4:3", "3:2", "16:9", "3:4", "2:3", "9:16"];
@@ -42,7 +42,7 @@ export function genLayout(g: { width: number; height: number; pictures?: GenPict
   }
   const bw = 112 * u, bh = 30 * u;
   const button = { x: g.width - pad - bw, y: g.height - foot + (foot - bh) / 2, width: bw, height: bh };
-  return { u, pad, radius: 22 * u, main, thumbs, footY: g.height - foot, foot, button };
+  return { u, pad, radius: 14 * u, main, thumbs, footY: g.height - foot, foot, button };
 }
 
 /** The height a node of this width takes so its big picture shows whole (4:3 while it has none). */
@@ -129,10 +129,10 @@ export function freeSpot(box: Box, elements: BoardElement[], margin: number): Bo
   return at;
 }
 
-/** A line of a flow: curved, from the right side of what goes in to the left side of the node it goes into. */
+/** A line of a flow: an angled arrow in the brand color, from the right side of what goes in to the left side of the node it goes into. */
 export function flowLink(from: BoardElement, to: BoardElement, feeds?: "image" | "reference", z = Date.now()): ConnectorElement {
   return Object.assign(makeElement("connector", 0, 0, { z }) as ConnectorElement, {
-    width: 0, height: 0, stroke: FLOW_LINE, weight: 2, arrowEnd: false, arrowStart: false, style: "curved" as const,
+    width: 0, height: 0, stroke: FLOW_LINE, weight: 2, arrowEnd: true, arrowStart: false, style: "elbow" as const,
     from: { id: from.id, side: "r" as const, x: from.x + from.width, y: from.y + from.height / 2 },
     to: { id: to.id, side: "l" as const, x: to.x, y: to.y + to.height / 2 },
     ...(feeds && { meta: { feeds } }),
