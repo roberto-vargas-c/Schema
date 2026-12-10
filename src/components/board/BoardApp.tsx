@@ -29,7 +29,7 @@ import { SwatchesPanel } from "./plugins/SwatchesPanel";
 import { useBoardColors } from "./boardColors";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
-import { RenderPanel } from "./plugins/RenderPanel";
+import { loadImage, RenderPanel } from "./plugins/RenderPanel";
 import { GenPanel, NodeFlowOverlay, useGenFlow } from "./plugins/GenFlow";
 import { isGen } from "@/lib/board/gen";
 import { MoviesPanel } from "./plugins/MoviesPanel";
@@ -61,6 +61,7 @@ import { CropDialog, applyCrop } from "./CropDialog";
 import { VideoPlayer } from "./VideoPlayer";
 import { ViewerFrame } from "./ViewerFrame";
 import { ModelViewer } from "./model3d/ModelViewer";
+import { captureModelView } from "./modelCapture";
 import { MODEL_ACCEPT, MODEL_FORMATS, modelCaption, modelFormatOf, readModelView, unreadableModel, type ModelView } from "@/lib/board/models";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
 import { dataToDoc, docToData } from "./clip";
@@ -1463,6 +1464,29 @@ export function BoardApp(p: BoardAppProps) {
     if (el) pluginCtx.reveal([el]);
   }, [genNodeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const dark = useDarkMode();
+  // An open 3D model is drawn over the board, not on it: a screenshot gets the view it shows right now, drawn where it sits.
+  const withOpenModel = async (flat: Blob, area: { x: number; y: number; width: number; height: number }): Promise<Blob | null> => {
+    const m = liveModelEl;
+    if (!m || m.rotation || liveModel?.expanded) return null;
+    // The view fills the item's whole box, so nothing of the picture underneath (its name strip, the 3D badge) shows around it.
+    const w = { x: m.x, y: m.y, width: m.width, height: m.height };
+    if (w.x >= area.x + area.width || w.x + w.width <= area.x || w.y >= area.y + area.height || w.y + w.height <= area.y) return null;
+    const url = URL.createObjectURL(flat);
+    let viewUrl = "";
+    try {
+      const base = await loadImage(url);
+      const k = base.width / area.width; // picture pixels per board unit
+      const view = await captureModelView(m.id, Math.max(2, Math.round(w.width * k)), Math.max(2, Math.round(w.height * k)), dark ? DARK_BOARD : "#ffffff");
+      if (!view) return null;
+      viewUrl = URL.createObjectURL(view);
+      const c = document.createElement("canvas");
+      c.width = base.width; c.height = base.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(base, 0, 0);
+      g.drawImage(await loadImage(viewUrl), (w.x - area.x) * k, (w.y - area.y) * k, w.width * k, w.height * k);
+      return await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));
+    } catch { return null; } finally { URL.revokeObjectURL(url); if (viewUrl) URL.revokeObjectURL(viewUrl); }
+  };
   const genFlow = useGenFlow(pluginCtx, q, {
     active: !!genNode, scale: camera.scale, edit: (id) => canvasRef.current?.edit(id),
     paper: dark ? DARK_BOARD : session.background ?? "#f8fafc",
@@ -1474,7 +1498,9 @@ export function BoardApp(p: BoardAppProps) {
       await c.prepareExport([rect]);
       try {
         const img = c.exportImage({ rect, pixelsPerUnit, type: "image/png" });
-        return img ? await (await fetch(img.url)).blob() : null;
+        if (!img) return null;
+        const flat = await (await fetch(img.url)).blob();
+        return (await withOpenModel(flat, img.rect)) ?? flat;
       } finally { c.endExport(); }
     },
   });
@@ -2061,7 +2087,7 @@ export function BoardApp(p: BoardAppProps) {
           ))}
           {liveModelEl && (
             <ViewerFrame title={liveModelEl.name || tr("3D model")} subtitle={modelCaption(liveModelEl.format, liveModelEl.size)} dark={dark}
-              place={liveModelEl} expanded={liveModel!.expanded} onExpanded={(expanded) => setLiveModel({ id: liveModelEl.id, expanded })}
+              place={liveModelEl} stay={tool === "snip"} expanded={liveModel!.expanded} onExpanded={(expanded) => setLiveModel({ id: liveModelEl.id, expanded })}
               onClose={() => setLiveModel(null)}>
               <ModelViewer key={liveModelEl.src} id={liveModelEl.id} src={liveModelEl.src} format={liveModelEl.format} view={readModelView(liveModelEl.view)}
                 aspect={liveModelEl.width / Math.max(1, liveModelEl.height - 30)} dark={dark}
