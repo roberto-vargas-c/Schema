@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, generateDiagram, generateIdeas, summarizeItems } from "@/lib/ai";
+import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, generateDiagram, generateIdeas, generateWidget, summarizeItems } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { open } from "@/lib/auth/secretBox";
 import { connectorName } from "@/lib/mcp";
@@ -13,6 +13,7 @@ const body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("summarize"), items: z.array(item).min(1).max(300) }),
   z.object({ action: z.literal("ideas"), topic: z.string().trim().min(1).max(2000), items: z.array(item).max(300) }),
   z.object({ action: z.literal("diagram"), description: z.string().trim().min(3).max(8000), kind: z.enum(["flowchart", "mindmap"]) }),
+  z.object({ action: z.literal("widget"), prompt: z.string().trim().min(3).max(4000), html: z.string().max(300_000).optional() }),
   z.object({ action: z.literal("ask"), question: z.string().trim().min(3).max(2000), items: z.array(item).max(300) }),
   z.object({
     action: z.literal("chat"),
@@ -81,6 +82,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "summarize": return NextResponse.json(await summarizeItems(items));
       case "ideas": return NextResponse.json(await generateIdeas(b.topic, items));
       case "diagram": return NextResponse.json(await generateDiagram(b.description, b.kind));
+      case "widget": return NextResponse.json(await generateWidget(b.prompt, b.html));
       case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
       case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId)));
     }

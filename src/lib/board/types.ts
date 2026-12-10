@@ -397,7 +397,19 @@ export interface EmbedElement extends BaseElement {
   description?: string;
   /** The page's preview picture, copied to the board's own files (an /api/assets/ address). */
   image?: string;
+  /**
+   * An HTML embed: a small interactive page (pasted, uploaded or written by the board AI) that runs on the board in a
+   * sandboxed frame, served from another origin (see htmlEmbed.ts). `key` names its file; a changed page gets a new key,
+   * so everyone is asked again before it runs. `prompt` is what the AI was asked for, when it wrote the page.
+   */
+  html?: { key: string; bytes: number; prompt?: string };
+  /** A page from another site shown live in a frame on the board (a Claude artifact, a site's embed code), not as a link card. */
+  live?: boolean;
 }
+
+/** An embed that runs on the board itself: an HTML embed, or another site's page shown live. */
+export const runsOnBoard = (el: BoardElement): boolean =>
+  el.type === "embed" && (!!(el as EmbedElement).html?.key || !!(el as EmbedElement).live);
 
 export type BoardElement =
   | BaseElement | ConnectorElement | PenElement | ImageElement | MeasureElement | SymbolElement

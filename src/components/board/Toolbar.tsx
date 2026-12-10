@@ -276,7 +276,7 @@ export function Toolbar({
           {onModel && <button className={btn(false)} title={tr("3D model: Rhino, glTF, OBJ, FBX, IFC, STL…")} data-tool="model" onClick={onModel}><Box size={18} /></button>}
           <button className={btn(tool === "snip")} data-testid="tool-snip" title={tr("Screenshot: drag an area, or click an item, a frame or empty space for the whole view")}
             onClick={() => setTool(tool === "snip" ? "select" : "snip")}><Camera size={18} /></button>
-          <button className={btn(false)} title={tr("Embed a link, video, Figma file… (or paste a URL)")} onClick={onEmbed}><Link2 size={18} /></button>
+          <button className={btn(false)} title={tr("Embed a link, a video, a Claude artifact or interactive HTML (or paste a URL)")} onClick={onEmbed}><Link2 size={18} /></button>
           {onTemplates && <button className={btn(false)} title={tr("Templates")} data-tour="templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
           {onPlugin && (
             <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title={tr("Plug-ins: tracing paper, site analysis, movies…")} aria-expanded={pluginsOpen} data-tour="plugins"

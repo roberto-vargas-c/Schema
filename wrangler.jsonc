@@ -30,6 +30,11 @@
     "APP_URL": "https://schematrace.app",
     "EMAIL_FROM": "Schema <no-reply@schema.robertovargas.dev>",
     "NEXT_PUBLIC_REALTIME_URL": "/realtime",
+    // Where HTML embeds on boards are served from: another origin than the app, so a page somebody put on a board never
+    // runs as part of Schema. The Worker's own workers.dev address does this with no DNS to set up. To use a domain of
+    // your own instead (e.g. embeds.schematrace.app, which also gets edge caching), add it under the Worker's
+    // Settings → Domains & Routes and put it here. See "HTML embeds" in README.md.
+    "EMBED_ORIGIN": "https://schema.robert-en-var.workers.dev",
     // Keystone (the 3D design companion): Connect Keystone on boards, and the address allowed to connect for Send to Schema
     "KEYSTONE_URL": "https://keystone.robert-en-var.workers.dev",
     // Accounts (comma-separated emails) whose movie searches use the server's TMDB_API_KEY and OMDB_API_KEY secrets; everyone
