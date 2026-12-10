@@ -42,7 +42,7 @@ export async function dropOnBoard(boardId: string, elements: BoardElement[], age
   const doc = new Y.Doc();
   if (board?.content) Y.applyUpdate(doc, new Uint8Array(board.content));
   const area = dropElements(doc, elements, at);
-  await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)), preview: JSON.stringify(previewOfDoc(doc)) } });
+  await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)), preview: JSON.stringify(previewOfDoc(doc)) }, select: { id: true } });
   doc.destroy();
   return area;
 }
@@ -75,10 +75,10 @@ export async function changeOnBoard(boardId: string, change: BoardChange, label?
   const doc = new Y.Doc();
   if (board?.content) Y.applyUpdate(doc, new Uint8Array(board.content));
   if (label && board?.content) {
-    await db.boardVersion.create({ data: { boardId, content: board.content, auto: false, label, elementCount: doc.getMap("elements").size } });
+    await db.boardVersion.create({ data: { boardId, content: board.content, auto: false, label, elementCount: doc.getMap("elements").size }, select: { id: true } });
   }
   const result = changeElements(doc, change);
-  await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)), preview: JSON.stringify(previewOfDoc(doc)) } });
+  await db.board.update({ where: { id: boardId }, data: { content: Buffer.from(Y.encodeStateAsUpdate(doc)), preview: JSON.stringify(previewOfDoc(doc)) }, select: { id: true } });
   doc.destroy();
   return result;
 }

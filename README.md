@@ -207,6 +207,8 @@ Schema runs on Cloudflare Workers: the Next.js app through [OpenNext](https://op
 
 **Email** goes through Cloudflare Email Sending (included in Workers Paid: 3,000 emails a month, then $0.35 per 1,000). Onboard the sending domain under Email Service → Email Sending, then set `EMAIL_FROM` in `wrangler.jsonc` to an address on it. This deployment sends from `no-reply@schema.robertovargas.dev`.
 
+**Database network transfer.** Neon counts every byte Postgres sends to the Worker, and its free plan stops the database for the rest of the month at 5 GB. To keep that small: columns that hold whole boards or files (`HEAVY_COLUMNS` in `src/lib/prismaClient.ts`) are left out of every query that doesn't select them by name, including the rows writes hand back; pictures, their previews and profile pictures are answered from Cloudflare's edge cache after the first read (`src/lib/edgeCache.ts`, on the custom domain only); and the board hears about new comments over its live connection instead of asking every few seconds. When adding a query on `Board`, `BoardVersion`, `Asset`, `User` or `ChatMessage`, select only what it uses.
+
 **Try the Worker locally**: put `AUTH_SECRET` and `APP_URL="http://localhost:8787"` in `.dev.vars`, then `npm run cf:preview`. It uses the local Postgres from `wrangler.jsonc`.
 
 ## Deploying on Node hosts

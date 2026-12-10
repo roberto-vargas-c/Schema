@@ -16,7 +16,7 @@ import { flowchartElements, mindmapElements } from "@/components/board/aiLayout"
 import {
   makeElement, type BoardElement, type CardElement, type CardStatus, type EmbedElement, type ImageElement, type TableElement,
 } from "@/lib/board/types";
-import { At, atOf, atProps, boardFor, boardUrl, itemText, parse, ToolError, visibleBoards, where, type Caller, type Tool } from "./tools";
+import { At, atOf, atProps, boardFor, boardUrl, itemText, parse, savedContent, ToolError, visibleBoards, where, type Caller, type Tool } from "./tools";
 
 // More tools of Schema's MCP server: search across boards, diagrams, tables, task cards, links, pictures and comments.
 // Like the first five, they only add to boards (editTools.ts moves, edits and deletes) and only reach boards the person can
@@ -420,9 +420,10 @@ export const MORE_TOOLS: Tool[] = [
         const parent = await db.comment.findFirst({ where: { id: a.reply_to, boardId: board.id, parentId: null } });
         if (!parent) throw new ToolError("There's no comment thread with that id on this board. Use list_comments.");
         x = parent.x; y = parent.y;
-      } else if (a.item_id && board.content) {
+      } else if (a.item_id) {
         const doc = new Y.Doc();
-        Y.applyUpdate(doc, new Uint8Array(board.content));
+        const content = await savedContent(board.id);
+        if (content) Y.applyUpdate(doc, content);
         const el = elementsMap(doc).get(a.item_id);
         doc.destroy();
         if (!el) throw new ToolError("There's no item with that id on this board. Use read_board.");

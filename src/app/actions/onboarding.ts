@@ -30,7 +30,7 @@ export async function completeWelcome(form: FormData) {
     await db.workspace.update({ where: { id: ws.id }, data: { name: name.data } });
     await audit(ws.id, user, "workspace.renamed", { type: "workspace", id: ws.id, name: name.data }, { from: ws.name });
   }
-  await db.user.update({ where: { id: user.id }, data: { designFocus: focus, onboarding: "tips" } });
+  await db.user.update({ where: { id: user.id }, data: { designFocus: focus, onboarding: "tips" }, select: { id: true } });
 
   // Their own workspace, or else the one /w would open.
   const wid = ws?.id ?? (await db.workspaceMember.findFirst({ where: { userId: user.id }, orderBy: { id: "asc" }, select: { workspaceId: true } }))?.workspaceId;
@@ -58,7 +58,7 @@ export async function completeWelcome(form: FormData) {
 /** "Skip for now" on the welcome page: no questions, no sample board. The board tips still show once. */
 export async function skipWelcome() {
   const user = await requireUser("/welcome");
-  await db.user.update({ where: { id: user.id }, data: { onboarding: "tips" } });
+  await db.user.update({ where: { id: user.id }, data: { onboarding: "tips" }, select: { id: true } });
   redirect("/w");
 }
 

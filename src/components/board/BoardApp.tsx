@@ -215,7 +215,7 @@ export function BoardApp(p: BoardAppProps) {
   /** The table cell last clicked: where the table colors panel puts row, column and cell colors. */
   const [tableCell, setTableCell] = useState<{ id: string; r: number; c: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const comments = useComments(p.boardId, p.shareToken);
+  const comments = useComments(p.boardId, p.shareToken, signal);
   const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);
   const setCallPresence = useCallback((c: import("./useBoard").CallPresence | null) => rawApi.setPresence("call", c), [rawApi]);
   const call = useCall(p.boardId, p.shareToken, signal, peers, setCallPresence);

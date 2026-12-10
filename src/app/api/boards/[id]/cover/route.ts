@@ -13,10 +13,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const r = await boardAndAccess(id, share(req));
   if (!r?.access.canEdit) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const els: BoardElement[] = [];
-  if (r.board.content?.length) {
+  // The saved contents are read only here, for the people who open the cover picker (board rows come without them).
+  const content = (await db.board.findUnique({ where: { id }, select: { content: true } }))?.content;
+  if (content?.length) {
     const doc = new Y.Doc();
     try {
-      Y.applyUpdate(doc, new Uint8Array(r.board.content));
+      Y.applyUpdate(doc, new Uint8Array(content));
       doc.getMap<BoardElement>("elements").forEach((e) => { els.push(e); });
     } catch { /* unreadable content: no pictures */ } finally { doc.destroy(); }
   }
