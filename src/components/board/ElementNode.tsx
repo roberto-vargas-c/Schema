@@ -24,6 +24,7 @@ import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/
 import { genBusy, genLayout, shownPicture } from "@/lib/board/gen";
 import { modelCaption } from "@/lib/board/models";
 import { tr, trn } from "@/lib/i18n";
+import { stickyAuthorLabel } from "./stickyAuthor";
 
 function useImage(src: string) {
   const [img, setImg] = useState<HTMLImageElement | null>(() => (src ? peekImage(src) : null));
@@ -502,6 +503,13 @@ export function stickyFontSize(el: BoardElement, text = el.text ?? ""): number {
   return best;
 }
 
+/** The author's name on a sticky note, sized to the note and its words (see stickyAuthorLabel); null when there's no room. */
+function authorLabel(el: BoardElement, name: string) {
+  measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
+  measurer.setAttrs({ text: name, width: undefined, fontSize: 100, fontFamily: fontFamily() });
+  return stickyAuthorLabel(el, stickyFontSize(el), measurer.getTextWidth() / 100);
+}
+
 export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
   if (editing || !el.text) return null;
   const sticky = el.type === "sticky";
@@ -582,8 +590,13 @@ function keepTextUnscaled(group: Konva.Group, saved: Map<Konva.Text, TextBase>, 
         t.height(Math.max(1, live.height - pad * 2));
         t.fontSize(stickyFontSize(live));
       } else if (t.name() === "author") {
-        t.position({ x: 10 / sx, y: (live.height - 20) / sy });
-        t.width(Math.max(1, live.width - 20));
+        const at = authorLabel(live, t.text());
+        t.visible(!!at);
+        if (at) {
+          t.position({ x: at.x / sx, y: at.y / sy });
+          t.width(at.width);
+          t.fontSize(at.fontSize);
+        }
       }
       continue;
     }
@@ -598,6 +611,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.forEach((b, t) => {
     t.scale({ x: 1, y: 1 });
     t.position({ x: b.x, y: b.y });
+    t.visible(true);
     t.fontSize(b.fontSize);
     if (typeof b.width === "number") t.width(b.width);
     if (typeof b.height === "number") t.height(b.height);
@@ -643,18 +657,20 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
   }
 
   switch (el.type) {
-    case "sticky":
+    case "sticky": {
+      const author = showAuthor && el.author ? authorLabel(el, el.author.name) : null;
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={el.fill} cornerRadius={3}
             shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.18} shadowBlur={12} shadowOffsetY={4} />
           <Label el={el} editing={editing} />
-          {showAuthor && el.author && (
-            <Text name="author" x={10} y={el.height - 20} width={el.width - 20} text={el.author.name} fontSize={11} fill={textColorFor(el.fill)}
+          {author && (
+            <Text name="author" x={author.x} y={author.y} width={author.width} text={el.author!.name} fontSize={author.fontSize} fill={textColorFor(el.fill)}
               opacity={0.65} ellipsis wrap="none" listening={false} fontFamily={fontFamily()} />
           )}
         </Group>
       );
+    }
     case "rect":
       return (
         <Group {...common}>
