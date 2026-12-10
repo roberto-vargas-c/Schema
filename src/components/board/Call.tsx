@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Mic, MicOff, Minimize2, Maximize2, Phone, PhoneOff, Video, VideoOff, Volume2 } from "lucide-react";
+import { Check, Mic, MicOff, Minimize2, Maximize2, Phone, PhoneOff, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
+import { OPEN_CALL, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
 
 /**
- * The board's call: a huddle anyone on the board can join, with audio and optional video.
+ * Calls on a board, with audio and optional video: you pick whom to call among the people on the board.
+ * Calling everyone starts the board's open call, which anyone on the board can join; calling some of them
+ * starts a call only they can join. Either way the people called are rung, and more can be called later.
  *
  * Everyone in the call connects to everyone else directly (WebRTC mesh), which suits the handful of
- * people that usually work on a board together; past about six the uploads add up. Who is in the call
- * travels in presence (`call`), and the WebRTC offers, answers and candidates travel over the board's
+ * people that usually work on a board together; past about six the uploads add up. Who is in which call
+ * travels in presence (`call`, see lib/board/callGroup), and the WebRTC offers, answers and candidates travel over the board's
  * live connection as signals. Each pair negotiates once, with an audio and a video slot; muting and
  * turning the camera on or off only swap tracks, so offers never collide and nothing renegotiates.
  */
@@ -30,9 +33,18 @@ type Link = {
 export type Remote = { clientId: number; name: string; color: string; avatar?: string | null; call: CallPresence; stream: MediaStream | null; state: RTCPeerConnectionState | "new" };
 
 export const MESH_COMFORT = 6;
+/** How long a call rings before it settles into the small "in a call" bar (it can still be joined). */
+export const RING_MS = 45_000;
 
-export function useCall(boardId: string, share: string | null, signal: BoardSignal, peers: Peer[], setCallPresence: (p: CallPresence | null) => void) {
+export type Person = Peer & { userId: string };
+
+export function useCall(boardId: string, share: string | null, signal: BoardSignal, peers: Peer[], meId: string | null, setCallPresence: (p: CallPresence | null) => void) {
   const [joined, setJoined] = useState<CallPresence | null>(null);
+  /** Calls I turned down or let ring out: no longer ringing, still joinable. */
+  const [quiet, setQuiet] = useState<Set<string>>(new Set());
+  /** People who turned down the call I'm in. */
+  const [declined, setDeclined] = useState<Set<string>>(new Set());
+  const circle = useRef<Set<string> | null>(null);
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [streams, setStreams] = useState<Map<number, MediaStream>>(new Map());
   const [states, setStates] = useState<Map<number, RTCPeerConnectionState>>(new Map());
@@ -43,6 +55,11 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
   const ice = useRef<RTCIceServer[] | null>(null);
   const joinedRef = useRef<CallPresence | null>(null);
   joinedRef.current = joined;
+  const joinableRef = useRef<JoinableCall<Peer>[]>([]);
+  const peersRef = useRef(peers);
+  peersRef.current = peers;
+  /** When each person I'm waiting for was called (as far as this page knows). */
+  const askedAt = useRef(new Map<string, number>());
 
   const q = share ? `?share=${encodeURIComponent(share)}` : "";
   const loadIce = useCallback(async () => {
@@ -131,13 +148,37 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
 
   // WebRTC signals from the others in the call.
   useEffect(() => signal.listen((s: Signal) => {
+    if (s.kind === "call-ring") {
+      setQuiet((q) => { if (!q.has(s.id as string)) return q; const n = new Set(q); n.delete(s.id as string); return n; });
+      return;
+    }
+    if (s.kind === "call-decline") {
+      if (joinedRef.current && s.id === callIdOf(joinedRef.current)) setDeclined((d) => new Set(d).add(s.sender.id));
+      return;
+    }
     if (s.kind !== "rtc" || !joinedRef.current) return;
+    // In a call between chosen people, only they get a connection; the server vouches for who sent this.
+    if (circle.current && !circle.current.has(s.sender.id)) return;
     const l = makeLink(s.from);
     l.queue = l.queue.then(() => handle(l, s)).catch((e) => console.warn("[call] signaling failed", e));
   }), [signal, makeLink, handle]);
 
   // Connect to everyone in the call, and let go of whoever left it.
-  const inCall = useMemo(() => peers.filter((p) => p.call), [peers]);
+  const joinedId = joined ? callIdOf(joined) : null;
+  const joinedTo = joined?.to;
+  const joinable = useMemo(() => (joined || !meId ? [] : joinableCalls(meId, peers)), [joined, meId, peers]);
+  // The call I'm in, or else the first one I could join.
+  const inCall = useMemo(
+    () => (joinedId && meId ? callMembers(joinedId, meId, joinedTo ?? [], peers) : joinable[0]?.members ?? []),
+    [joinedId, joinedTo, meId, peers, joinable]);
+  circle.current = joined && meId && joinedId !== OPEN_CALL ? callCircle(meId, joined.to ?? [], peers.filter((p) => p.call && callIdOf(p.call) === joinedId)) : null;
+  // Name everyone the call takes in as called by me too, so it holds together when whoever called them leaves.
+  useEffect(() => {
+    const j = joinedRef.current, c = circle.current;
+    if (!j || !c || !meId) return;
+    const all = [...c].filter((u) => u !== meId);
+    if (all.some((u) => !(j.to ?? []).includes(u))) publish({ ...j, to: all });
+  });
   useEffect(() => {
     if (!joined) return;
     const ids = new Set(inCall.map((p) => p.clientId));
@@ -145,15 +186,23 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     Array.from(links.current.keys()).forEach((id) => { if (!ids.has(id)) dropLink(id); });
   }, [joined, inCall, makeLink, dropLink]);
 
+  const hush = useCallback((id: string) => setQuiet((q) => (q.has(id) ? q : new Set(q).add(id))), []);
+
   const leave = useCallback(() => {
+    // Having left, I'm not rung for it again.
+    if (joinedRef.current) hush(callIdOf(joinedRef.current));
+    askedAt.current.clear();
     Array.from(links.current.keys()).forEach(dropLink);
     localRef.current?.getTracks().forEach((t) => t.stop());
     localRef.current = null;
     setLocal(null);
+    setDeclined(new Set());
     publish(null);
-  }, [dropLink, publish]);
+  }, [dropLink, publish, hush]);
 
-  const join = useCallback(async (video: boolean) => {
+  /** Joins `target`, or the first call there is to join, or else starts the board's open call. */
+  const join = useCallback(async (video: boolean, target?: { id: string; to: string[] }): Promise<void> => {
+    const t = target ?? joinableRef.current[0] ?? { id: OPEN_CALL, to: [] };
     setError(null);
     if (!navigator.mediaDevices?.getUserMedia) { setError(tr("This browser can't make calls (it needs a secure https page).")); return; }
     let stream: MediaStream;
@@ -164,15 +213,38 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
       });
     } catch (e) {
       const name = (e as Error).name;
-      if (video && name !== "NotAllowedError") return join(false);
+      if (video && name !== "NotAllowedError") return join(false, t);
       setError(name === "NotAllowedError" ? tr("Allow the microphone (and camera) for this site to join the call.") : tr("Couldn't reach a microphone."));
       return;
     }
     await loadIce();
     localRef.current = stream;
     setLocal(stream);
-    publish({ video: stream.getVideoTracks().length > 0, muted: false, since: Date.now() });
+    publish({ video: stream.getVideoTracks().length > 0, muted: false, since: Date.now(), id: t.id, to: t.to });
   }, [loadIce, publish]);
+
+  /** Calls `userIds`. With `everyone` it is the board's open call, which anyone on the board can join; otherwise only they can. */
+  const start = useCallback((video: boolean, userIds: string[], everyone: boolean) => {
+    const id = everyone ? OPEN_CALL : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    return join(video, { id, to: userIds });
+  }, [join]);
+
+  /** Calls more people into the call I'm in. */
+  const invite = useCallback((userIds: string[]) => {
+    const j = joinedRef.current;
+    if (!j) return;
+    setDeclined((d) => { const n = new Set(d); userIds.forEach((u) => n.delete(u)); return n; });
+    userIds.forEach((u) => askedAt.current.set(u, Date.now()));
+    publish({ ...j, to: Array.from(new Set([...(j.to ?? []), ...userIds])) });
+    // Someone who turned the call down, or let it ring out, is rung again.
+    peersRef.current.forEach((p) => { if (p.userId && userIds.includes(p.userId)) signal.send({ kind: "call-ring", to: p.clientId, id: callIdOf(j) }); });
+  }, [publish, signal]);
+
+  /** Turns a ringing call down. It stays joinable from the board. */
+  const decline = useCallback((c: JoinableCall<Peer>) => {
+    hush(c.id);
+    c.members.forEach((m) => signal.send({ kind: "call-decline", to: m.clientId, id: c.id }));
+  }, [hush, signal]);
 
   const toggleMute = useCallback(() => {
     const j = joinedRef.current, s = localRef.current;
@@ -211,12 +283,32 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     return () => { window.removeEventListener("pagehide", bye); bye(); };
   }, [leave]);
 
-  const remotes: Remote[] = inCall.map((p) => ({
+  // A call that ended can ring again later.
+  useEffect(() => {
+    setQuiet((q) => (Array.from(q).every((id) => joinable.some((c) => c.id === id)) ? q : new Set(Array.from(q).filter((id) => joinable.some((c) => c.id === id)))));
+  }, [joinable]);
+
+  const others = useMemo(() => peopleOnBoard(meId, peers) as Person[], [meId, peers]);
+  /** People called into my call who haven't joined, as long as they are on the board. */
+  const waiting = useMemo(() => {
+    if (!joinedId || !meId) return [] as Person[];
+    const ids = waitingFor(meId, joinedId, joinedTo ?? [], peers);
+    return others.filter((p) => ids.has(p.userId));
+  }, [joinedId, joinedTo, meId, peers, others]);
+  joinableRef.current = joinable;
+  const ringing = useMemo(() => joinable.filter((c) => c.rings && !quiet.has(c.id)), [joinable, quiet]);
+
+  const remotes: Remote[] = (joined ? inCall : []).map((p) => ({
     clientId: p.clientId, name: p.name, color: p.color, avatar: p.avatar, call: p.call!,
     stream: streams.get(p.clientId) ?? null, state: states.get(p.clientId) ?? "new",
   }));
 
-  return { joined, local, remotes, inCall, error, setError, relay, join, leave, toggleMute, toggleVideo };
+  return {
+    joined, local, remotes, inCall, error, setError, relay, join, leave, toggleMute, toggleVideo,
+    /** True in a call only the people called can join. */
+    chosen: !!joined && joinedId !== OPEN_CALL,
+    start, invite, decline, hush, joinable, ringing, others, waiting, declined, askedAt,
+  };
 }
 
 export type CallApi = ReturnType<typeof useCall>;
@@ -234,8 +326,8 @@ function MediaView({ stream, kind, mirror, onBlocked }: { stream: MediaStream; k
   return <video ref={ref} autoPlay playsInline muted className={`h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />;
 }
 
-function Tile({ name, color, avatar, stream, video, muted, mirror, connecting, big }: {
-  name: string; color: string; avatar?: string | null; stream: MediaStream | null; video: boolean; muted: boolean; mirror?: boolean; connecting?: boolean; big: boolean;
+function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big }: {
+  name: string; label?: string; color: string; avatar?: string | null; stream: MediaStream | null; video: boolean; muted: boolean; mirror?: boolean; connecting?: boolean; big: boolean;
 }) {
   const hasVideo = video && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");
   return (
@@ -245,24 +337,205 @@ function Tile({ name, color, avatar, stream, video, muted, mirror, connecting, b
       )}
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-[11px] text-white">
         {muted && <MicOff size={11} className="shrink-0 text-rose-300" />}
-        <span className="truncate">{connecting ? tr("{name} · connecting…", { name }) : name}</span>
+        <span className="truncate">{label ?? (connecting ? tr("{name} · connecting…", { name }) : name)}</span>
       </div>
     </div>
   );
 }
 
-/** Join buttons (no call yet, or a call I'm not in), shown under the header. */
-export function CallInvite({ call, compact }: { call: CallApi; compact: boolean }) {
-  if (call.joined || call.inCall.length === 0) return null;
-  const names = call.inCall.map((p) => p.name.split(" ")[0]);
-  const who = names.length === 1 ? names[0] : names.length === 2 ? tr("{a} and {b}", { a: names[0], b: names[1] }) : tr("{v0} and {v1} others", { v0: names[0], v1: names.length - 1 });
+const firstNames = (people: { name: string }[]) => {
+  const names = people.map((p) => p.name.split(" ")[0]);
+  return names.length === 1 ? names[0] : names.length === 2 ? tr("{a} and {b}", { a: names[0], b: names[1] }) : tr("{v0} and {v1} others", { v0: names[0], v1: names.length - 1 });
+};
+
+/** A soft two-note ring while `on`. Silent where the browser won't play sound before a tap. */
+function useRingTone(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    let ctx: AudioContext;
+    try { ctx = new AC(); } catch { return; }
+    const ring = () => {
+      if (ctx.state !== "running") return;
+      [520, 660].forEach((hz, i) => {
+        const at = ctx.currentTime + i * 0.25, o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(0.08, at + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+        o.connect(g).connect(ctx.destination);
+        o.start(at); o.stop(at + 0.25);
+      });
+    };
+    void ctx.resume().then(ring).catch(() => {});
+    const every = setInterval(ring, 2500);
+    return () => { clearInterval(every); void ctx.close().catch(() => {}); };
+  }, [on]);
+}
+
+/** Someone is calling me: answer or decline. Settles into the small bar after a while. */
+function Ring({ call, c }: { call: CallApi; c: JoinableCall<Peer> }) {
+  const { hush } = call;
+  useEffect(() => { const t = setTimeout(() => hush(c.id), RING_MS); return () => clearTimeout(t); }, [hush, c.id]);
+  const who = firstNames(c.members);
+  const first = c.members[0];
   return (
-    <div className={`pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600 py-1 pl-3 pr-1 text-sm text-white shadow-lg ${compact ? "text-xs" : ""}`}>
-      <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
-      <span className="truncate">{names.length === 1 ? tr("{who} is in a call", { who }) : tr("{who} are in a call", { who })}</span>
-      <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" onClick={() => void call.join(false)}><Phone size={13} />{" "}{tr("Join")}</button>
-      <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" title={tr("Join with video")} onClick={() => void call.join(true)}><Video size={13} /></button>
+    <div data-call-ring className="pointer-events-auto flex w-72 max-w-[calc(100vw-24px)] items-center gap-3 rounded-2xl bg-slate-900/95 p-3 text-white shadow-2xl">
+      <span className="relative shrink-0">
+        <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/50" />
+        <span className="relative block"><Avatar name={first.name} color={first.color} src={first.avatar} size={40} /></span>
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium">{c.members.length === 1 ? tr("{who} is calling you", { who }) : tr("{who} are calling you", { who })}</p>
+        <div className="mt-2 flex items-center gap-1.5">
+          <button className="flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-medium hover:bg-emerald-500" onClick={() => void call.join(false, c)}><Phone size={13} />{" "}{tr("Answer")}</button>
+          <button className="rounded-full bg-emerald-600 p-1.5 hover:bg-emerald-500" title={tr("Answer with video")} onClick={() => void call.join(true, c)}><Video size={14} /></button>
+          <button className="ml-auto flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-medium hover:bg-rose-500" onClick={() => call.decline(c)}><PhoneOff size={13} />{" "}{tr("Decline")}</button>
+        </div>
+      </div>
     </div>
+  );
+}
+
+/** Calls I'm not in: the ones ringing me, and a small bar to join the others. */
+export function CallInvite({ call, compact }: { call: CallApi; compact: boolean }) {
+  useRingTone(!call.joined && call.ringing.length > 0);
+  if (call.joined) return null;
+  return (
+    <>
+      {call.joinable.filter((c) => c.members.length > 0).map((c) => call.ringing.includes(c) ? <Ring key={c.id} call={call} c={c} /> : (
+        <div key={c.id} className={`pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600 py-1 pl-3 pr-1 text-sm text-white shadow-lg ${compact ? "text-xs" : ""}`}>
+          <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+          <span className="truncate">{c.members.length === 1 ? tr("{who} is in a call", { who: firstNames(c.members) }) : tr("{who} are in a call", { who: firstNames(c.members) })}</span>
+          <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" onClick={() => void call.join(false, c)}><Phone size={13} />{" "}{tr("Join")}</button>
+          <button className="flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 hover:bg-white/30" title={tr("Join with video")} onClick={() => void call.join(true, c)}><Video size={13} /></button>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Tick({ on }: { on: boolean }) {
+  return (
+    <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 dark:border-slate-600"}`}>
+      {on && <Check size={12} strokeWidth={3} />}
+    </span>
+  );
+}
+
+/** Pick whom to call among the people on the board, then start with voice or video. */
+function CallPicker({ call, onClose }: { call: CallApi; onClose: () => void }) {
+  // Kept as who is left out, so someone who opens the board meanwhile is included like everyone else.
+  const [out, setOut] = useState<Set<string>>(new Set());
+  const picked = call.others.filter((p) => !out.has(p.userId));
+  const everyone = picked.length === call.others.length;
+  const alone = call.others.length === 0;
+  const go = (video: boolean) => { onClose(); void call.start(video, picked.map((p) => p.userId), everyone); };
+  const row = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800";
+  return (
+    <div data-call-picker>
+      {alone ? <p className="px-2 py-1.5 text-sm text-slate-500">{tr("Nobody else is on this board right now. Start a call and whoever opens the board can join.")}</p> : (
+        <>
+          <p className="px-2 pb-1 pt-1.5 text-xs font-medium text-slate-500">{tr("Who do you want to call?")}</p>
+          <button role="checkbox" aria-checked={everyone} className={`${row} font-medium`} onClick={() => setOut(everyone ? new Set(call.others.map((p) => p.userId)) : new Set())}>
+            <Tick on={everyone} />{tr("Everyone on the board")}
+          </button>
+          <div className="max-h-56 overflow-y-auto">
+            {call.others.map((p) => {
+              const on = !out.has(p.userId);
+              return (
+                <button key={p.userId} role="checkbox" aria-checked={on} className={row}
+                  onClick={() => setOut((o) => { const n = new Set(o); if (on) n.add(p.userId); else n.delete(p.userId); return n; })}>
+                  <Tick on={on} /><Avatar name={p.name} color={p.color} src={p.avatar} size={22} /><span className="truncate">{p.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <div className="mt-1 flex gap-1 border-t border-slate-200 px-1 pt-1.5 dark:border-slate-700">
+        <button className="btn-ghost flex-1 justify-center whitespace-nowrap px-2 disabled:opacity-40" disabled={!alone && picked.length === 0} onClick={() => go(false)}><Phone size={16} />{" "}{tr("Voice call")}</button>
+        <button className="btn-ghost flex-1 justify-center whitespace-nowrap px-2 disabled:opacity-40" disabled={!alone && picked.length === 0} onClick={() => go(true)}><Video size={16} />{" "}{tr("Video call")}</button>
+      </div>
+      {!alone && (
+        <p className="px-2 pb-1 pt-1 text-xs text-slate-500">
+          {picked.length === 0 ? tr("Pick at least one person.") : everyone ? tr("Everyone on this board can see the call and join.") : tr("Only the people you pick can join. You can call more people later.")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Where someone I'm waiting for stands: still ringing, turned it down, or didn't pick up. */
+function waitState(call: CallApi, userId: string, now: number): "calling" | "declined" | "none" {
+  if (call.declined.has(userId)) return "declined";
+  const asked = call.askedAt.current;
+  if (!asked.has(userId)) asked.set(userId, now);
+  return now - asked.get(userId)! < RING_MS ? "calling" : "none";
+}
+
+/** Re-renders now and then, so "calling…" turns into "no answer" on time. */
+function useNow(on: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
+}
+
+/** The people on the board who aren't in my call, each with a button to call them into it. */
+function AddPeople({ call, dark }: { call: CallApi; dark?: boolean }) {
+  const now = useNow(call.waiting.length > 0);
+  const inIt = new Set(call.remotes.map((r) => peopleKey(call, r.clientId)));
+  const rest = call.others.filter((p) => !inIt.has(p.userId));
+  const muted = dark ? "text-slate-300" : "text-slate-500";
+  if (rest.length === 0) return <p className={`px-2 py-1.5 text-xs ${muted}`}>{call.others.length ? tr("Everyone on the board is in the call.") : tr("Nobody else is on this board right now.")}</p>;
+  return (
+    <div data-call-add>
+      <p className={`px-2 pb-1 pt-1.5 text-xs font-medium ${muted}`}>{tr("Add people to the call")}</p>
+      <div className="max-h-48 overflow-y-auto">
+        {rest.map((p) => {
+          const st = call.waiting.includes(p) ? waitState(call, p.userId, now) : null;
+          return (
+            <div key={p.userId} className="flex items-center gap-2 px-2 py-1 text-sm">
+              <Avatar name={p.name} color={p.color} src={p.avatar} size={22} />
+              <span className="min-w-0 flex-1 truncate">{p.name}</span>
+              {st === "calling" ? <span className={`text-xs ${muted}`}>{tr("Calling…")}</span> : (
+                <button className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-white ${dark ? "bg-emerald-600 hover:bg-emerald-500" : "bg-emerald-600 hover:bg-emerald-700"}`}
+                  onClick={() => call.invite([p.userId])}>
+                  <Phone size={12} />{" "}{st ? tr("Call again") : tr("Call")}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const peopleKey = (call: CallApi, clientId: number) => call.inCall.find((p) => p.clientId === clientId)?.userId ?? "";
+
+/** What the phone button in the board's header opens. */
+export function CallMenu({ call, onClose }: { call: CallApi; onClose: () => void }) {
+  if (call.joined) return (
+    <>
+      <AddPeople call={call} />
+      <button className="btn-ghost mt-1 w-full justify-start text-rose-600" onClick={() => { onClose(); call.leave(); }}><PhoneOff size={16} />{" "}{tr("Leave call")}</button>
+    </>
+  );
+  const c = call.joinable.find((x) => x.members.length > 0);
+  if (!c) return <CallPicker call={call} onClose={onClose} />;
+  return (
+    <>
+      <button className="btn-ghost w-full justify-start" onClick={() => { onClose(); void call.join(false, c); }}><Phone size={16} /> {tr("Join with audio")}</button>
+      <button className="btn-ghost w-full justify-start" onClick={() => { onClose(); void call.join(true, c); }}><Video size={16} /> {tr("Join with video")}</button>
+      <p className="px-3 pb-1 text-xs text-slate-500">{tr("{length} on the call now.", { length: c.members.length })}</p>
+    </>
   );
 }
 
@@ -270,6 +543,8 @@ export function CallInvite({ call, compact }: { call: CallApi; compact: boolean 
 export function CallDock({ call, me }: { call: CallApi; me: { name: string; color: string; avatar?: string | null } | null }) {
   const [small, setSmall] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const now = useNow(!!call.joined && call.waiting.length > 0);
   const onBlocked = useCallback(() => setBlocked(true), []);
   if (!call.joined) return null;
   const j = call.joined;
@@ -285,10 +560,25 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
             <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
               connecting={r.state !== "connected"} big={focus} />
           ))}
+          {call.waiting.map((p) => {
+            const st = waitState(call, p.userId, now);
+            const first = p.name.split(" ")[0];
+            return (
+              <div key={p.userId} className="shrink-0 opacity-60" data-call-waiting={st}>
+                <Tile name={p.name} label={st === "declined" ? tr("{name} · declined", { name: first }) : st === "none" ? tr("{name} · no answer", { name: first }) : tr("{name} · calling…", { name: first })}
+                  color={p.color} avatar={p.avatar} stream={null} video={false} muted={false} big={false} />
+              </div>
+            );
+          })}
           <Tile name="You" color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} />
         </div>
       )}
-      {call.remotes.length === 0 && !small && <p className="px-1 text-xs text-slate-300">{tr("Waiting for others to join. Everyone on the board sees the call and can join.")}</p>}
+      {call.remotes.length === 0 && !small && (
+        <p className="max-w-72 px-1 text-xs text-slate-300">
+          {call.chosen ? tr("Waiting for them to answer. Only the people called can join.") : tr("Waiting for others to join. Everyone on the board sees the call and can join.")}
+        </p>
+      )}
+      {adding && !small && <div className="rounded-lg bg-white/10 py-1"><AddPeople call={call} dark /></div>}
       {count > MESH_COMFORT && !small && <p className="px-1 text-xs text-amber-300">{tr("Calls work best with up to {MESH_COMFORT} people.", { MESH_COMFORT })}</p>}
       {!call.relay && call.remotes.some((r) => r.state === "failed") && !small && (
         <p className="px-1 text-xs text-amber-300">{tr("Couldn't connect to someone. Their network may block calls.")}</p>
@@ -307,6 +597,9 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         </button>
         <button className={`rounded-full p-2 ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
           {j.video ? <Video size={16} /> : <VideoOff size={16} />}
+        </button>
+        <button className={`rounded-full p-2 ${adding && !small ? "bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={tr("Add people to the call")} onClick={() => { setSmall(false); setAdding((a) => small || !a); }}>
+          <UserPlus size={16} />
         </button>
         <button className="rounded-full bg-white/5 p-2 text-slate-300 hover:bg-white/15" title={small ? tr("Show everyone") : tr("Make smaller")} onClick={() => setSmall((s) => !s)}>
           {small ? <Maximize2 size={16} /> : <Minimize2 size={16} />}

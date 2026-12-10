@@ -28,7 +28,13 @@ export type Peer = {
 };
 
 /** What everyone on the board sees about someone in the call. */
-export type CallPresence = { video: boolean; muted: boolean; since: number };
+export type CallPresence = {
+  video: boolean; muted: boolean; since: number;
+  /** Which call: "open" (or none, from older pages) is the one anyone on the board can join; any other id is a call between chosen people. */
+  id?: string;
+  /** The people (user ids) this person called: they are rung, and in a call between chosen people only they can join. */
+  to?: string[];
+};
 
 /** Must match MSG_SIGNAL in server/room.ts. */
 const MSG_SIGNAL = 10;
