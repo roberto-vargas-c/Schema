@@ -900,6 +900,8 @@ export const APP: Catalog = {
   "Turn camera off": ["Kamera ausschalten", "Apagar cámara"],
   "Turn camera on": ["Kamera einschalten", "Encender cámara"],
   "Show the call": ["Anruf anzeigen", "Mostrar la llamada"],
+  "Resize": ["Größe ändern", "Cambiar tamaño"],
+  "Drag to resize. Bigger shows more.": ["Ziehen, um die Größe zu ändern. Größer zeigt mehr.", "Arrastra para cambiar el tamaño. Más grande muestra más."],
   "Drag to move, tap to show the call": ["Ziehen zum Verschieben, tippen, um den Anruf anzuzeigen", "Arrastra para mover, toca para mostrar la llamada"],
   "Make smaller": ["Verkleinern", "Hacer más pequeño"],
   "{v0} px (no scale)": ["{v0} px (ohne Maßstab)", "{v0} px (sin escala)"],

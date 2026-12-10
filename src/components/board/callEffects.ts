@@ -74,11 +74,33 @@ async function onGpuOrCpu<T>(make: (delegate: "GPU" | "CPU") => Promise<T>): Pro
   try { return await make("GPU"); } catch { return make("CPU"); }
 }
 
+/**
+ * iPhone and iPad (every browser there is Safari underneath). The graphics card path of the person finder loads
+ * there without an error but hands back empty or broken masks, so it starts on the processor instead.
+ */
+export function isAppleTouch(nav: { userAgent: string; platform?: string; maxTouchPoints?: number }): boolean {
+  return /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === "MacIntel" && (nav.maxTouchPoints ?? 0) > 1);
+}
+
+/** Set once the person finder has been moved to the processor, for the rest of the page. */
+let segOnCpu = false;
+
 function segmenter() {
-  return (segmenterP ??= vision().then(({ mod, files }) => onGpuOrCpu((delegate) => mod.ImageSegmenter.createFromOptions(files, {
-    baseOptions: { modelAssetPath: `${BASE}/selfie_segmenter.tflite`, delegate },
-    runningMode: "VIDEO", outputConfidenceMasks: true, outputCategoryMask: false,
-  }))).catch((e) => { segmenterP = null; throw e; }));
+  return (segmenterP ??= vision().then(({ mod, files }) => {
+    const make = (delegate: "GPU" | "CPU") => mod.ImageSegmenter.createFromOptions(files, {
+      baseOptions: { modelAssetPath: `${BASE}/selfie_segmenter.tflite`, delegate },
+      runningMode: "VIDEO", outputConfidenceMasks: true, outputCategoryMask: false,
+    });
+    if (segOnCpu || isAppleTouch(navigator)) { segOnCpu = true; return make("CPU"); }
+    return make("GPU").catch(() => { segOnCpu = true; return make("CPU"); });
+  }).catch((e) => { segmenterP = null; throw e; }));
+}
+
+/** The graphics card gave nothing usable: make the person finder again on the processor. */
+function segmenterOnCpu(old: ImageSegmenter | null) {
+  segOnCpu = true; segmenterP = null;
+  try { old?.close(); } catch { /* already gone */ }
+  return segmenter();
 }
 
 function faceLandmarker() {
@@ -114,11 +136,20 @@ export type FxTrack = {
  */
 export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | null, onError: (what: "background" | "mask") => void): FxTrack {
   const video = document.createElement("video");
-  video.muted = true; video.playsInline = true;
+  video.muted = true; video.playsInline = true; video.autoplay = true;
+  video.setAttribute("muted", ""); video.setAttribute("playsinline", ""); video.setAttribute("autoplay", "");
   video.srcObject = new MediaStream([camera]);
-  void video.play().catch(() => {});
 
   const out = document.createElement("canvas");
+  // Safari on iPhone only keeps a video's picture moving, and only sends a canvas, while they are part of the page.
+  // So both sit in it, a pixel large and as good as invisible.
+  const holder = document.createElement("div");
+  holder.setAttribute("aria-hidden", "true");
+  holder.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:-1";
+  video.style.cssText = out.style.cssText = "width:1px;height:1px";
+  holder.append(video, out);
+  document.body.appendChild(holder);
+  void video.play().catch(() => {});
   const settings = camera.getSettings();
   out.width = settings.width ?? 640; out.height = settings.height ?? 480;
   const ctx = out.getContext("2d")!;
@@ -132,8 +163,19 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
 
   let seg: ImageSegmenter | null = null, face: FaceLandmarker | null = null;
   let segAsked = false, faceAsked = false, stopped = false;
+  const play = () => { if (!stopped && video.paused) void video.play().catch(() => {}); };
+  /** Frames in a row where the person finder failed or saw nobody at all. */
+  let blank = 0;
+  const segFailed = (e: unknown) => { console.warn("[call] background", e); if (!stopped) onError("background"); };
+  const moveSegToCpu = () => {
+    blank = 0;
+    if (segOnCpu) return;
+    console.warn("[call] person finder gave nothing on the graphics card, moving to the processor");
+    const old = seg; seg = null;
+    segmenterOnCpu(old).then((s) => { seg = s; }, segFailed);
+  };
   const need = () => {
-    if (fx.bg !== "none" && !segAsked) { segAsked = true; segmenter().then((s) => { seg = s; }, (e) => { console.warn("[call] background", e); if (!stopped) onError("background"); }); }
+    if (fx.bg !== "none" && !segAsked) { segAsked = true; segmenter().then((s) => { seg = s; }, segFailed); }
     if (fx.mask && !faceAsked) { faceAsked = true; faceLandmarker().then((f) => { face = f; }, (e) => { console.warn("[call] mask", e); if (!stopped) onError("mask"); }); }
     const photo = photoOf(fx.bg);
     const src = photo ? photoUrl(photo) : fx.bg === "image" ? image : null;
@@ -148,7 +190,9 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
       maskPixels = new ImageData(mw, mh); lastAlpha = null;
     }
     const px = maskPixels.data, prev = lastAlpha, cur = new Float32Array(values.length);
+    let top = 0;
     for (let i = 0; i < values.length; i++) {
+      if (values[i] > top) top = values[i];
       // A firmer edge than the raw values, and half of the last frame mixed in so the edge doesn't flicker.
       let a = (values[i] - 0.3) / 0.4;
       a = a < 0 ? 0 : a > 1 ? 1 : a;
@@ -158,6 +202,8 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
     }
     lastAlpha = cur;
     mctx.putImageData(maskPixels, 0, 0);
+    // Nobody anywhere in the picture, or not a number at all: what a broken graphics card path looks like.
+    return top > 0.05;
   };
 
   const cover = (c: CanvasRenderingContext2D, img: CanvasImageSource, iw: number, ih: number, w: number, h: number) => {
@@ -190,7 +236,8 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
   let busy = false, restUntil = 0;
   const frame = () => {
     const now = performance.now();
-    if (stopped || busy || now < restUntil || video.readyState < 2 || !video.videoWidth) return;
+    if (stopped || busy || now < restUntil) return;
+    if (video.readyState < 2 || !video.videoWidth) { play(); return; }
     busy = true;
     try {
       const w = video.videoWidth, h = video.videoHeight;
@@ -202,9 +249,12 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
           try {
             seg.segmentForVideo(video, now, (r) => {
               const m = r.confidenceMasks?.[0];
-              if (m) { paintMask(m.getAsFloat32Array(), m.width, m.height); found = true; }
+              if (m) { const any = paintMask(m.getAsFloat32Array(), m.width, m.height); found = true; blank = any ? 0 : blank + 1; }
+              else blank++;
             });
-          } catch (e) { console.warn("[call] segmenting failed", e); }
+          } catch (e) { blank++; if (blank === 1) console.warn("[call] segmenting failed", e); }
+          // About two seconds of nothing: the processor is slower but gets it right everywhere.
+          if (blank >= FPS * 2) moveSegToCpu();
         }
         background(w, h);
         if (found) {
@@ -243,6 +293,7 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
       stopTicker();
       track.stop();
       video.pause(); video.srcObject = null;
+      holder.remove();
     },
   };
 }

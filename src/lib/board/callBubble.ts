@@ -27,3 +27,27 @@ export function bubbleTiles<T>(others: T[], max = BUBBLE_MAX_TILES): { shown: T[
   const shown = others.slice(0, Math.max(0, max - 1));
   return { shown, more: others.length - shown.length };
 }
+
+/** The bubble can be resized from its corner. Sizes are the width of one camera tile, in pixels (tiles are 4:3). */
+export const BUBBLE_TILE_MIN = 56;
+export const BUBBLE_TILE_MAX = 360;
+export const BUBBLE_TILE_GAP = 4;
+/** The size a bubble starts at: a little smaller on phones. */
+export const bubbleStartWidth = (viewW: number) => (viewW >= 640 ? 128 : 96);
+
+/** Keeps a tile width within its limits and the whole row of tiles within the screen. */
+export function clampTileWidth(w: number, tiles: number, viewW: number, margin = BUBBLE_MARGIN): number {
+  const n = Math.max(1, tiles);
+  const room = Math.floor((viewW - 2 * margin - (n - 1) * BUBBLE_TILE_GAP) / n);
+  return Math.round(Math.max(BUBBLE_TILE_MIN, Math.min(w, BUBBLE_TILE_MAX, room)));
+}
+
+/**
+ * What the bubble shows at a size. The smallest is the bare camera; growing it adds who is muted, then names,
+ * then the controls you reach for most (microphone, camera, full panel, leave) and how many are in the call.
+ */
+export type BubbleInfo = { level: "tiny" | "camera" | "names" | "controls"; muted: boolean; names: boolean; controls: boolean };
+export function bubbleInfo(tileW: number): BubbleInfo {
+  const level = tileW < 88 ? "tiny" : tileW < 160 ? "camera" : tileW < 232 ? "names" : "controls";
+  return { level, muted: level !== "tiny", names: level === "names" || level === "controls", controls: level === "controls" };
+}

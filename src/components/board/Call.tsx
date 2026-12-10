@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Expand, Mic, MicOff, Minimize2, Phone, PhoneOff, Shrink, Sparkles, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
+import { Check, Expand, Mic, MicOff, Minimize2, Maximize2, MoveDiagonal2, Phone, PhoneOff, Shrink, Sparkles, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
 import { CallEffectsPanel } from "./CallEffectsPanel";
 import { NO_FX, fxOn, fxTrack, readBackgroundImage, readFx, saveBackgroundImage, writeFx, type CallFx, type FxTrack } from "./callEffects";
-import { bubbleTiles, clampBubble, isBubbleDrag, type Point } from "@/lib/board/callBubble";
+import { bubbleInfo, bubbleStartWidth, bubbleTiles, clampBubble, clampTileWidth, isBubbleDrag, type Point } from "@/lib/board/callBubble";
 import { OPEN_CALL, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
 
 /**
@@ -367,20 +367,23 @@ function MediaView({ stream, kind, mirror, onBlocked }: { stream: MediaStream; k
   return <video ref={ref} autoPlay playsInline muted className={`h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />;
 }
 
-function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big, fill, bare }: {
+function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big, fill, bare, width }: {
   name: string; label?: string; color: string; avatar?: string | null; stream: MediaStream | null; video: boolean; muted: boolean; mirror?: boolean; connecting?: boolean; big: boolean;
   /** Takes all the room its cell gives it (the large view). */
   fill?: boolean;
-  /** Only the picture, no name (the minimized bubble). */
-  bare?: boolean;
+  /** Only the picture, no name (the minimized bubble). "plain" leaves the muted mark out as well. */
+  bare?: boolean | "plain";
+  /** A set width in pixels, 4:3 (the minimized bubble, which can be resized). */
+  width?: number;
 }) {
   const hasVideo = video && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");
   return (
-    <div className={`relative overflow-hidden bg-slate-800 ${bare ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : bare ? "h-[4.5rem] w-24 shrink-0 sm:h-24 sm:w-32" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}>
+    <div className={`relative overflow-hidden bg-slate-800 ${width ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : width ? "shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}
+      style={width ? { width, height: Math.round(width * 0.75) } : undefined}>
       {hasVideo ? <MediaView stream={stream!} kind="video" mirror={mirror} /> : (
-        <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : 36} /></div>
+        <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : width ? Math.round(Math.max(24, Math.min(width * 0.4, 88))) : 36} /></div>
       )}
-      {bare ? muted && <span className="absolute bottom-1 left-1 rounded-full bg-black/50 p-1 text-rose-300"><MicOff size={11} /></span> : (
+      {bare === "plain" ? null : bare ? muted && <span className="absolute bottom-1 left-1 rounded-full bg-black/50 p-1 text-rose-300"><MicOff size={11} /></span> : (
         <div className={`absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-white ${fill ? "px-3 pb-2 text-sm" : "text-[11px]"}`}>
           {muted && <MicOff size={11} className="shrink-0 text-rose-300" />}
           <span className="truncate">{label ?? (connecting ? tr("{name} · connecting…", { name }) : name)}</span>
@@ -606,7 +609,10 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
     const r = bubble.current?.getBoundingClientRect();
     return clampBubble(p, { w: r?.width ?? 0, h: r?.height ?? 0 }, { w: window.innerWidth, h: window.innerHeight });
   }, []);
-  useEffect(() => { if (!inCallNow) { setPos(null); setSmall(false); } }, [inCallNow]);
+  /** The width of one tile in the bubble, once it has been resized from its corner. Bigger shows more. */
+  const [tileW, setTileW] = useState<number | null>(null);
+  const sizing = useRef<{ px: number; w: number; n: number } | null>(null);
+  useEffect(() => { if (!inCallNow) { setPos(null); setTileW(null); setSmall(false); } }, [inCallNow]);
   useEffect(() => {
     const el = bubble.current;
     if (!mini || !el) return;
@@ -637,13 +643,20 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   };
   if (mini) {
     const { shown, more } = bubbleTiles(call.remotes);
+    const n = shown.length + 1;
+    const w = clampTileWidth(tileW ?? bubbleStartWidth(window.innerWidth), n, window.innerWidth);
+    const info = bubbleInfo(w);
+    const bare = info.names ? false : info.muted ? true : "plain";
     const expand = () => {
       if (blocked) { document.querySelectorAll("audio").forEach((a) => void a.play().catch(() => {})); setBlocked(false); }
       setSmall(false);
     };
+    // Buttons on the bubble: a press on one neither drags the bubble nor opens the panel.
+    const own = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation() };
+    const ctl = "rounded-full p-1.5";
     return (
-      <div ref={bubble} data-call-dock="small" role="button" tabIndex={0} aria-label={tr("Show the call")} title={tr("Drag to move, tap to show the call")}
-        className={`group pointer-events-auto flex cursor-grab touch-none select-none gap-1 rounded-xl shadow-2xl ring-1 ring-black/10 active:cursor-grabbing ${pos ? "fixed z-50" : "relative"}`}
+      <div ref={bubble} data-call-dock="small" data-call-bubble={info.level} role="button" tabIndex={0} aria-label={tr("Show the call")} title={tr("Drag to move, tap to show the call")}
+        className={`group pointer-events-auto flex cursor-grab touch-none select-none flex-col gap-1 rounded-xl active:cursor-grabbing ${pos ? "fixed z-50" : "relative"}`}
         style={pos ? { left: pos.x, top: pos.y } : undefined}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); expand(); } }}
         onPointerDown={(e) => {
@@ -663,19 +676,58 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved) expand(); }}
         onPointerCancel={() => { drag.current = null; }}>
         {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" onBlocked={onBlocked} />)}
-        {shown.map((r) => (
-          <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted} big={false} bare />
-        ))}
-        <div className="relative">
-          <Tile name={me?.name ?? tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} bare />
-          {more > 0 && <span className="absolute bottom-1 right-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">+{more}</span>}
+        <div className="relative flex gap-1 rounded-xl shadow-2xl ring-1 ring-black/10">
+          {shown.map((r) => (
+            <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
+              connecting={r.state !== "connected"} big={false} bare={bare} width={w} />
+          ))}
+          <div className="relative">
+            <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} bare={bare} width={w} />
+            {more > 0 && <span className={`absolute right-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white ${info.names ? "top-1" : "bottom-1"}`}>+{more}</span>}
+          </div>
+          {/* The corner to resize from: a bigger bubble shows more. */}
+          <span role="separator" aria-label={tr("Resize")} title={tr("Drag to resize. Bigger shows more.")}
+            className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 cursor-nwse-resize items-center justify-center rounded-full bg-slate-900/80 text-white shadow [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              // From here the bubble keeps its top-left corner, so it grows towards the pointer.
+              const r = bubble.current?.getBoundingClientRect();
+              if (r && !pos) setPos({ x: Math.round(r.left), y: Math.round(r.top) });
+              sizing.current = { px: e.clientX, w, n };
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const z = sizing.current;
+              if (!z) return;
+              e.stopPropagation();
+              setTileW(clampTileWidth(z.w + (e.clientX - z.px) / z.n, z.n, window.innerWidth));
+            }}
+            onPointerUp={(e) => { e.stopPropagation(); sizing.current = null; }}
+            onPointerCancel={() => { sizing.current = null; }}>
+            <MoveDiagonal2 size={12} />
+          </span>
         </div>
+        {info.controls && (
+          <div className="flex items-center gap-1 rounded-full bg-slate-900/95 p-1 text-white shadow-lg">
+            <span className="mr-auto flex items-center gap-1.5 whitespace-nowrap pl-2 text-xs text-slate-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />{" "}{tr("{count} in call", { count })}</span>
+            <button {...own} className={`${ctl} ${j.muted ? "bg-rose-500" : "bg-white/15 hover:bg-white/25"}`} title={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
+              {j.muted ? <MicOff size={14} /> : <Mic size={14} />}
+            </button>
+            <button {...own} className={`${ctl} ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
+              {j.video ? <Video size={14} /> : <VideoOff size={14} />}
+            </button>
+            <button {...own} className={`${ctl} bg-white/5 text-slate-300 hover:bg-white/15`} title={tr("Show the call")} onClick={expand}><Maximize2 size={14} /></button>
+            <button {...own} className={`${ctl} bg-rose-600 hover:bg-rose-500`} title={tr("Leave call")} onClick={call.leave}><PhoneOff size={14} /></button>
+          </div>
+        )}
         {blocked && <span className="absolute -left-1.5 -top-1.5 rounded-full bg-amber-500 p-1 text-white shadow" title={tr("Tap to hear the call")}><Volume2 size={12} /></span>}
-        <button className="absolute -right-1.5 -top-1.5 rounded-full bg-rose-600 p-1.5 text-white shadow-lg hover:bg-rose-500 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
-          title={tr("Leave call")} aria-label={tr("Leave call")}
-          onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onClick={call.leave}>
-          <PhoneOff size={12} />
-        </button>
+        {!info.controls && (
+          <button {...own} className="absolute -right-1.5 -top-1.5 rounded-full bg-rose-600 p-1.5 text-white shadow-lg hover:bg-rose-500 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+            title={tr("Leave call")} aria-label={tr("Leave call")} onClick={call.leave}>
+            <PhoneOff size={12} />
+          </button>
+        )}
       </div>
     );
   }
