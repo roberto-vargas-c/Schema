@@ -132,6 +132,8 @@ export interface PluginMeta {
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
   /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
   feeds?: "image" | "reference";
+  /** On a table: the Google Sheets range its cells were read from, and when (ISO time), so it can be read again. */
+  sheet?: { file: string; range: string; gid?: string; name?: string; at: string };
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
   day?: { cal: string; date: string; dx: number; dy: number };
 }
@@ -405,6 +407,8 @@ export interface EmbedElement extends BaseElement {
   html?: { key: string; bytes: number; prompt?: string };
   /** A page from another site shown live in a frame on the board (a Claude artifact, a site's embed code), not as a link card. */
   live?: boolean;
+  /** A Google file (Docs, Sheets, Slides, Forms, Drawings, a Drive file, a map): shown live in a frame under its title. See googleFiles.ts. */
+  google?: import("./googleFiles").GoogleRef;
 }
 
 /** An embed that runs on the board itself: an HTML embed, or another site's page shown live. */

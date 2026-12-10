@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   else if (!flow || !code || u.searchParams.get("state") !== flow.state || !user || user.id !== flow.userId) result = { ok: false, error: "That Google sign-in expired. Try again" };
   else {
     try {
-      const t = await finishGoogleCalendarConnect(user.id, code);
+      const t = await finishGoogleCalendarConnect(user.id, code, flow.purpose === "drive" ? "drive" : "calendar");
       result = { ok: true, email: t.email };
     } catch (e) {
       console.error("[google-calendar] connect failed", e);
@@ -34,8 +34,9 @@ export async function GET(req: Request) {
   // Tell the board (which opened this window) and close. JSON-in-script is escaped so it can't break out.
   const msg = JSON.stringify({ type: "schema-gcal-connect", ...result }).replace(/</g, "\\u003c");
   const origin = JSON.stringify(APP_URL());
-  const text = result.ok ? "Google Calendar is connected. You can close this window." : `Couldn't connect Google Calendar: ${result.error}`;
-  const html = `<!doctype html><meta charset="utf-8"><title>Connect Google Calendar</title>
+  const what = flow.purpose === "drive" ? "Google Drive" : "Google Calendar";
+  const text = result.ok ? `${what} is connected. You can close this window.` : `Couldn't connect ${what}: ${result.error}`;
+  const html = `<!doctype html><meta charset="utf-8"><title>Connect Google</title>
 <body style="font:15px system-ui;padding:24px;color:#334155"><p id="t"></p>
 <script>
 var m = ${msg};

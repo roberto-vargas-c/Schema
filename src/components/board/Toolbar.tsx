@@ -12,6 +12,7 @@ import { useDarkMode } from "@/components/ThemeToggle";
 import type { Tool } from "./Canvas";
 import type { TableSize } from "@/lib/board/types";
 import { PluginMenu } from "./PluginMenu";
+import { DriveMark } from "./GoogleDialog";
 import { type PluginId } from "./plugins/registry";
 import { localizedCategories, localizedPlugins } from "./plugins/localized";
 import { tr, trn } from "@/lib/i18n";
@@ -167,10 +168,10 @@ function ShapePanel({ tool, placingShape, style, setStyle, onPick }: {
 }
 
 export function Toolbar({
-  tool, setTool, canEdit, canComment, onImage, onModel, onEmbed, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onCalendar, onArch, archOpen, onTemplates,
+  tool, setTool, canEdit, canComment, onImage, onModel, onEmbed, onGoogle, placingShape, setPlacingShape, shapeStyle, setShapeStyle, tableSize, setTableSize, onStickers, stickersOpen, onDoc, onFolder, onCalendar, onArch, archOpen, onTemplates,
   plugin, onPlugin, plugins, browseHref, pinned, onPin, onClosePlugin,
 }: {
-  tool: Tool; setTool: (t: Tool) => void; canEdit: boolean; canComment: boolean; onImage: () => void; onModel?: () => void; onEmbed: () => void;
+  tool: Tool; setTool: (t: Tool) => void; canEdit: boolean; canComment: boolean; onImage: () => void; onModel?: () => void; onEmbed: () => void; onGoogle?: () => void;
   placingShape: string; setPlacingShape: (s: string) => void; shapeStyle: ShapeStyle; setShapeStyle: (s: ShapeStyle) => void; tableSize: TableSize; setTableSize: (s: TableSize) => void; onStickers?: () => void; stickersOpen?: boolean; onDoc?: () => void; onFolder?: () => void; onCalendar?: () => void;
   onArch?: () => void; archOpen?: boolean; onTemplates?: () => void;
   /** The open plug-in and opening one from the Plug-ins menu; left out, the toolbar has no Plug-ins button. */
@@ -277,6 +278,7 @@ export function Toolbar({
           <button className={btn(tool === "snip")} data-testid="tool-snip" title={tr("Screenshot: drag an area, or click an item, a frame or empty space for the whole view")}
             onClick={() => setTool(tool === "snip" ? "select" : "snip")}><Camera size={18} /></button>
           <button className={btn(false)} title={tr("Embed a link, a video, a Claude artifact or interactive HTML (or paste a URL)")} onClick={onEmbed}><Link2 size={18} /></button>
+          {onGoogle && <button className={btn(false)} title={tr("Google Docs, Sheets, Slides and Drive files")} aria-label={tr("Google Docs, Sheets, Slides and Drive files")} data-testid="tool-google" onClick={onGoogle}><DriveMark /></button>}
           {onTemplates && <button className={btn(false)} title={tr("Templates")} data-tour="templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
           {onPlugin && (
             <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title={tr("Plug-ins: tracing paper, site analysis, movies…")} aria-expanded={pluginsOpen} data-tour="plugins"

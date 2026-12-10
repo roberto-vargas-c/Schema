@@ -7,6 +7,7 @@ import { loadGif, type GifFrames } from "./gif";
 import { gifFrameNow, playGif } from "./gifClock";
 import { loadImage, loadStill, loadThumb, peekImage, peekThumb, storeStill, type Picture } from "./imageCache";
 import { isKeystoneEmbed } from "./embeds";
+import { GOOGLE_HEADER, GOOGLE_ICONS, GOOGLE_KINDS, googlePreviewUrl } from "@/lib/board/googleFiles";
 import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
 import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabel, Tag } from "react-konva";
@@ -1047,6 +1048,7 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
 
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
 function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  if (e.google) return <GoogleCard el={e} P={P} />;
   if (e.meta?.movie) return <MovieCard el={e} movie={e.meta.movie} P={P} />;
   if (e.html?.key || e.live) return <RunCard el={e} P={P} />;
   return <LinkCard el={e} P={P} />;
@@ -1075,6 +1077,45 @@ function RunCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
         wrap="none" ellipsis listening={false} />}
       {bodyH > 70 && <Text x={0} y={H} width={e.width} height={bodyH} align="center" verticalAlign="middle" lineHeight={1.5}
         text={`▶\n${e.html ? tr("Interactive embed") : tr("Live page")}`} fontSize={13} fill={P.faint} listening={false} />}
+    </>
+  );
+}
+
+/**
+ * A Google file: a bar with its kind's mark and its title, over where the file shows. The file itself is a frame laid over the
+ * board by GoogleEmbeds (the canvas can't draw one); what is drawn here shows through until it loads, when the item is too small
+ * on screen for a frame, and in exports.
+ */
+function GoogleCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  const g = e.google!;
+  const kind = GOOGLE_KINDS[g.kind] ?? GOOGLE_KINDS.file;
+  const H = GOOGLE_HEADER;
+  const bodyH = Math.max(0, e.height - H);
+  const live = !!googlePreviewUrl(g);
+  const big = Math.max(0, Math.min(2.6, (bodyH - 60) / 30, (e.width - 40) / 30));
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill={P.paper} stroke={e.stroke} cornerRadius={10}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      <Rect x={1} y={H} width={Math.max(0, e.width - 2)} height={Math.max(0, bodyH - 1)} fill={P.header} cornerRadius={[0, 0, 9, 9]} listening={false} />
+      <Line points={[0.5, H, e.width - 0.5, H]} stroke={P.line} strokeWidth={1} listening={false} />
+      <Group x={10} y={9} listening={false}>
+        <Rect width={22} height={22} cornerRadius={5} fill={kind.color} />
+        <Path data={GOOGLE_ICONS[g.kind] ?? GOOGLE_ICONS.file} stroke="#ffffff" strokeWidth={1.5} lineCap="round" lineJoin="round" />
+      </Group>
+      <Text x={40} y={13} width={Math.max(0, e.width - 40 - (live ? 78 : 44))} text={e.title || tr(kind.label)} fontSize={14} fontStyle="600"
+        fill={P.ink} wrap="none" ellipsis listening={false} />
+      {big >= 1 && (
+        <Group x={e.width / 2 - 11 * big} y={H + bodyH / 2 - 11 * big - 16} scaleX={big} scaleY={big} opacity={0.9} listening={false}>
+          <Rect width={22} height={22} cornerRadius={5} fill={kind.color} />
+          <Path data={GOOGLE_ICONS[g.kind] ?? GOOGLE_ICONS.file} stroke="#ffffff" strokeWidth={1.5} lineCap="round" lineJoin="round" />
+        </Group>
+      )}
+      {bodyH >= 34 && (
+        <Text x={12} y={big >= 1 ? H + bodyH / 2 + 11 * big - 4 : H} width={Math.max(0, e.width - 24)} height={big >= 1 ? 34 : bodyH}
+          align="center" verticalAlign={big >= 1 ? "top" : "middle"} fontSize={12} lineHeight={1.35} fill={P.muted} wrap="word" ellipsis listening={false}
+          text={`${tr(kind.label)}\n${tr("Double-click to open it in Google")}`} />
+      )}
     </>
   );
 }
