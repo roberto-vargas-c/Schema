@@ -9,7 +9,7 @@ import { tr, trj, trn } from "@/lib/i18n";
 
 type Kind = "render" | "variation" | "edit" | "upscale";
 type Use = { kind: Kind; images: number; credits: number | null; cents: number | null; provider: string; createdAt: string };
-type Status = {
+export type Status = {
   enabled: boolean; provider: "magnific" | "fal" | null; own?: boolean; signedIn: boolean; left: number | null; perDay: number;
   connected?: { hint: string; since: string } | null;
   usage?: { month: { credits: number; cents: number; images: number }; recent: Use[] };
@@ -21,7 +21,7 @@ const KIND_NAME: Record<Kind, string> = { render: "Render", variation: "Variatio
 const MAGNIFIC_KEYS = "https://www.magnific.com/user/organization/api-keys";
 
 /** The Magnific model last picked for renders or for repaints, kept in this browser. */
-function useModel(use: "render" | "edit") {
+export function useModel(use: "render" | "edit") {
   const store = `schema.render.model.${use}`;
   const [id, setId] = useState<string>(DEFAULT_MODEL[use]);
   useEffect(() => {
@@ -32,7 +32,7 @@ function useModel(use: "render" | "edit") {
 }
 
 /** A dropdown of the Magnific models that can do `use`, with what the chosen one is good at under it. */
-function ModelPicker({ use, value, onChange }: { use: "render" | "edit"; value: string; onChange: (id: string) => void }) {
+export function ModelPicker({ use, value, onChange }: { use: "render" | "edit"; value: string; onChange: (id: string) => void }) {
   const models = RENDER_MODELS.filter((m) => m.uses.includes(use));
   const chosen = modelFor(use, value);
   return (
@@ -48,18 +48,18 @@ function ModelPicker({ use, value, onChange }: { use: "render" | "edit"; value: 
   );
 }
 
-const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
+export const loadImage = (src: string) => new Promise<HTMLImageElement>((ok, fail) => {
   const img = new window.Image();
   img.onload = () => ok(img);
   img.onerror = () => fail(new Error(tr("Couldn't read that picture.")));
   img.src = src;
 });
-const toBlob = (c: HTMLCanvasElement, type: string) => new Promise<Blob>((ok, fail) =>
+export const toBlob = (c: HTMLCanvasElement, type: string) => new Promise<Blob>((ok, fail) =>
   c.toBlob((b) => (b ? ok(b) : fail(new Error(tr("Couldn't read that picture.")))), type, 0.92));
-const canvas = (w: number, h: number) => Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
+export const canvas = (w: number, h: number) => Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
 
 /** A reference picture, made smaller so it goes up quickly. */
-async function shrink(file: Blob, side = 1024): Promise<Blob> {
+export async function shrink(file: Blob, side = 1024): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImage(url);

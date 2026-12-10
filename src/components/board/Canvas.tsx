@@ -31,6 +31,7 @@ import {
   type ImageElement,
   type StickerElement,
   type CalendarElement,
+  type GenElement,
   hasPoints,
   fontFamily,
   arrowSize,
@@ -72,6 +73,7 @@ import {
   type Rect as R,
 } from "./geometry";
 import { tr } from "@/lib/i18n";
+import { shownPicture } from "@/lib/board/gen";
 import { createWheelClassifier, zoomEase } from "@/lib/board/wheel";
 import { installCulling, withFullDetail, type CullBox } from "./boardDraw";
 
@@ -94,6 +96,8 @@ export type CanvasHandle = {
   /** Camera that fits a world rect on screen (used for presenting frames). */
   cameraFor: (r: R, pad?: number) => Camera;
   size: () => { width: number; height: number };
+  /** Starts writing on a note, text box or shape, as a double-click does. */
+  edit: (id: string) => void;
   viewportCenter: () => { x: number; y: number };
   /** Move the camera (zooming out if needed, never in) so a world rect is on screen, leaving `rightInset` px free for a side panel. */
   reveal: (r: R, rightInset?: number) => void;
@@ -792,7 +796,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const viewKeys = useRef({ zoomAround, zoomToward, fitContent });
   viewKeys.current = { zoomAround, zoomToward, fitContent };
 
+  const startEditRef = useRef<(id: string) => void>(() => {});
   useImperativeHandle(ref, () => ({
+    edit: (id) => startEditRef.current(id),
     zoomBy: (f) => zoomAround(f, size.width / 2, size.height / 2),
     zoomTo: (s) => zoomToward(s, size.width / 2, size.height / 2),
     fitContent,
@@ -842,6 +848,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const srcs = new Set<string>();
       for (const e of inside) {
         if (e.type === "image") srcs.add((e as ImageElement).src);
+        else if (e.type === "gen") { const p = shownPicture(e as GenElement); if (p) srcs.add(p.src); }
         else if (e.type === "sticker" && (e as StickerElement).sticker) { const u = stickerUrl((e as StickerElement).sticker!); if (u) srcs.add(u); }
       }
       await Promise.all([...srcs].map((src) => Promise.race([loadImage(src), new Promise((r) => setTimeout(r, 15000))])));
@@ -1871,6 +1878,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   // ── Text editing ─────────────────────────────────────────────────────────
+  useEffect(() => { startEditRef.current = (id) => { setEditingCell(null); startEdit(id); }; });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [editingCell, setEditingCell] = useState<[number, number] | null>(null);
@@ -2086,7 +2094,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   // Pictures drawn at no more than their preview's size use the preview (never in an export, which wants every pixel).
   // Lighter levels stretch the preview further before loading the full picture.
   const isSmall = (el: BoardElement) => {
-    if (el.type !== "image" || exportRects) return false;
+    if (exportRects) return false;
+    if (el.type === "gen") return el.width * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;
+    if (el.type !== "image") return false;
     const c = (el as ImageElement).crop;
     const shown = Math.max(el.width / (c?.width || 1), el.height / (c?.height || 1));
     return shown * s * pixelRatio <= THUMB_SIDE * perf.previewStretch;

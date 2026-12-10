@@ -8,7 +8,7 @@ import { stickerUrl } from "@/lib/board/stickers";
 import { bands, cells, periodLabel, today } from "@/lib/board/calendar";
 import { tipColor, type PenTip } from "@/lib/board/penTips";
 import {
-  fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement,
+  fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
@@ -250,6 +250,17 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
                 fontFamily="ui-sans-serif, system-ui, sans-serif">{Number(d.day.slice(8))}</text>
             </g>
           ))}
+        </g>
+      );
+    }
+    case "gen": {
+      const g = el as GenElement;
+      const pic = g.pictures?.[0];
+      const foot = el.height * 0.12;
+      return (
+        <g>
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={el.width * 0.06} fill={P.paper} stroke="#6d5cf0" strokeWidth={3} />
+          {pic && <Picture src={pic.src} x={el.x + 3} y={el.y + 3} width={el.width - 6} height={el.height - foot - 3} />}
         </g>
       );
     }

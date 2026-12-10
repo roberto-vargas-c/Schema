@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { hiddenByCalendars, isDay } from "./calendar";
-import type { BoardElement, CalendarElement, CardElement, DocElement, EmbedElement, FolderElement, ImageElement, PenElement, TableElement, WallElement } from "./types";
+import type { BoardElement, CalendarElement, CardElement, DocElement, EmbedElement, FolderElement, GenElement, ImageElement, PenElement, TableElement, WallElement } from "./types";
 
 /**
  * A board's preview: a light copy of what is on it, for the drawing on its card in the boards list. It is worked out from the
@@ -101,6 +101,12 @@ function slim(e: BoardElement): BoardElement | null {
       return add({ title: cut((e as DocElement).title, 60) ?? "" });
     case "folder":
       return add({ title: cut((e as FolderElement).title, 40) ?? "", files: [] });
+    case "gen": {
+      // only the picture it shows, when it is one of the board's own files
+      const g = e as GenElement;
+      const pic = Array.isArray(g.pictures) ? g.pictures[Math.min(Math.max(0, Number(g.shown) || 0), g.pictures.length - 1)] : undefined;
+      return add({ pictures: pic && ownPicture(pic.src) ? [{ src: pic.src, w: Number(pic.w) || 1, h: Number(pic.h) || 1 }] : [], shown: 0 });
+    }
     case "calendar": {
       const c = e as CalendarElement;
       if (!isDay(c.start)) return null;

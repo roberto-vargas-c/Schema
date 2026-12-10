@@ -269,6 +269,7 @@ export function itemLabel(e: BoardElement): string {
     case "image": return "Picture";
     case "doc": return o.title || "Document";
     case "folder": return o.title || "Folder";
+    case "gen": return "AI image";
     case "embed": return o.title || o.url || "Link";
     case "sticker": return "Sticker";
     case "video": return "Video";

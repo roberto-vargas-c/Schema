@@ -1,4 +1,4 @@
-import type { BoardElement, FolderElement, ImageElement } from "./types";
+import type { BoardElement, FolderElement, GenElement, ImageElement } from "./types";
 
 /**
  * A board's cover: a picture its card in the boards list shows instead of the drawing of the board. Either a picture already on
@@ -35,6 +35,8 @@ export function coverPictures(elements: Iterable<BoardElement>): CoverPicture[] 
     if (e.type === "image") {
       const i = e as ImageElement;
       if (isCoverSrc(i.src)) add(i.src, Number(i.width) || 1, Number(i.height) || 1);
+    } else if (e.type === "gen") {
+      for (const g of (e as GenElement).pictures ?? []) if (g && isCoverSrc(g.src)) add(g.src, Number(g.w) || 1, Number(g.h) || 1);
     } else if (e.type === "folder") {
       for (const f of (e as FolderElement).files ?? []) {
         if (f && isCoverSrc(f.url) && STILL.test(f.type ?? "")) add(f.url, 1, 1);
