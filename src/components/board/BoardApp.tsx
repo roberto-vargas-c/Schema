@@ -7,7 +7,11 @@ import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximiz
 import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
-import { KeystonePicker } from "./KeystonePicker";
+import { HtmlEmbedDialog, type EmbedDialogTab, type EmbedDraft } from "./HtmlEmbedDialog";
+import { HtmlEmbeds } from "./HtmlEmbeds";
+import { loadEmbedFile, useEmbedRuns } from "./embedRuns";
+import { EMBED_HEADER, liveUrlFor, looksLikeHtmlPage } from "@/lib/board/htmlEmbed";
+import { runsOnBoard } from "@/lib/board/types";
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
 import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
@@ -123,6 +127,8 @@ export type BoardAppProps = {
   pinnedPlugins?: PluginId[] | null;
   /** First-time onboarding: show the board tips once (src/components/onboarding/BoardTips). */
   tips?: boolean;
+  /** The separate address HTML embeds are served from (EMBED_ORIGIN); empty to use the app's own, still sandboxed. */
+  embedOrigin?: string;
 };
 
 export function BoardApp(p: BoardAppProps) {
@@ -515,6 +521,10 @@ export function BoardApp(p: BoardAppProps) {
   }, [elements, selection, setSelection]);
 
   const selected = useMemo(() => elements.filter((e) => selection.includes(e.id)), [elements, selection]);
+  // HTML embeds and live pages: which of them run in this tab (see embedRuns.ts).
+  const runEmbeds = useMemo(() => elements.filter(runsOnBoard) as EmbedElement[], [elements]);
+  const embedRuns = useEmbedRuns(runEmbeds);
+  const embedOrigin = p.embedOrigin ?? "";
   /** Saves the files behind the given elements (images, videos, PDFs, uploaded files). Editors only; the server checks too. */
   const downloadSelection = async (els: BoardElement[]) => {
     if (!canEdit) return;
@@ -678,7 +688,8 @@ export function BoardApp(p: BoardAppProps) {
     try { localStorage.setItem("schema.shapeStyle", JSON.stringify(st)); } catch { /* private mode */ }
   };
   const [tableSize, setTableSize] = useState<TableSize>(DEFAULT_TABLE_SIZE);
-  const [embedDialog, setEmbedDialog] = useState<string | null>(null);
+  /** The embed dialog: adding one (a link, HTML, or a widget from AI), or the code of one on the board. */
+  const [embedDialog, setEmbedDialog] = useState<{ tab: EmbedDialogTab; el?: EmbedElement; draft?: EmbedDraft; by?: string | null } | null>(null);
   const [viewing, setViewing] = useState<EmbedElement | null>(null);
   const [playingVideo, setPlayingVideo] = useState<VideoElement | null>(null);
   const [cropping, setCropping] = useState<string | null>(null);
@@ -903,6 +914,7 @@ export function BoardApp(p: BoardAppProps) {
     setSelection([first.id]);
   };
   /** The Expand or Collapse button for the selection: a PDF item, some of its laid-out pages, or a PDF added page by page. */
+  const selectedRunEmbed = selected.length === 1 && runsOnBoard(selected[0]) ? (selected[0] as EmbedElement) : null;
   const selectedPdf = (() => {
     if (!selected.length || !canEdit) return undefined;
     const byId = (id: string) => elements.find((e) => e.id === id);
@@ -976,6 +988,17 @@ export function BoardApp(p: BoardAppProps) {
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
     try { new URL(url); } catch { setError(tr("That doesn't look like a link")); return; }
     const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    // A Claude artifact, or a site's embed code: the page itself goes on the board, live in a frame. It starts for the
+    // person who added it; everyone else is asked first.
+    const page = liveUrlFor(rawUrl);
+    if (page) {
+      const w = 480, h = 360 + EMBED_HEADER;
+      const live = makeElement("embed", c.x - w / 2, c.y - h / 2, { width: w, height: h, url: page.url, live: true, site: page.site, title: page.site === "Claude" ? tr("Claude artifact") : page.site } as Partial<BoardElement>) as EmbedElement;
+      api.add([live]);
+      setSelection([live.id]);
+      embedRuns.allow(live);
+      return;
+    }
     const el = makeElement("embed", c.x - 180, c.y - 60) as EmbedElement;
     el.url = url;
     api.add([el]);
@@ -1011,7 +1034,38 @@ export function BoardApp(p: BoardAppProps) {
       }
     } catch { /* keep the card as it is: the placeholder icon stays */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, setSelection, p.boardId, p.shareToken]);
+  }, [api, setSelection, p.boardId, p.shareToken, embedRuns]);
+
+  /** Saves an embed's code (a new file each time) and puts it on the board, or into the embed being edited. */
+  const saveHtmlEmbed = useCallback(async (draft: EmbedDraft, editing?: EmbedElement) => {
+    const share = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
+    const res = await fetch(`/api/boards/${p.boardId}/embeds${share}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ html: draft.html }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { key?: string; bytes?: number; error?: string };
+    if (!res.ok || !data.key) throw new Error(data.error ? tr(data.error) : tr("Couldn't save the embed. Try again"));
+    const html = { key: data.key, bytes: data.bytes ?? 0, ...(draft.prompt ? { prompt: draft.prompt.slice(0, 500) } : {}) };
+    const cur = editing ? api.get(editing.id) : undefined;
+    if (cur) {
+      api.update(cur.id, { html, title: draft.title } as Partial<BoardElement>);
+      embedRuns.allow({ ...(cur as EmbedElement), html });
+      return;
+    }
+    const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const w = 420, h = 320 + EMBED_HEADER;
+    const el = makeElement("embed", c.x - w / 2, c.y - h / 2, { width: w, height: h, url: "", title: draft.title, html } as Partial<BoardElement>) as EmbedElement;
+    api.add([el]);
+    setSelection([el.id]);
+    embedRuns.allow(el);
+  }, [api, setSelection, p.boardId, p.shareToken, embedRuns]);
+
+  /** Opens an embed's code: to change it (editors), or just to read what would run. */
+  const openEmbedCode = useCallback(async (el: EmbedElement) => {
+    if (!el.html) return;
+    const file = await loadEmbedFile(embedOrigin, el.html.key);
+    if (!file) { setError(tr("Couldn't load the embed's code. Try again")); return; }
+    setEmbedDialog({ tab: "html", el, draft: { title: el.title ?? "", html: file.html, prompt: el.html.prompt }, by: file.stamp?.by.name ?? null });
+  }, [embedOrigin]);
 
   // ── Images ──
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
@@ -1490,7 +1544,9 @@ export function BoardApp(p: BoardAppProps) {
         pasteFromMiro(clip, at);
         return;
       }
-      if (looksLikeUrl(text)) { e.preventDefault(); addEmbed(text); return; }
+      if (looksLikeUrl(text) || liveUrlFor(text)) { e.preventDefault(); addEmbed(text); return; }
+      // A whole page of HTML: it opens in the embed dialog, next to its preview, rather than landing as a wall of notes.
+      if (looksLikeHtmlPage(text)) { e.preventDefault(); setEmbedDialog({ tab: "html", draft: { title: "", html: text } }); return; }
       const imgs = clip ? [] : htmlImageSources(html);
       const notes = pastedNotes(text, html);
       if (!imgs.length && !notes.length) return;
@@ -1783,7 +1839,9 @@ export function BoardApp(p: BoardAppProps) {
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
         onOpenEmbed={(el) => {
-          if (embedUrlFor(el.url)) setViewing(el);
+          // An HTML embed or a live page: double-click starts it (that is the person's go-ahead) and hands it the pointer.
+          if (runsOnBoard(el)) embedRuns.run(el);
+          else if (embedUrlFor(el.url)) setViewing(el);
           // Uploaded files only open as downloads, which are for editors.
           else if (el.url.startsWith("/api/assets/")) {
             if (canEdit) downloadSelection([el]); else setToast(tr("Only editors can download files from this board."));
@@ -1792,6 +1850,8 @@ export function BoardApp(p: BoardAppProps) {
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
         overlay={<>
+          <HtmlEmbeds embeds={runEmbeds} runs={embedRuns} origin={embedOrigin} dark={dark} meId={p.user?.id ?? null}
+            selection={{ ids: selection, all: elements }} interactive={tool === "select"} onCode={openEmbedCode} />
           {shrinkJobs.map((j) => (
             // A ghost of each video still on its way, where it will land, with its progress.
             <div key={j.id} className="pointer-events-none absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40"
@@ -1970,7 +2030,7 @@ export function BoardApp(p: BoardAppProps) {
       </header>
 
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()}
-        onEmbed={() => setEmbedDialog("")} placingShape={placingShape} setPlacingShape={setPlacingShape}
+        onEmbed={() => setEmbedDialog({ tab: "link" })} placingShape={placingShape} setPlacingShape={setPlacingShape}
         shapeStyle={shapeStyle} setShapeStyle={setShapeStyle}
         tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
@@ -2062,6 +2122,11 @@ export function BoardApp(p: BoardAppProps) {
         onSelect={setSelection}
         onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
         pdf={selectedPdf}
+        embed={selectedRunEmbed ? {
+          running: embedRuns.isRunning(selectedRunEmbed),
+          onRun: () => embedRuns.run(selectedRunEmbed), onStop: () => embedRuns.stop(selectedRunEmbed.id),
+          onCode: selectedRunEmbed.html ? () => { void openEmbedCode(selectedRunEmbed); } : undefined,
+        } : undefined}
         calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, label: periodLabel(selectedCalendar), showsToday: inPeriod(selectedCalendar, today()), onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
@@ -2283,21 +2348,12 @@ export function BoardApp(p: BoardAppProps) {
           </div>
         );
       })()}
-      {embedDialog !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setEmbedDialog(null)}>
-          <form className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); if (embedDialog.trim()) addEmbed(embedDialog); setEmbedDialog(null); }}>
-            <h2 className="text-lg font-semibold">{tr("Embed a link")}</h2>
-            <input autoFocus className="input" placeholder={tr("https://… (YouTube, Vimeo, Figma, Loom, Keystone or any web page)")} value={embedDialog}
-              onChange={(e) => setEmbedDialog(e.target.value)} />
-            <p className="text-xs text-slate-500">{tr("Tip: you can also paste a link straight onto the board.")}</p>
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn-ghost" onClick={() => setEmbedDialog(null)}>{tr("Cancel")}</button>
-              <button className="btn-primary">{tr("Add")}</button>
-            </div>
-            <KeystonePicker onPick={(url) => { addEmbed(url); setEmbedDialog(null); }} />
-          </form>
-        </div>
+      {embedDialog && (
+        <HtmlEmbedDialog key={embedDialog.el?.id ?? "new"} tab={embedDialog.tab} initial={embedDialog.draft} editing={!!embedDialog.el} readOnly={!canEdit}
+          ai={!!p.ai && !!p.user} boardId={p.boardId} q={q} origin={embedOrigin} dark={dark} by={embedDialog.by}
+          onLink={(url) => { void addEmbed(url); }}
+          onSave={(draft) => saveHtmlEmbed(draft, embedDialog.el)}
+          onClose={() => setEmbedDialog(null)} />
       )}
       {openDocEl && (
         <DocPanel key={openDocEl.id} doc={ydoc} el={openDocEl} canEdit={canEdit} onClose={() => setOpenDoc(null)}

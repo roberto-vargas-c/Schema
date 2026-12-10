@@ -18,6 +18,7 @@ import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
+import { EMBED_HEADER, EMBED_STOP_ROOM } from "@/lib/board/htmlEmbed";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
 import { bands, cells, dayNumberBand, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
@@ -906,7 +907,35 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
 function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
   if (e.meta?.movie) return <MovieCard el={e} movie={e.meta.movie} P={P} />;
+  if (e.html?.key || e.live) return <RunCard el={e} P={P} />;
   return <LinkCard el={e} P={P} />;
+}
+
+/**
+ * An HTML embed or a live page: a title strip (what it is, and who added it) over the area where the page runs. The
+ * page itself is a frame laid over this card (HtmlEmbeds.tsx); what is drawn here shows through until it runs, and is
+ * what exports and previews get.
+ */
+function RunCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  const H = EMBED_HEADER;
+  const by = e.author?.name ?? "";
+  const room = EMBED_STOP_ROOM;
+  const byW = by ? Math.min(Math.max(0, (e.width - room) * 0.4), by.length * 6.4 + 8) : 0;
+  const bodyH = Math.max(0, e.height - H);
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill={P.paper} stroke={e.stroke} cornerRadius={10}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.08} shadowBlur={10} shadowOffsetY={3} />
+      <Rect x={1} y={H} width={Math.max(0, e.width - 2)} height={Math.max(0, bodyH - 1)} fill={P.header} cornerRadius={[0, 0, 9, 9]} listening={false} />
+      <Text x={12} y={0} height={H} verticalAlign="middle" text={e.html ? "</>" : "◉"} fontSize={12} fontStyle="700" fill="#0f8573" listening={false} />
+      <Text x={40} y={0} width={Math.max(0, e.width - 52 - byW - room)} height={H} verticalAlign="middle" text={e.title || (e.html ? tr("HTML embed") : hostOf(e.url))}
+        fontSize={13} fontStyle="600" fill={P.ink} wrap="none" ellipsis listening={false} />
+      {byW > 0 && <Text x={e.width - byW - room - 4} y={0} width={byW} height={H} verticalAlign="middle" align="right" text={by} fontSize={11} fill={P.faint}
+        wrap="none" ellipsis listening={false} />}
+      {bodyH > 70 && <Text x={0} y={H} width={e.width} height={bodyH} align="center" verticalAlign="middle" lineHeight={1.5}
+        text={`▶\n${e.html ? tr("Interactive embed") : tr("Live page")}`} fontSize={13} fill={P.faint} listening={false} />}
+    </>
+  );
 }
 
 const RATING_CHIP: Record<MovieRating["source"], { bg: string; ink: string }> = {

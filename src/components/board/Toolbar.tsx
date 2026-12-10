@@ -273,7 +273,7 @@ export function Toolbar({
           {onCalendar && <button className={btn(false)} title={tr("New calendar: drop notes and task cards on its days")} onClick={onCalendar}><CalendarDays size={18} /></button>}
           <button className={btn(!!stickersOpen)} title={tr("Stickers, emojis and GIFs")} onClick={onStickers}><Smile size={18} /></button>
           <button className={btn(false)} title={tr("Images, PDFs and videos")} onClick={onImage}><ImagePlus size={18} /></button>
-          <button className={btn(false)} title={tr("Embed a link, video, Figma file… (or paste a URL)")} onClick={onEmbed}><Link2 size={18} /></button>
+          <button className={btn(false)} title={tr("Embed a link, a video, a Claude artifact or interactive HTML (or paste a URL)")} onClick={onEmbed}><Link2 size={18} /></button>
           {onTemplates && <button className={btn(false)} title={tr("Templates")} data-tour="templates" onClick={onTemplates}><LayoutTemplate size={18} /></button>}
           {onPlugin && (
             <button ref={pluginsBtnRef} className={btn(pluginsOpen || !!plugin)} title={tr("Plug-ins: tracing paper, site analysis, movies…")} aria-expanded={pluginsOpen} data-tour="plugins"

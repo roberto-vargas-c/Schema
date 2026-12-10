@@ -4,10 +4,12 @@ import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
 import { UPLOAD_MAX_BYTES, IMAGE_TYPES, VIDEO_TYPES, mediaBucket } from "@/lib/media";
 import { PIECE_BYTES, createDbAsset } from "@/lib/assetBytes";
+import { EMBED_MIME } from "@/lib/board/htmlEmbed";
 
 const MEDIA = new Set([...IMAGE_TYPES, ...VIDEO_TYPES]);
 /** Media types as sent, anything else kept as a plain download (see the asset route). */
-const typeOf = (t: string) => (MEDIA.has(t) || /^[a-z]+\/[a-z0-9.+-]+$/.test(t) ? t : "application/octet-stream");
+/** The mark of an HTML embed is never taken from an upload: those are saved through their own route, with their own checks. */
+const typeOf = (t: string) => (MEDIA.has(t) || (/^[a-z]+\/[a-z0-9.+-]+$/.test(t) && t !== EMBED_MIME) ? t : "application/octet-stream");
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 
 // Uploads a file for a board: an image, a video or any other file (kept as a download). The body is either the raw file (with its type as the

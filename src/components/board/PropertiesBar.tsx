@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Play, Square, Code2 } from "lucide-react";
 import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
@@ -18,7 +18,7 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, calendar, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, pdf, embed, calendar, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -31,6 +31,8 @@ export function PropertiesBar({
   onDownload?: () => void;
   /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
   pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
+  /** An HTML embed or a live page is selected: start or stop it here, and open its code (HTML embeds). */
+  embed?: { running: boolean; onRun: () => void; onStop: () => void; onCode?: () => void };
   members?: { id: string; name: string; color: string }[];
   /** The cell last clicked in a table: the one its row, column and cell colors go to. */
   tableCell?: { id: string; r: number; c: number } | null;
@@ -490,6 +492,19 @@ export function PropertiesBar({
           ))}
         </div>
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Agenda: what's on each day (double-click)")} aria-label={tr("Agenda")} onClick={calendar.onOpen}><ListChecks size={16} /></button>
+        {sep}
+      </>)}
+      {embed && (<>
+        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={embed.running ? embed.onStop : embed.onRun}
+          title={embed.running ? tr("Stop this embed") : tr("Run this embed")}>
+          {embed.running ? <Square size={14} /> : <Play size={14} />}
+          <span>{embed.running ? tr("Stop") : tr("Run")}</span>
+        </button>
+        {embed.onCode && (
+          <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={embed.onCode} title={tr("Edit the embed's code")}>
+            <Code2 size={16} /> <span>{tr("Edit code")}</span>
+          </button>
+        )}
         {sep}
       </>)}
       {pdf && (<>

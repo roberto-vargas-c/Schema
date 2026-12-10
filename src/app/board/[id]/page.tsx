@@ -79,6 +79,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         plugins={addedPlugins(workspace?.removedPlugins ?? [])}
         pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
         tips={isMember && access.canEdit && asOnboarding(pins?.onboarding) !== "done"}
+        embedOrigin={process.env.EMBED_ORIGIN ?? ""}
         uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket() }}
         details={isMember ? {
           folderId: board.folderId, createdBy: creator?.name ?? null,
