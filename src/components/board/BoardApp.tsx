@@ -60,6 +60,7 @@ import { dataToDoc, docToData } from "./clip";
 import { decodeMiroClipboard, htmlImageSources, miroBoardId, pastedNotes, type MiroClip } from "@/lib/board/miro";
 import { MiroDialog, MiroPasteDialog, getMiroToken, setMiroToken } from "./MiroImport";
 import { setDarkMode, useDarkMode } from "@/components/ThemeToggle";
+import { DARK_BOARD } from "@/lib/board/darkMode";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
 import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
@@ -1292,11 +1293,27 @@ export function BoardApp(p: BoardAppProps) {
     const el = genNodeId ? elements.find((e) => e.id === genNodeId) : null;
     if (el) pluginCtx.reveal([el]);
   }, [genNodeId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const genFlow = useGenFlow(pluginCtx, q, { active: !!genNode, scale: camera.scale, edit: (id) => canvasRef.current?.edit(id) });
+  const dark = useDarkMode();
+  const genFlow = useGenFlow(pluginCtx, q, {
+    active: !!genNode, scale: camera.scale, edit: (id) => canvasRef.current?.edit(id),
+    paper: dark ? DARK_BOARD : session.background ?? "#f8fafc",
+    pickArea: () => { setSelection([]); setTool("snip"); },
+    capture: async (rect, pixelsPerUnit) => {
+      const c = canvasRef.current;
+      if (!c) return null;
+      // Off-screen items aren't normally drawn: draw (and load) what is in the area first.
+      await c.prepareExport([rect]);
+      try {
+        const img = c.exportImage({ rect, pixelsPerUnit, type: "image/png" });
+        return img ? await (await fetch(img.url)).blob() : null;
+      } finally { c.endExport(); }
+    },
+  });
+  // Leaving the screenshot tool without taking one forgets which node it was for.
+  useEffect(() => { if (tool !== "snip") genFlow.snipCancel(); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
   const boardColorList = useBoardColors(elements);
   const [moreOpen, setMoreOpen] = useState(false);
   const isPhone = useIsPhone();
-  const dark = useDarkMode();
   // Tapping anywhere outside the header closes the phone "More" menu.
   useEffect(() => {
     if (!moreOpen) return;
@@ -1808,6 +1825,7 @@ export function BoardApp(p: BoardAppProps) {
         }}
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
+        onSnip={(rect) => { void genFlow.snip(rect); }}
         overlay={<>
           {!presenting && <NodeFlowOverlay el={flowItem} flow={genFlow} />}
           {shrinkJobs.map((j) => (

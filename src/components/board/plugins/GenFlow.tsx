@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, Film, ImageUp, Maximize2, Plus, Sparkles, SquareArrowOutUpRight, StickyNote, SwatchBook, Trash2 } from "lucide-react";
+import { Camera, Copy, Film, ImageUp, Maximize2, Plus, Sparkles, SquareArrowOutUpRight, StickyNote, SwatchBook, Trash2 } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ConnectorElement, type GenElement, type GenPicture, type ImageElement, type VideoElement } from "@/lib/board/types";
 import {
   FLOW_LINE, GEN_ASPECTS, GEN_MAX_PICTURES, canFeed, feedKind, flowLink, freeSpot, genBusy, genHeight, genInputs, genLayout, genPrompt, isGen, nodeAfter,
@@ -9,11 +9,12 @@ import {
 } from "@/lib/board/gen";
 import { FIDELITY, MAX_REFS, RENDER_MAX_SIDE, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, renderCaption, type Fidelity } from "@/lib/board/render";
 import { worldToScreenStyle } from "../geometry";
-import { ModelPicker, canvas, loadImage, pictureAndMask, shrink, toBlob, type Status } from "./RenderPanel";
+import { ModelPicker, canvas, loadImage, onWhite, pictureAndMask, shrink, toBlob, type Status } from "./RenderPanel";
 import { PluginPanel, Section, type PluginContext } from "./shared";
 import { tr, trn } from "@/lib/i18n";
 
 type RunKind = "render" | "variation" | "upscale";
+type Box = { x: number; y: number; width: number; height: number };
 /** What the + button adds after an item: a node alone, or a node with a note or with reference pictures going into it too. */
 type With = "none" | "note" | "pictures";
 
@@ -72,7 +73,17 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
   scale: number;
   /** Starts writing on a note. */
   edit: (id: string) => void;
+  /** A picture of part of the board as it shows (PNG, see-through where the board is empty); null when nothing could be drawn. */
+  capture: (rect: Box, pixelsPerUnit: number) => Promise<Blob | null>;
+  /** The board's background color, which a screenshot is put on. */
+  paper: string;
+  /** Switches to the screenshot tool. */
+  pickArea: () => void;
 }) {
+  const opts = useRef(o);
+  opts.current = o;
+  /** The node the next screenshot goes into, when its camera port started the screenshot tool. */
+  const snipFor = useRef<string | null>(null);
   const live = useRef(ctx);
   live.current = ctx;
   const scale = useRef(o.scale);
@@ -179,6 +190,52 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
       id: i.via.id,
       patch: { meta: { ...i.via.meta, feeds: i.via.id === input.via.id ? use : "reference" } } as Partial<ConnectorElement>,
     })));
+  };
+
+  /** A node's camera port: the next screenshot goes into this node. */
+  const snipInto = (id: string) => {
+    snipFor.current = id;
+    live.current.toast(tr("Drag over the part of the board to use, or click an item, a frame or empty space for the whole view."));
+    opts.current.pickArea();
+  };
+  /** The screenshot tool was put away without taking one. */
+  const snipCancel = () => { snipFor.current = null; };
+
+  /**
+   * The screenshot tool picked a part of the board: it becomes a picture of its own, ready to start a flow from (the + shows on
+   * it), or, when a node's camera port asked for it, a picture joined to that node.
+   */
+  const snip = async (rect: Box) => {
+    const target = snipFor.current ? gen(snipFor.current) : undefined;
+    snipFor.current = null;
+    const c = live.current;
+    try {
+      const side = Math.max(rect.width, rect.height);
+      if (side <= 0) return;
+      const raw = await opts.current.capture(rect, Math.min(4, 2560 / side));
+      if (!raw) throw new Error(tr("Couldn't take a picture of that part of the board."));
+      const url = await c.upload(await onWhite(raw, opts.current.paper), "screenshot.jpg");
+      const z = Date.now();
+      const meta = { shot: true };
+      let pic: ImageElement, extra: BoardElement[] = [];
+      if (target) {
+        const height = target.width * 0.55, width = height * (rect.width / rect.height);
+        const spot = spotBefore(target, { width, height }, live.current.elements);
+        pic = makeElement("image", spot.x, spot.y, { width, height, fill: "transparent", stroke: "transparent", z, meta }) as ImageElement;
+        extra = [flowLink(pic, target, undefined, z + 1)];
+      } else {
+        // beside what it shows, at the same size
+        const spot = freeSpot({ x: rect.x + rect.width + 40 / scale.current, y: rect.y, width: rect.width, height: rect.height }, live.current.elements, 12 / scale.current);
+        pic = makeElement("image", spot.x, spot.y, { width: rect.width, height: rect.height, fill: "transparent", stroke: "transparent", z, meta }) as ImageElement;
+      }
+      pic.src = url;
+      live.current.api.add([pic, ...extra]);
+      live.current.reveal(target ? [target, pic] : [pic]);
+      live.current.select([target ? target.id : pic.id]);
+      live.current.toast(target ? tr("Screenshot joined to the node.") : tr("Screenshot added. Press + on it to make an AI image from it."));
+    } catch (e) {
+      c.toast(e instanceof Error ? e.message : tr("Something went wrong"));
+    }
   };
 
   const show = (id: string, i: number) => { if (gen(id)) live.current.api.updateMany([{ id, patch: { shown: i } as Partial<BoardElement> }]); };
@@ -300,7 +357,7 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
     live.current.api.updateMany([{ id, patch: { pictures, shown, height: genHeight(g.width, pictures, shown) } as Partial<BoardElement> }]);
   };
 
-  return { status, running, errors, start, addInput, setUse, show, run, toBoard, removeShown };
+  return { status, running, errors, start, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel };
 }
 
 export type GenFlowApi = ReturnType<typeof useGenFlow>;
@@ -375,6 +432,8 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
             <button key={p.id} title={p.label} aria-label={p.label} onClick={() => flow.addInput(node.id, p.id)}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{p.icon}</button>
           ))}
+          <button title={tr("Add a screenshot of the board")} aria-label={tr("Add a screenshot of the board")} data-testid="port-snip" onClick={() => flow.snipInto(node.id)}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"><Camera size={16} /></button>
         </div>
       )}
       {/* Over the node's own drawing: its thumbnails and its Generate button */}
@@ -487,10 +546,11 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
         {inp.references.length > takes && (
           <p className="text-[11px] text-amber-700">{trn(takes, "This model takes {n} reference picture; the others are left out.", "This model takes {n} reference pictures; the others are left out.")}</p>
         )}
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-2 gap-1">
           <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "note")}><StickyNote size={13} /> {tr("Note")}</button>
           <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "image")}><ImageUp size={13} /> {tr("Image")}</button>
           <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "reference")}><SwatchBook size={13} /> {tr("References")}</button>
+          <button className="btn-outline px-1 text-xs" onClick={() => flow.snipInto(node.id)}><Camera size={13} /> {tr("Screenshot")}</button>
         </div>
       </Section>
 

@@ -126,6 +126,8 @@ export interface PluginMeta {
   sentToKeystone?: string;
   /** Color swatches: a swatch of one color (HEX and its RGB), and the picture it was taken from, if any. */
   swatch?: { hex: string; rgb: [number, number, number]; of?: string };
+  /** A picture taken of the board with the screenshot tool. */
+  shot?: boolean;
   /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
   feeds?: "image" | "reference";
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */

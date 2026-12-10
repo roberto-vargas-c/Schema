@@ -83,6 +83,8 @@ export type Tool =
   | "measure" | "area" | "wall" | "cloud" | "highlighter" | "calibrate" | "symbol"
   // wipes ink under it, or whole pen strokes (eraserMode)
   | "eraser"
+  // takes a picture of part of the board: drag an area, or click an item, a frame or empty space (the whole view)
+  | "snip"
   // content blocks
   | "card" | "table" | "mindmap" | "shape";
 
@@ -200,6 +202,8 @@ type Props = {
   /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
   onOpenPdf?: (el: ImageElement) => boolean;
   onComment: (p: { x: number; y: number }) => void;
+  /** The screenshot tool picked a part of the board (board units). */
+  onSnip?: (rect: R) => void;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
   onManualCamera?: () => void;
@@ -228,7 +232,7 @@ type Gesture =
   | { kind: "pan"; startX: number; startY: number; cam: Camera }
   /** A finger (or pen) holding a picked item: the ghost follows it and lifting puts it down. */
   | { kind: "place" }
-  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean }
+  | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean; /** The screenshot tool's box, and the item under where it started. */ snip?: boolean; hit?: string }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
   /** A connector being drawn: each end is attached only when it is on a connection point or an outline (`connectorTarget`). */
   | { kind: "connector"; fromId?: string; fromSide?: ConnectorSide; toId?: string; toSide?: ConnectorSide; x0: number; y0: number; x1: number; y1: number }
@@ -1179,6 +1183,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
     if (tool === "comment") { onComment(p); setTool("select"); return; }
+    if (tool === "snip") {
+      setGesture({ kind: "marquee", x0: p.x, y0: p.y, x1: p.x, y1: p.y, additive: false, snip: true, hit: elementIdFromTarget(e.target) ?? undefined });
+      return;
+    }
 
     if (tool === "select" || !canEdit) {
       const id = elementIdFromTarget(e.target);
@@ -1503,6 +1511,18 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         width: len, height: t, rotation: (a * 180) / Math.PI, fill: "#374151", stroke: "#1f2937",
       });
       api.add([el]);
+      return;
+    }
+    if (g.kind === "marquee" && g.snip) {
+      const r = normRect(g.x0, g.y0, g.x1, g.y1);
+      const hit = g.hit ? byId.get(g.hit) : undefined;
+      const sz = liveSize();
+      // A drag takes its box; a click takes the item under it, or the whole view on empty space.
+      const rect = r.width * camera.scale > 8 && r.height * camera.scale > 8 ? r
+        : hit && hit.type !== "connector" ? worldBox(hit, byId)
+          : { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: sz.width / camera.scale, height: sz.height / camera.scale };
+      setTool("select");
+      props.onSnip?.(rect);
       return;
     }
     if (g.kind === "marquee") {
@@ -2313,7 +2333,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             );
           })}
           {gesture?.kind === "marquee" && (
-            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={1 / s} />
+            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={(gesture.snip ? 2 : 1) / s}
+              dash={gesture.snip ? [8 / s, 5 / s] : undefined} />
           )}
           {gesture?.kind === "shape" && (() => {
             // While dragging (or holding a finger down on a phone), the ghost is the real shape at the size it will be put down.

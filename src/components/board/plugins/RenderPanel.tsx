@@ -71,13 +71,13 @@ export async function shrink(file: Blob, side = 1024): Promise<Blob> {
 }
 
 /** The picture on white: see-through parts of the board would otherwise turn black in a JPEG. */
-async function onWhite(blob: Blob): Promise<Blob> {
+export async function onWhite(blob: Blob, color = "#fff"): Promise<Blob> {
   const url = URL.createObjectURL(blob);
   try {
     const img = await loadImage(url);
     const c = canvas(img.width, img.height);
     const g = c.getContext("2d")!;
-    g.fillStyle = "#fff";
+    g.fillStyle = color;
     g.fillRect(0, 0, c.width, c.height);
     g.drawImage(img, 0, 0);
     return await toBlob(c, "image/jpeg");
