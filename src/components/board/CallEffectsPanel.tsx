@@ -5,11 +5,14 @@ import { Ban, ImagePlus } from "lucide-react";
 import { tr } from "@/lib/i18n";
 import { SCENES, drawScene, type SceneId } from "@/lib/board/callScenes";
 import { MASKS, drawMask, type MaskId } from "@/lib/board/callMasks";
-import { readBackgroundImage, saveBackgroundImage } from "./callEffects";
+import { PHOTOS, photoUrl, readBackgroundImage, saveBackgroundImage, type PhotoId } from "./callEffects";
 import type { CallApi } from "./Call";
 
 const sceneName = (id: SceneId) => ({
   blueprint: tr("Blueprint"), concrete: tr("Concrete"), studio: tr("Studio"), tracing: tr("Tracing paper"), dusk: tr("Dusk"),
+})[id];
+const photoName = (id: PhotoId) => ({
+  studio: tr("Design studio"), concrete: tr("Concrete room"), library: tr("Library"), loft: tr("City loft"), garden: tr("Garden room"), terrace: tr("Sea terrace"),
 })[id];
 const maskName = (id: MaskId) => ({
   glasses: tr("Glasses"), shades: tr("Sunglasses"), carnival: tr("Carnival"), cat: tr("Cat"), moustache: tr("Moustache"), hardhat: tr("Hard hat"),
@@ -81,6 +84,12 @@ export function CallEffectsPanel({ call }: { call: CallApi }) {
         <Option on={fx.bg === "none"} label={tr("None")} onClick={() => bg("none")}><Ban size={16} /></Option>
         <Option on={fx.bg === "blur"} label={tr("Blur")} onClick={() => bg("blur")}><span className="h-5 w-5 rounded-full bg-slate-300 blur-[2px]" /></Option>
         <Option on={fx.bg === "blur-strong"} label={tr("Strong blur")} onClick={() => bg("blur-strong")}><span className="h-5 w-5 rounded-full bg-slate-300 blur-[5px]" /></Option>
+        {PHOTOS.map((id) => (
+          <Option key={id} on={fx.bg === `photo:${id}`} label={photoName(id)} onClick={() => bg(`photo:${id}`)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photoUrl(id, true)} alt="" loading="lazy" className="h-full w-full object-cover" />
+          </Option>
+        ))}
         {SCENES.map((id) => <Option key={id} on={fx.bg === `scene:${id}`} label={sceneName(id)} onClick={() => bg(`scene:${id}`)}><SceneThumb id={id} /></Option>)}
         {own && (
           <Option on={fx.bg === "image"} label={tr("Your picture")} onClick={() => bg("image")}>

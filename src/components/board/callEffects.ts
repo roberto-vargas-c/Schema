@@ -15,8 +15,17 @@ import type { FaceLandmarker, ImageSegmenter } from "@mediapipe/tasks-vision";
 import { drawScene, isScene } from "@/lib/board/callScenes";
 import { drawMask, isMask, type MaskId } from "@/lib/board/callMasks";
 
-/** `bg`: "none", "blur", "blur-strong", "image" (the person's own picture) or "scene:<id>" (lib/board/callScenes). */
+/**
+ * `bg`: "none", "blur", "blur-strong", "image" (the person's own picture), "scene:<id>" (drawn, lib/board/callScenes)
+ * or "photo:<id>" (one of PHOTOS).
+ */
 export type CallFx = { bg: string; mask: MaskId | null };
+/** Photo backgrounds, in public/call-backgrounds as <id>.jpg and <id>-thumb.jpg (generated with Nano Banana 3 in Magnific). */
+export const PHOTOS = ["studio", "concrete", "library", "loft", "garden", "terrace"] as const;
+export type PhotoId = (typeof PHOTOS)[number];
+export const photoUrl = (id: PhotoId, thumb = false) => `/call-backgrounds/${id}${thumb ? "-thumb" : ""}.jpg`;
+const photoOf = (bg: string): PhotoId | null => (bg.startsWith("photo:") && (PHOTOS as readonly string[]).includes(bg.slice(6)) ? (bg.slice(6) as PhotoId) : null);
+
 export const NO_FX: CallFx = { bg: "none", mask: null };
 export const fxOn = (fx: CallFx) => fx.bg !== "none" || !!fx.mask;
 
@@ -26,7 +35,7 @@ const FPS = 24;
 export function readFx(): CallFx {
   try {
     const v = JSON.parse(localStorage.getItem(FX_KEY) ?? "null");
-    const bg = typeof v?.bg === "string" && (["none", "blur", "blur-strong", "image"].includes(v.bg) || (v.bg.startsWith("scene:") && isScene(v.bg.slice(6)))) ? v.bg : "none";
+    const bg = typeof v?.bg === "string" && (["none", "blur", "blur-strong", "image"].includes(v.bg) || (v.bg.startsWith("scene:") && isScene(v.bg.slice(6))) || photoOf(v.bg)) ? v.bg : "none";
     return { bg: bg === "image" && !readBackgroundImage() ? "none" : bg, mask: isMask(v?.mask) ? v.mask : null };
   } catch { return NO_FX; }
 }
@@ -126,7 +135,9 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
   const need = () => {
     if (fx.bg !== "none" && !segAsked) { segAsked = true; segmenter().then((s) => { seg = s; }, (e) => { console.warn("[call] background", e); if (!stopped) onError("background"); }); }
     if (fx.mask && !faceAsked) { faceAsked = true; faceLandmarker().then((f) => { face = f; }, (e) => { console.warn("[call] mask", e); if (!stopped) onError("mask"); }); }
-    if (fx.bg === "image" && image && image !== pictureSrc) { pictureSrc = image; const img = new Image(); img.onload = () => { picture = img; }; img.src = image; }
+    const photo = photoOf(fx.bg);
+    const src = photo ? photoUrl(photo) : fx.bg === "image" ? image : null;
+    if (src && src !== pictureSrc) { pictureSrc = src; picture = null; const img = new Image(); img.onload = () => { if (pictureSrc === src) picture = img; }; img.src = src; }
   };
   need();
 
@@ -159,10 +170,10 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
       const key = `${fx.bg}|${w}x${h}`;
       if (sceneOf !== key) { scene.width = w; scene.height = h; drawScene(scctx, fx.bg.slice(6) as never, w, h); sceneOf = key; }
       ctx.drawImage(scene, 0, 0);
-    } else if (fx.bg === "image" && picture) {
+    } else if ((fx.bg === "image" || photoOf(fx.bg)) && picture) {
       cover(ctx, picture, picture.naturalWidth, picture.naturalHeight, w, h);
     } else {
-      // Blur: shrink the picture, then draw it back large and soft. (An own picture that hasn't loaded yet blurs too.)
+      // Blur: shrink the picture, then draw it back large and soft. (A picture that hasn't loaded yet blurs too.)
       const strong = fx.bg !== "blur";
       const k = strong ? 20 : 10;
       small.width = Math.max(8, Math.round(w / k)); small.height = Math.max(8, Math.round(h / k));
