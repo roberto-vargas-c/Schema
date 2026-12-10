@@ -15,7 +15,7 @@ import type {
   BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
-import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
+import { fontFamily, fontStyleOf, textDecorationOf, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
@@ -458,7 +458,7 @@ export function labelHeight(el: BoardElement): number {
   const size = el.fontSize ?? 16;
   if (!el.text) return size * 1.25;
   measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
-  measurer.setAttrs({ text: el.text, width: Math.max(1, el.width - 20), fontSize: size, fontFamily: fontFamily(el.font), fontStyle: el.bold ? "bold" : "normal" });
+  measurer.setAttrs({ text: el.text, width: Math.max(1, el.width - 20), fontSize: size, fontFamily: fontFamily(el.font), fontStyle: fontStyleOf(el) });
   return measurer.height();
 }
 
@@ -482,12 +482,12 @@ export function stickyFontSize(el: BoardElement, text = el.text ?? ""): number {
   if (!text) return size;
   const pad = stickyPad(el);
   const w = Math.max(1, el.width - pad * 2), h = Math.max(1, el.height - pad * 2);
-  const key = `${size}|${w.toFixed(1)}|${h.toFixed(1)}|${el.font ?? ""}${el.bold ? "|b" : ""}|${text}`;
+  const key = `${size}|${w.toFixed(1)}|${h.toFixed(1)}|${el.font ?? ""}${el.bold ? "|b" : ""}${el.italic ? "|i" : ""}|${text}`;
   const hit = fitCache.get(key);
   if (hit !== undefined) return hit;
   measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
   const fits = (fs: number) => {
-    measurer!.setAttrs({ text, width: w, fontSize: fs, fontFamily: fontFamily(el.font), fontStyle: el.bold ? "bold" : "normal" });
+    measurer!.setAttrs({ text, width: w, fontSize: fs, fontFamily: fontFamily(el.font), fontStyle: fontStyleOf(el) });
     return measurer!.height() <= h + 0.5;
   };
   let best = size;
@@ -526,7 +526,8 @@ export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
       height={el.type === "text" ? undefined : Math.max(1, el.height - pad * 2)}
       fontSize={sticky ? stickyFontSize(el) : el.fontSize ?? 16}
       fontFamily={fontFamily(el.font)}
-      fontStyle={el.bold ? "bold" : "normal"}
+      fontStyle={fontStyleOf(el)}
+      textDecoration={textDecorationOf(el)}
       fill={el.type === "text" ? el.stroke : el.textColor ?? textColorFor(el.fill)}
       align={el.align ?? (el.type === "text" ? "left" : "center")}
       verticalAlign={el.type === "text" ? "top" : el.valign ?? "middle"}
@@ -714,7 +715,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
             hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
           <Rect y={-30} width={Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24))} height={26} fill="rgba(0,0,0,0)" />
-          {!editing && <Text name="outside" y={-24} text={el.text || tr("Frame")} fontSize={15} fontStyle="600" fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
+          {!editing && <Text name="outside" y={-24} text={el.text || tr("Frame")} fontSize={15} fontStyle={fontStyleOf(el, "600")}
+            textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)} fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
         </Group>
       );
     case "pen": {
@@ -883,7 +885,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           <Rect width={6} height={el.height} fill={c.accent ?? st.color} cornerRadius={[8, 0, 0, 8]} />
           {!editing && (
             <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || tr("Untitled task")} fontSize={el.fontSize ?? 16}
-              fontStyle="600" fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
+              fontStyle={fontStyleOf(el, "600")} textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)}
+              align={el.align ?? "left"} fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
           )}
           <KLabel x={18} y={el.height - 30} listening={false}>
             <Tag fill={st.bg} cornerRadius={9} />
@@ -928,7 +931,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
               <Text key={`${r}-${c}`} x={xs[c] + 8} y={ys[r] + 4} width={Math.max(1, xs[c + 1] - xs[c] - 16)} height={Math.max(1, ys[r + 1] - ys[r] - 8)}
                 text={cell} fontSize={fs} lineHeight={1.25} verticalAlign="middle"
-                fontStyle={t.header && r === 0 ? "bold" : "normal"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
+                fontStyle={fontStyleOf(t.header && r === 0 ? { ...el, bold: true } : el)} textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)}
+                align={el.align ?? "left"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
             )
           )))}
         </Group>

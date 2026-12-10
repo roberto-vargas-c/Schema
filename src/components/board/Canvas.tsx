@@ -36,6 +36,11 @@ import {
   type GenElement,
   hasPoints,
   fontFamily,
+  fontStyleOf,
+  textStyleCss,
+  toggleTextStyle,
+  STYLED_TEXT_TYPES,
+  type TextStyle,
   arrowSize,
 } from "@/lib/board/types";
 import { moveColumnLine, resizeRow, tableGrid, trackAt, tracks } from "@/lib/board/table";
@@ -1125,6 +1130,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         addTopic(byId.get(selection[0]) as TopicElement, e.key === "Tab" ? "child" : "sibling");
         return;
       }
+      const styleKey = textStyleKey(e);
+      if (styleKey) {
+        const texts = selection.map((id) => byId.get(id)).filter((x): x is BoardElement => !!x && !x.locked && STYLED_TEXT_TYPES.includes(x.type));
+        if (texts.length) { e.preventDefault(); const patch = toggleTextStyle(texts, styleKey); api.updateMany(texts.map((x) => ({ id: x.id, patch }))); return; }
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && selection.length) { e.preventDefault(); api.remove(selection); setSelection([]); return; }
       if (mod && e.key.toLowerCase() === "g" && selection.length) {
         e.preventDefault();
@@ -2082,13 +2092,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
         width: cw * s, height: rh * s, padding: `${Math.max(0, (rh - (editing.fontSize ?? 14) * 1.3) / 2) * s}px ${8 * s}px`,
         fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.3, background: "#ffffff", color: "#0f172a",
+        fontFamily: fontFamily(editing.font), textAlign: editing.align ?? "left",
+        ...textStyleCss((editing as TableElement).header && r === 0 ? { ...editing, bold: true } : editing),
       };
     }
     if (editing.type === "card") {
       return {
         position: "absolute", left: (editing.x + 14) * s + camera.x, top: (editing.y + 8) * s + camera.y,
         width: (editing.width - 22) * s, height: (editing.height - 44) * s, padding: 4 * s,
-        fontSize: (editing.fontSize ?? 16) * s, fontWeight: 600, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontSize: (editing.fontSize ?? 16) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontFamily: fontFamily(editing.font), textAlign: editing.align ?? "left", ...textStyleCss(editing, 600),
       };
     }
     const isFrame = editing.type === "frame";
@@ -2105,8 +2118,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       // A sticky note's editor uses the size its words are drawn at, which shrinks as you type more than fits.
       fontSize: (isFrame ? 15 : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16) * s,
       lineHeight: 1.25,
-      fontFamily: isFrame ? undefined : fontFamily(editing.font),
-      fontWeight: !isFrame && editing.bold ? 700 : undefined,
+      fontFamily: fontFamily(editing.font),
+      ...textStyleCss(editing, isFrame ? 600 : undefined),
       textAlign: isFrame ? "left" : editing.align ?? (editing.type === "text" ? "left" : "center"),
       background: editing.type === "text" || isFrame ? "rgba(255,255,255,0.9)" : editing.type === "topic" && (editing as TopicElement).level > 0 ? "#ffffff" : editing.fill,
       color: editing.type === "text" ? editing.stroke : editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827",
@@ -2566,6 +2579,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           onBlur={commitEdit}
           onKeyDown={(e) => {
             e.stopPropagation();
+            // Ctrl/Cmd+B, I, U and Ctrl/Cmd+Shift+X style the item's text while typing.
+            const styleKey = textStyleKey(e);
+            if (styleKey) { e.preventDefault(); api.update(editing.id, toggleTextStyle([editing], styleKey)); return; }
             if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey || editing.type === "frame" || editing.type === "topic" || editing.type === "table"))) {
               e.preventDefault(); commitEdit();
             }
@@ -2689,13 +2705,21 @@ const LandSpot = memo(function LandSpot({ box, oval, scale, delay }: { box: R; o
  * (left taller by hand) only grow.
  */
 let measureText: Konva.Text | null = null;
+/** The text style a key press toggles: Ctrl/Cmd+B, I, U, and Ctrl/Cmd+Shift+X for strikethrough. */
+function textStyleKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): keyof TextStyle | null {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
+  const k = e.key.toLowerCase();
+  if (e.shiftKey) return k === "x" ? "strike" : null;
+  return k === "b" ? "bold" : k === "i" ? "italic" : k === "u" ? "underline" : null;
+}
 function rowNeeds(t: TableElement): number[] {
   const { xs } = tableGrid(t);
   const fs = t.fontSize ?? 14;
   measureText ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
   return t.cells.map((row, r) => Math.max(0, ...row.map((text, c) => {
     if (!text) return 0;
-    measureText!.setAttrs({ text, fontSize: fs, width: Math.max(1, xs[c + 1] - xs[c] - 16), fontStyle: t.header && r === 0 ? "bold" : "normal" });
+    measureText!.setAttrs({ text, fontSize: fs, width: Math.max(1, xs[c + 1] - xs[c] - 16), fontFamily: fontFamily(t.font),
+      fontStyle: fontStyleOf(t.header && r === 0 ? { ...t, bold: true } : t) });
     return Math.ceil(measureText!.height() + 8);
   })));
 }

@@ -56,6 +56,8 @@ export const CATALOG: Catalog = {
   "Nudge (Shift for more)": ["Verschieben (Umschalt für mehr)", "Mover un poco (Mayús para más)"],
   "Shift + drag": ["Umschalt + ziehen", "Mayús + arrastrar"],
   "Keep angles at 45°": ["Winkel auf 45° fixieren", "Mantener ángulos a 45°"],
+  "Bold, italic and underlined text": ["Text fett, kursiv und unterstrichen", "Texto en negrita, cursiva y subrayado"],
+  "Strikethrough text": ["Text durchstreichen", "Texto tachado"],
   "Duplicate and drag the copy": ["Duplizieren und die Kopie ziehen", "Duplicar y arrastrar la copia"],
   "Move without snapping": ["Ohne Einrasten verschieben", "Mover sin ajuste"],
   "Alt/⌥ + drag": ["Alt/⌥ + ziehen", "Alt/⌥ + arrastrar"],

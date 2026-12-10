@@ -243,6 +243,10 @@ html.dark .bg-amber-50 { background-color: rgba(245, 158, 11, 0.14); }
   html.dark .hover\:bg-rose-50:hover { background-color: rgba(244, 63, 94, 0.15); }
   html.dark .hover\:text-slate-800:hover, html.dark .hover\:text-slate-700:hover { color: #f1f5f9; }
 }
+/* Fields that only show a background while you type in them (the board's name in its top bar, a calendar's note):
+   the light tint would leave their light text unreadable. */
+html.dark .focus\:bg-slate-50:focus { background-color: #232b36; }
+html.dark .focus\:bg-slate-100:focus { background-color: #29323e; }
 html.dark .border-slate-50, html.dark .border-slate-100 { border-color: #2a333f; }
 html.dark .border-slate-200, html.dark .card { border-color: #323c49; }
 html.dark .border-slate-300, html.dark .input, html.dark .btn-outline { border-color: #445061; }

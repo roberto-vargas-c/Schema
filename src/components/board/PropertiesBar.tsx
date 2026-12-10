@@ -4,9 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough } from "lucide-react";
 import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
-import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
+import { FONTS, fontFamily, STYLED_TEXT_TYPES, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { copyText, useBoardColors } from "./boardColors";
 import { hexText, rgbOf, rgbText, swatchPatch } from "@/lib/board/palette";
@@ -136,7 +136,30 @@ export function PropertiesBar({
   const front = () => { let z = Math.max(...zs); api.updateMany(selected.map((s) => ({ id: s.id, patch: { z: ++z } }))); };
   const back = () => { let z = Math.min(...zs); api.updateMany(selected.map((s) => ({ id: s.id, patch: { z: --z } }))); };
   const locked = selected.every((s) => s.locked);
-  const hasText = selected.some((s) => ["sticky", "rect", "ellipse", "diamond", "text", "card", "table", "topic", "shape"].includes(s.type));
+  // Items whose text takes a font and a style. The first of them is the one the bar shows; changes go to all of them.
+  const texts = selected.filter((s) => STYLED_TEXT_TYPES.includes(s.type));
+  const hasText = texts.length > 0;
+  const text0 = texts[0] ?? selected[0];
+  const setText = (patch: Partial<BoardElement>) => api.updateMany(texts.map((s) => ({ id: s.id, patch })));
+  // A frame's title has one size and sits at its left; everything else takes a size and an alignment.
+  const sizable = texts.some((s) => s.type !== "frame");
+  const STYLES: { key: keyof TextStyle; label: string; keys: string; Icon: typeof Bold }[] = [
+    { key: "bold", label: tr("Bold"), keys: "Ctrl+B", Icon: Bold },
+    { key: "italic", label: tr("Italic"), keys: "Ctrl+I", Icon: Italic },
+    { key: "underline", label: tr("Underline"), keys: "Ctrl+U", Icon: Underline },
+    { key: "strike", label: tr("Strikethrough"), keys: "Ctrl+Shift+X", Icon: Strikethrough },
+  ];
+  // Pressing a style button keeps the text field you're typing in, so the words stay in edit.
+  const styleButtons = (cls: string, size: number) => STYLES.map(({ key, label: l, keys, Icon }) => {
+    const on = texts.every((s) => s[key]);
+    return (
+      <button key={key} type="button" title={`${l} (${keys})`} aria-label={l} aria-pressed={on} onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setText(toggleTextStyle(texts, key))}
+        className={`${cls} ${on ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
+        <Icon size={size} strokeWidth={on ? 2.6 : 2} />
+      </button>
+    );
+  });
 
   const fillColors = only("sticky") ? STICKY_COLORS : SHAPE_COLORS;
   const showFill = selected.some((s) => ["sticky", "rect", "ellipse", "diamond", "frame", "wall", "shape", "topic"].includes(s.type));
@@ -276,31 +299,36 @@ export function PropertiesBar({
         </Drop>
       )}
       {hasText && (
-        <Drop id="text" open={open} setOpen={setOpen} title={tr("Text: font, size and alignment")}
-          trigger={<span className="flex items-center gap-1 text-sm"><span style={{ fontFamily: fontFamily(first.font) }} className="font-semibold">{tr("Aa")}</span><span className="tabular-nums text-slate-500">{first.fontSize ?? 16}</span></span>}>
-          <div className="w-56 space-y-2 p-2">
-            <select className="input py-1 text-sm" value={first.font ?? "sans"} title={tr("Font")} onChange={(e) => setAll({ font: e.target.value })}>
-              {FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.family }}>{tr(f.name)}</option>)}
-            </select>
+        <Drop id="text" open={open} setOpen={setOpen} title={sizable ? tr("Text: font, size, style and alignment") : tr("Text: font and style")}
+          trigger={<span className="flex items-center gap-1 text-sm"><span style={{ fontFamily: fontFamily(text0.font) }} className="font-semibold">{tr("Aa")}</span>{sizable && <span className="tabular-nums text-slate-500">{text0.fontSize ?? 16}</span>}</span>}>
+          <div className="w-60 space-y-2 p-2">
             <div className="flex items-center gap-2">
-              <select className="input w-20 py-1 text-sm" value={first.fontSize ?? 16} onChange={(e) => setAll({ fontSize: Number(e.target.value) })} title={tr("Font size")}>
-                {/* Resizing a sticky note or text scales its size, so list that size too when it isn't one of the presets. */}
-                {[...new Set([12, 14, 16, 18, 24, 32, 48, 64, first.fontSize ?? 16])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
+              <select className="input min-w-0 flex-1 py-1 text-sm" value={text0.font ?? "sans"} title={tr("Font")} style={{ fontFamily: fontFamily(text0.font) }} onChange={(e) => setText({ font: e.target.value })}>
+                {FONTS.map((f) => <option key={f.id} value={f.id} style={{ fontFamily: f.family }}>{tr(f.name)}</option>)}
               </select>
-              <button title={tr("Bold")} aria-pressed={!!first.bold} onClick={() => setAll({ bold: !first.bold })}
-                className={`rounded-md px-2 py-1 text-sm font-bold ${first.bold ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>B</button>
-              <div className="flex items-center gap-0.5">
+              {sizable && (
+                <select className="input w-20 py-1 text-sm" value={text0.fontSize ?? 16} onChange={(e) => setText({ fontSize: Number(e.target.value) })} title={tr("Font size")}>
+                  {/* Resizing a sticky note or text scales its size, so list that size too when it isn't one of the presets. */}
+                  {[...new Set([12, 14, 16, 18, 24, 32, 48, 64, text0.fontSize ?? 16])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              )}
+            </div>
+            {/* On a computer the styles sit on the bar itself; on a phone, where the bar is short of room, they're here. */}
+            <div className="flex items-center gap-1 sm:hidden">{styleButtons("flex h-9 flex-1 items-center justify-center rounded-md", 17)}</div>
+            {sizable && (
+              <div className="flex items-center gap-1">
                 {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([a, Icon]) => (
-                  <button key={a} title={tr("Align text {a}", { a: tr(a) })} onClick={() => setAll({ align: a })}
-                    className={`rounded-md p-1.5 ${(first.align ?? (first.type === "text" ? "left" : "center")) === a ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
-                    <Icon size={15} />
+                  <button key={a} type="button" title={tr("Align text {a}", { a: tr(a) })} onMouseDown={(e) => e.preventDefault()} onClick={() => setText({ align: a })}
+                    className={`flex h-9 flex-1 items-center justify-center rounded-md sm:h-8 ${(text0.align ?? (["text", "table", "card"].includes(text0.type) ? "left" : "center")) === a ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
+                    <Icon size={16} />
                   </button>
                 ))}
               </div>
-            </div>
+            )}
           </div>
         </Drop>
       )}
+      {hasText && <div className="hidden items-center gap-0.5 sm:flex">{styleButtons("flex h-8 w-8 items-center justify-center rounded-md", 16)}</div>}
       {only("connector") && (
         <Drop id="line" open={open} setOpen={setOpen} title={tr("Line style")}
           trigger={<svg width="22" height="18" viewBox="0 0 22 22"><path d={CONNECTOR_PATHS[(first as ConnectorElement).style ?? "straight"]} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}>

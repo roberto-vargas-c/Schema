@@ -320,6 +320,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Ctrl/⌘ + Z", "Undo"], ["Ctrl/⌘ + Shift + Z, Ctrl + Y", "Redo"], ["Ctrl/⌘ + A", "Select all"], ["Ctrl/⌘ + D", "Duplicate"],
   ["Ctrl/⌘ + C, V", "Copy and paste"], ["Delete", "Delete selection"], ["Arrow keys", "Nudge (Shift for more)"],
   ["Alt/⌥ + drag", "Duplicate and drag the copy"], ["Ctrl/⌘ while dragging", "Move without snapping"],
+  ["Ctrl/⌘ + B, I, U", "Bold, italic and underlined text"], ["Ctrl/⌘ + Shift + X", "Strikethrough text"],
   ["Shift + drag", "Keep angles at 45°"], ["Esc", "Cancel or finish editing"],
   ["Alt + Shift + → / ←", "Next or previous board tab"],
 ];

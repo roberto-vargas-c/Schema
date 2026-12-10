@@ -51,6 +51,10 @@ export interface BaseElement {
   font?: string;
   /** Text drawn in bold (headlines on slides, mostly). */
   bold?: boolean;
+  /** Text drawn slanted, underlined or struck through. */
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
   /** Text alignment; each type has its own default. */
   align?: "left" | "center" | "right";
   /** Shapes: where the text sits inside; the middle when missing. */
@@ -521,3 +525,18 @@ export const FONTS: { id: string; name: string; family: string }[] = [
   { id: "condensed", name: "Condensed", family: "'Arial Narrow', 'Roboto Condensed', 'Helvetica Neue', sans-serif-condensed, sans-serif" },
 ];
 export const fontFamily = (id?: string) => (FONTS.find((f) => f.id === id) ?? FONTS[0]).family;
+
+/** What an item's text can be drawn as, besides its font and size. */
+export type TextStyle = Pick<BaseElement, "bold" | "italic" | "underline" | "strike">;
+/** Item types whose text takes a font and a style (bold, italic, underline, strikethrough). */
+export const STYLED_TEXT_TYPES: ElementType[] = ["sticky", "rect", "ellipse", "diamond", "text", "card", "table", "topic", "shape", "frame", "cloud"];
+/** The canvas font style of an item's text ("italic bold", "600"…); `weight` is what it has when it isn't bold. */
+export const fontStyleOf = (el: TextStyle, weight = "normal") => `${el.italic ? "italic " : ""}${el.bold ? "bold" : weight}`;
+/** Underline and strikethrough, as the canvas and CSS both spell them; "" for neither. */
+export const textDecorationOf = (el: TextStyle) => [el.underline ? "underline" : "", el.strike ? "line-through" : ""].filter(Boolean).join(" ");
+/** The same style for a text field or an SVG text. */
+export const textStyleCss = (el: TextStyle, weight?: number) => ({
+  fontWeight: el.bold ? 700 : weight, fontStyle: el.italic ? ("italic" as const) : undefined, textDecoration: textDecorationOf(el) || undefined,
+});
+/** The patch that turns one style on, or off when every item already has it. */
+export const toggleTextStyle = (els: TextStyle[], key: keyof TextStyle): TextStyle => ({ [key]: !els.every((e) => e[key]) });

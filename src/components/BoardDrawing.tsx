@@ -8,7 +8,7 @@ import { stickerUrl } from "@/lib/board/stickers";
 import { bands, cells, periodLabel, today } from "@/lib/board/calendar";
 import { tipColor, type PenTip } from "@/lib/board/penTips";
 import {
-  fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
+  fontFamily, textStyleCss, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
@@ -49,7 +49,7 @@ function Label({ el, color, align = "center", pad = 12, valign = "middle" }: {
   const x = a === "left" ? el.x + pad : a === "right" ? el.x + el.width - pad : el.x + el.width / 2;
   return (
     <text x={x} y={top} fontSize={size} fill={el.textColor ?? color} textAnchor={a === "left" ? "start" : a === "right" ? "end" : "middle"}
-      fontFamily={fontFamily(el.font)} fontWeight={el.bold ? 700 : undefined}>
+      fontFamily={fontFamily(el.font)} {...textStyleCss(el)}>
       {lines.map((l, i) => <tspan key={i} x={x} dy={i ? lh : 0}>{l}</tspan>)}
     </text>
   );
