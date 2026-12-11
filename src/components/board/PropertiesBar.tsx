@@ -5,7 +5,7 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink } from "lucide-react";
-import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
+import { changeTracks, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { copyText, useBoardColors } from "./boardColors";
@@ -374,14 +374,14 @@ export function PropertiesBar({
       {only("table") && selected.length === 1 && (() => {
         const t = first as TableElement;
         const rows = t.cells.length, cols = t.cells[0]?.length ?? 1;
-        const set = (cells: string[][], extra: Partial<TableElement> = {}) => api.update(t.id, { cells, ...extra } as Partial<BoardElement>);
+        const change = (axis: "row" | "col", by: 1 | -1) => { const edit = changeTracks(t, axis, by); if (edit) api.update(t.id, edit as unknown as Partial<BoardElement>); };
         return (
           <Drop id="table" open={open} setOpen={setOpen} title={tr("Rows and columns")} trigger={<Table2 size={16} />}>
             <div className="w-52 p-1">
-              <button className={item} onClick={() => { const g = addTrack(t.rowHeights, rows, t.height); set([...t.cells, Array(cols).fill("")], { height: g.length, rowHeights: g.shares }); }}>{tr("Add a row")}</button>
-              <button className={item} disabled={rows <= 1} onClick={() => { const g = removeLastTrack(t.rowHeights, rows, t.height); set(t.cells.slice(0, -1), { height: g.length, rowHeights: g.shares }); }}>{tr("Remove the last row")}</button>
-              <button className={item} onClick={() => { const g = addTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => [...r, ""]), { width: g.length, colWidths: g.shares }); }}>{tr("Add a column")}</button>
-              <button className={item} disabled={cols <= 1} onClick={() => { const g = removeLastTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => r.slice(0, -1)), { width: g.length, colWidths: g.shares }); }}>{tr("Remove the last column")}</button>
+              <button className={item} onClick={() => change("row", 1)}>{tr("Add a row")}</button>
+              <button className={item} disabled={rows <= 1} onClick={() => change("row", -1)}>{tr("Remove the last row")}</button>
+              <button className={item} onClick={() => change("col", 1)}>{tr("Add a column")}</button>
+              <button className={item} disabled={cols <= 1} onClick={() => change("col", -1)}>{tr("Remove the last column")}</button>
               <button className={item} disabled={!t.colWidths && !t.rowHeights} onClick={() => api.update(t.id, { colWidths: undefined, rowHeights: undefined } as Partial<BoardElement>)}>{tr("Make rows and columns even")}</button>
               <label className={item}><input type="checkbox" checked={t.header} onChange={(e) => api.update(t.id, { header: e.target.checked } as Partial<BoardElement>)} />{" "}{tr("Header row")}</label>
             </div>

@@ -86,6 +86,74 @@ export function removeLastTrack(saved: number[] | undefined, n: number, length: 
   return { shares: px.map((v) => v / total), length: total };
 }
 
+/** What changes on a table when a row or column is added at its end or its last one is removed. */
+export type TableEdit = Pick<TableElement, "cells" | "width" | "height"> & { colWidths?: number[]; rowHeights?: number[]; colors?: TableColors | null };
+type EditableTable = Pick<TableElement, "cells" | "width" | "height" | "colWidths" | "rowHeights" | "colors">;
+
+/** Colors without those set on row or column `index` and its cells (the track that is going away). */
+function colorsWithout(colors: TableColors | undefined, axis: "row" | "col", index: number): TableColors | undefined {
+  if (!colors) return undefined;
+  const next: TableColors = { ...colors };
+  const group = axis === "row" ? "rows" : "cols";
+  if (next[group]) {
+    const { [String(index)]: _gone, ...rest } = next[group]!;
+    if (Object.keys(rest).length) next[group] = rest; else delete next[group];
+  }
+  if (next.cells) {
+    const cells = Object.fromEntries(Object.entries(next.cells).filter(([k]) => Number(k.split(",")[axis === "row" ? 0 : 1]) !== index));
+    if (Object.keys(cells).length) next.cells = cells; else delete next.cells;
+  }
+  return Object.keys(next).length ? next : undefined;
+}
+
+/**
+ * Adds an empty row (`axis` "row") or column ("col") at the end of a table, or with `by` -1 removes its last one. The
+ * other rows and columns keep their size on the board: the table grows or shrinks by the one that comes or goes. Returns
+ * null when there is nothing to remove (a table keeps at least one row and one column).
+ */
+export function changeTracks(t: EditableTable, axis: "row" | "col", by: 1 | -1): TableEdit | null {
+  const { rows, cols } = tableGrid(t);
+  const n = axis === "row" ? rows : cols;
+  if (by < 0 && n <= 1) return null;
+  const length = axis === "row" ? t.height : t.width, saved = axis === "row" ? t.rowHeights : t.colWidths;
+  const g = by > 0 ? addTrack(saved, n, length) : removeLastTrack(saved, n, length);
+  const cells = axis === "row"
+    ? (by > 0 ? [...t.cells, Array<string>(cols).fill("")] : t.cells.slice(0, -1))
+    : t.cells.map((r) => (by > 0 ? [...r, ""] : r.slice(0, -1)));
+  const edit: TableEdit = { cells, width: t.width, height: t.height };
+  if (axis === "row") { edit.height = g.length; edit.rowHeights = g.shares; } else { edit.width = g.length; edit.colWidths = g.shares; }
+  // Colors set on the row or column that goes away go with it, so one added later starts clean.
+  if (by < 0 && t.colors) edit.colors = colorsWithout(t.colors, axis, n - 1) ?? null;
+  return edit;
+}
+
+// ── Edge buttons ───────────────────────────────────────────────────────────
+
+/** One of the + and − buttons at a table's edge: what it changes, and its center in the table's own coordinates. */
+export type EdgeButton = { axis: "row" | "col"; by: 1 | -1; x: number; y: number };
+
+/**
+ * Where the + and − buttons of a table sit: a pill outside the middle of its right edge for columns (+ over −) and one
+ * under the middle of its bottom edge for rows (+ before −). They keep their size on screen, so every length is divided
+ * by `scale` (screen pixels per board pixel); `coarse` makes them big enough for a finger. `reach` is how far past the
+ * table's edge they go.
+ */
+export function edgeControls(width: number, height: number, scale: number, coarse: boolean) {
+  const size = (coarse ? 34 : 24) / scale, gap = (coarse ? 20 : 14) / scale;
+  const cx = width + gap + size / 2, cy = height + gap + size / 2;
+  const buttons: EdgeButton[] = [
+    { axis: "col", by: 1, x: cx, y: height / 2 - size / 2 },
+    { axis: "col", by: -1, x: cx, y: height / 2 + size / 2 },
+    { axis: "row", by: 1, x: width / 2 - size / 2, y: cy },
+    { axis: "row", by: -1, x: width / 2 + size / 2, y: cy },
+  ];
+  const pills = [
+    { x: cx - size / 2, y: height / 2 - size, width: size, height: size * 2 },
+    { x: width / 2 - size, y: cy - size / 2, width: size * 2, height: size },
+  ];
+  return { size, buttons, pills, reach: gap + size + 6 / scale };
+}
+
 // ── Colors ─────────────────────────────────────────────────────────────────
 
 /** A fill and a text color; either can be left out. */
