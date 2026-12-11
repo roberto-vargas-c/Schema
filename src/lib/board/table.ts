@@ -1,5 +1,8 @@
 import type { TableElement } from "./types";
 import { darkFill, darkInk } from "./darkMode";
+import { TABLE_LINE, tableDesign, type TableDesign, type TablePaint } from "./tableStyles";
+
+export { TABLE_LINE, TABLE_STYLES, TABLE_STYLE_IDS, tableDesign, type TableDesign, type TablePaint, type TableStyleId } from "./tableStyles";
 
 /**
  * Column widths and row heights of a table. A table keeps them as shares of its width and height (`colWidths`,
@@ -88,8 +91,6 @@ export function removeLastTrack(saved: number[] | undefined, n: number, length: 
 
 // ── Colors ─────────────────────────────────────────────────────────────────
 
-/** A fill and a text color; either can be left out. */
-export type TablePaint = { fill?: string; ink?: string };
 /**
  * Colors set on a table, keyed by row index, column index, or "row,col" for a cell. A cell takes its own color first,
  * then its row's, then its column's, then the header's (in the header row), then the table's style.
@@ -100,20 +101,6 @@ export type TableColors = {
   cols?: Record<string, TablePaint>;
   cells?: Record<string, TablePaint>;
 };
-
-/** Ready-made looks: a header color and a light band on every other row below it. */
-export const TABLE_STYLES = [
-  { id: "plain", label: "Plain", header: {} as TablePaint, band: undefined as string | undefined },
-  { id: "slate", label: "Slate", header: { fill: "#334155", ink: "#ffffff" }, band: "#f8fafc" },
-  { id: "teal", label: "Teal", header: { fill: "#0f766e", ink: "#ffffff" }, band: "#f0fdfa" },
-  { id: "blue", label: "Blue", header: { fill: "#1d4ed8", ink: "#ffffff" }, band: "#eff6ff" },
-  { id: "green", label: "Green", header: { fill: "#15803d", ink: "#ffffff" }, band: "#f0fdf4" },
-  { id: "amber", label: "Amber", header: { fill: "#fcd34d", ink: "#78350f" }, band: "#fffbeb" },
-  { id: "rose", label: "Rose", header: { fill: "#be123c", ink: "#ffffff" }, band: "#fff1f2" },
-  { id: "violet", label: "Violet", header: { fill: "#6d28d9", ink: "#ffffff" }, band: "#f5f3ff" },
-] as const;
-export type TableStyleId = (typeof TABLE_STYLES)[number]["id"];
-export const TABLE_STYLE_IDS = TABLE_STYLES.map((s) => s.id) as TableStyleId[];
 
 /** Cell fills to pick from: pale ones that keep dark text readable, then strong ones for white text. */
 export const TABLE_FILLS = ["#f1f5f9", "#fef3c7", "#fde68a", "#fed7aa", "#fecaca", "#fbcfe8", "#ddd6fe", "#bfdbfe", "#a5f3fc", "#bbf7d0",
@@ -134,18 +121,20 @@ function autoInk(fill: string | undefined): string | undefined {
 
 /** The fill and text color of a cell; undefined for each the board's own table colors apply to. */
 export function cellPaint(t: Pick<TableElement, "header" | "colors" | "style">, r: number, c: number): TablePaint {
-  const k = t.colors, style = TABLE_STYLES.find((s) => s.id === t.style);
+  const k = t.colors, style = tableDesign(t.style);
   const head = t.header && r === 0;
+  const banded = !!style.band && (t.header ? r % 2 === 0 : r % 2 === 1);
   const layers: (TablePaint | undefined)[] = [
     k?.cells?.[`${r},${c}`], k?.rows?.[r], k?.cols?.[c],
     head ? k?.header : undefined,
-    head ? style?.header : style?.band && (t.header ? r % 2 === 0 : r % 2 === 1) ? { fill: style.band } : undefined,
+    ...(head ? [style.header] : [c === 0 ? style.firstCol : undefined, banded ? { fill: style.band } : undefined, style.body]),
   ];
   let fill: string | undefined, ink: string | undefined;
   for (const l of layers) {
     if (!l) continue;
-    if (fill === undefined && l.fill) { fill = l.fill; if (ink === undefined && !l.ink) ink = autoInk(l.fill); }
-    if (ink === undefined && l.ink) ink = l.ink;
+    // Text color that comes with a fill belongs to that fill: it isn't used on a fill chosen above it.
+    if (ink === undefined && l.ink && (fill === undefined || !l.fill)) ink = l.ink;
+    if (fill === undefined && l.fill) { fill = l.fill; if (ink === undefined) ink = autoInk(l.fill); }
   }
   return { fill, ink };
 }
@@ -184,5 +173,58 @@ export function drawnPaint(t: Pick<TableElement, "header" | "colors" | "style">,
   const p = cellPaint(t, r, c);
   if (!dark) return p;
   const fill = p.fill && darkFill(p.fill);
-  return { fill, ink: p.ink && (!p.fill || fill !== p.fill) ? darkInk(p.ink) : p.ink };
+  let ink = p.ink && (!p.fill || fill !== p.fill) ? darkInk(p.ink) : p.ink;
+  // A darkened tint is lighter than the board's dark surface: lift the text further until it reads on it.
+  if (ink && fill && fill !== p.fill && HEX.test(ink) && HEX.test(fill)) for (let i = 0; i < 12 && contrast(ink, fill) < 4.5; i++) ink = mix(ink, "#ffffff", 0.2);
+  return { fill, ink };
+}
+
+function lum(c: string): number {
+  const n = parseInt(c.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+function mix(a: string, b: string, k: number): string {
+  const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+  return `#${[16, 8, 0].map((sh) => Math.round(((x >> sh) & 255) * (1 - k) + ((y >> sh) & 255) * k).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** How a table's look is drawn besides its cell colors: its lines, corners and the weight of its text. */
+export type TableLook = {
+  design: TableDesign;
+  /** The header row has no fill of its own and none of the board's header grey either. */
+  bareHeader: boolean;
+  grid: "all" | "rows" | "none";
+  frame: boolean; frameWidth: number; radius: number; shadow: boolean; caps: boolean;
+  /** Color of the heavier line under the header, when there is one. */
+  rule?: string;
+  /** Color of the heavier lines along the top and bottom, when there are any. */
+  edges?: string;
+};
+
+export function tableLook(t: Pick<TableElement, "header" | "style">, dark: boolean): TableLook {
+  const d = tableDesign(t.style);
+  const ink = (c: string | undefined) => (c && dark && !d.fixed ? darkInk(c) : c);
+  return {
+    design: d, bareHeader: !!d.bare, grid: d.grid ?? "all", frame: !d.open, frameWidth: d.frameWidth ?? 1.2, radius: d.radius ?? 4,
+    shadow: !!d.shadow, caps: !!d.caps && t.header, rule: t.header ? ink(d.rule) : undefined, edges: ink(d.edges),
+  };
+}
+
+/** Whether a cell's text is bold: the header row, and the first column in looks that set it apart. */
+export function cellBold(t: Pick<TableElement, "header" | "style">, r: number, c: number): boolean {
+  return (t.header && r === 0) || (c === 0 && !!tableDesign(t.style).firstCol?.bold);
+}
+
+/**
+ * What picking a look changes on a table: its style, its line color, and the header color set by hand (so the look's own
+ * header shows). Cells, sizes and the colors given to rows, columns and cells stay as they are.
+ */
+export function applyTableStyle(t: Pick<TableElement, "colors">, id: string): { style: string | undefined; stroke: string; colors: TableColors | null } {
+  const d = tableDesign(id);
+  return { style: d.id === "plain" ? undefined : d.id, stroke: d.line ?? TABLE_LINE, colors: withPaint(t.colors, { header: true }, null) ?? null };
 }

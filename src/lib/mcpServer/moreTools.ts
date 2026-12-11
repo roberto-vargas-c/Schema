@@ -2,7 +2,7 @@ import "server-only";
 import * as Y from "yjs";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { TABLE_STYLE_IDS, tracks, withPaint, type TableColors, type TableStyleId } from "@/lib/board/table";
+import { TABLE_STYLE_IDS, tableDesign, tracks, withPaint, type TableColors, type TableStyleId } from "@/lib/board/table";
 import { db } from "@/lib/db";
 import { elementsMap } from "@/lib/board/doc";
 import { dropOnBoard } from "@/lib/boardDrop";
@@ -234,7 +234,7 @@ export const MORE_TOOLS: Tool[] = [
         ...boardIdProp, ...titleProp, ...atProps,
         rows: { type: "array", minItems: 1, maxItems: 60, items: { type: "array", minItems: 1, maxItems: 12, items: { type: "string" } }, description: "Rows of cells" },
         header: { type: "boolean", description: "Whether the first row is a header; true when left out" },
-        style: { type: "string", enum: TABLE_STYLE_IDS, description: "A ready-made look: a colored header and a light band on every other row. Plain when left out." },
+        style: { type: "string", enum: TABLE_STYLE_IDS, description: "A ready-made look for the header, rows, lines and corners: minimal, striped, editorial, bordered, card, teal-line, pastel, sand, first-column (bold first column), contrast, midnight and blueprint (dark in both modes), or a colored header with light bands (slate, teal, blue, green, amber, rose, violet). Plain when left out." },
         colors: {
           type: "array", maxItems: 200,
           description: "Fill and text colors (#rrggbb). Give row and column (counted from 0, the header is row 0) for one cell, only row for a whole row, only column for a whole column. A cell's own color wins over its row's, a row's over its column's. A dark fill gets white text unless text is given.",
@@ -272,7 +272,7 @@ export const MORE_TOOLS: Tool[] = [
       const t = makeElement("table", 0, 0, {
         width, height, cells, header: a.header ?? true, author: author(caller),
         ...(colWidths ? { colWidths } : {}), rowHeights: rowPx.map((v) => v / height),
-        ...(a.style && a.style !== "plain" ? { style: a.style } : {}), ...(colors ? { colors } : {}),
+        ...(a.style && a.style !== "plain" ? { style: a.style, ...(tableDesign(a.style).line ? { stroke: tableDesign(a.style).line } : {}) } : {}), ...(colors ? { colors } : {}),
       } as Partial<BoardElement>) as TableElement;
       return add(caller, a.board_id, framed([t], a.title), `a table with ${cells.length} rows`, { table: cells.length }, a);
     },

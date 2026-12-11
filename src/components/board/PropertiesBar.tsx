@@ -4,8 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink } from "lucide-react";
-import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, SwatchBook } from "lucide-react";
+import { TableStyleThumb } from "./TableStyleThumb";
+import { useDarkMode } from "@/components/ThemeToggle";
+import { addTrack, removeLastTrack, applyTableStyle, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, tableDesign, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { copyText, useBoardColors } from "./boardColors";
@@ -46,6 +48,7 @@ export function PropertiesBar({
   const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
   const boardColors = useBoardColors(all);
   const [copied, setCopied] = useState<string | null>(null);
+  const dark = useDarkMode();
   const [paintTarget, setPaintTarget] = useState<"header" | "row" | "col" | "cell">("header");
   const [open, setOpenRaw] = useState<string | null>(null);
   const setOpen = (v: string | null) => { setOpenRaw(v); setWheelFor(null); };
@@ -390,6 +393,38 @@ export function PropertiesBar({
       })()}
       {only("table") && selected.length === 1 && (() => {
         const t = first as TableElement;
+        const current = tableDesign(t.style).id;
+        // Picking a look changes how the table is drawn (and its line color), never what its cells say.
+        const pick = (id: string) => api.update(t.id, applyTableStyle(t, id) as unknown as Partial<BoardElement>);
+        const ring = (id: string) => (current === id ? "ring-2 ring-brand-500 ring-offset-1" : "ring-1 ring-slate-200 hover:ring-slate-400");
+        return (
+          <Drop id="table-style" open={open} setOpen={setOpen} title={tr("Table style")} trigger={<SwatchBook size={16} />}>
+            <div className="w-[19rem] p-1.5">
+              {label(tr("Table style"))}
+              <div className="grid grid-cols-3 gap-x-2 gap-y-1.5 px-1 pb-1">
+                {TABLE_STYLES.filter((st) => st.group === "design").map((st) => (
+                  <button key={st.id} title={tr(st.label)} aria-pressed={current === st.id} onClick={() => pick(st.id)} className="group/st text-center">
+                    <div className={`overflow-hidden rounded-md ${ring(st.id)}`}><TableStyleThumb id={st.id} dark={dark} /></div>
+                    <div className={`truncate pt-1 text-[11px] ${current === st.id ? "font-medium text-slate-900" : "text-slate-500"}`}>{tr(st.label)}</div>
+                  </button>
+                ))}
+              </div>
+              {label(tr("Colored header"))}
+              <div className="grid grid-cols-7 gap-1.5 px-1 pb-1.5">
+                {TABLE_STYLES.filter((st) => st.group === "color").map((st) => (
+                  <button key={st.id} title={tr(st.label)} aria-pressed={current === st.id} onClick={() => pick(st.id)}
+                    className={`overflow-hidden rounded-md ${ring(st.id)}`}>
+                    <div className="h-3" style={{ background: st.header.fill }} />
+                    <div className="h-2 bg-white" /><div className="h-2" style={{ background: st.band }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Drop>
+        );
+      })()}
+      {only("table") && selected.length === 1 && (() => {
+        const t = first as TableElement;
         const cell = tableCell && tableCell.id === t.id && t.cells[tableCell.r]?.[tableCell.c] !== undefined ? tableCell : null;
         const target = paintTarget === "header" ? (t.header ? "header" : null) : cell ? paintTarget : null;
         const where: TablePlace | null = target === "header" ? { header: true as const } : target === "row" ? { row: cell!.r } : target === "col" ? { col: cell!.c } : target === "cell" ? { cell: [cell!.r, cell!.c] as [number, number] } : null;
@@ -406,20 +441,6 @@ export function PropertiesBar({
         return (
           <Drop id="table-colors" open={open} setOpen={setOpen} title={tr("Table colors")} trigger={<PaintBucket size={16} />}>
             <div className="w-72 p-1">
-              {label(tr("Style"))}
-              <div className="grid grid-cols-4 gap-1 px-1 pb-1">
-                {TABLE_STYLES.map((st) => {
-                  const active = (t.style ?? "plain") === st.id;
-                  return (
-                    <button key={st.id} title={tr(st.label)} onClick={() => api.update(t.id, { style: st.id === "plain" ? undefined : st.id } as Partial<BoardElement>)}
-                      className={`overflow-hidden rounded border text-[10px] ${active ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}>
-                      <div className="h-2.5" style={{ background: st.header.fill ?? "#f1f5f9" }} />
-                      <div className="h-1.5 bg-white" /><div className="h-1.5" style={{ background: st.band ?? "#ffffff" }} />
-                      <div className="py-0.5 text-slate-600">{tr(st.label)}</div>
-                    </button>
-                  );
-                })}
-              </div>
               {label(tr("Color"))}
               <div className="mx-1 mb-1 grid grid-cols-4 gap-0.5 rounded-md bg-slate-100 p-0.5 text-xs">
                 {tabs.map(([k, l]) => (

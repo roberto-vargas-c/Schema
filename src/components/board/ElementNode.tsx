@@ -14,7 +14,7 @@ import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabe
 import type {
   BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
-import { drawnPaint, tableGrid } from "@/lib/board/table";
+import { cellBold, drawnPaint, tableGrid, tableLook } from "@/lib/board/table";
 import { fontFamily, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
@@ -908,27 +908,33 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       const fs = el.fontSize ?? 14;
       // Chosen colors; in dark mode pale fills turn into a dark tone of their hue and text is lifted to stay readable.
       const paints = t.cells.map((row, r) => row.map((_, c) => drawnPaint(t, r, c, !!dark)));
+      // The table's look: which lines it has, its corners, and the weight of its text (see TABLE_STYLES).
+      const look = tableLook(t, !!dark);
+      const heavy = (y: number, color: string, key: string) => <Line key={key} points={[0, y, el.width, y]} stroke={color} strokeWidth={2} listening={false} />;
       return (
         <Group {...common}>
-          <Rect width={el.width} height={el.height} fill={P.paper} stroke={el.stroke} strokeWidth={1.2} cornerRadius={4} />
-          <Group listening={false} clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, el.width, el.height, 4); ctx.closePath(); }}>
-            {t.header && <Rect width={el.width} height={ys[1]} fill={P.header} />}
+          <Rect width={el.width} height={el.height} fill={P.paper} stroke={look.frame ? el.stroke : undefined} strokeWidth={look.frame ? look.frameWidth : 0} cornerRadius={look.radius}
+            {...(look.shadow ? { shadowColor: "#0f172a", shadowOpacity: dark ? 0.4 : 0.14, shadowBlur: 16, shadowOffsetY: 4, shadowForStrokeEnabled: false } : {})} />
+          <Group listening={false} clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, el.width, el.height, look.radius); ctx.closePath(); }}>
+            {t.header && !look.bareHeader && <Rect width={el.width} height={ys[1]} fill={P.header} />}
             {paints.map((row, r) => row.map((p, c) => p.fill && (
               <Rect key={`f${r}-${c}`} x={xs[c]} y={ys[r]} width={xs[c + 1] - xs[c]} height={ys[r + 1] - ys[r]} fill={p.fill} />
             )))}
           </Group>
-          {ys.slice(1, -1).map((y, r) => (
+          {look.grid !== "none" && ys.slice(1, -1).map((y, r) => (
             <Line key={`r${r}`} points={[0, y, el.width, y]} stroke={el.stroke} strokeWidth={1} listening={false} />
           ))}
-          {xs.slice(1, -1).map((x, c) => (
+          {look.grid === "all" && xs.slice(1, -1).map((x, c) => (
             <Line key={`c${c}`} points={[x, 0, x, el.height]} stroke={el.stroke} strokeWidth={1} listening={false} />
           ))}
+          {look.rule && ys.length > 2 && heavy(ys[1], look.rule, "rule")}
+          {look.edges && [heavy(0, look.edges, "top"), heavy(el.height, look.edges, "bottom")]}
           {/* Words wrap onto more lines when the cell is too narrow; only what runs past the cell's height is cut. */}
           {t.cells.map((row, r) => row.map((cell, c) => (
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
               <Text key={`${r}-${c}`} x={xs[c] + 8} y={ys[r] + 4} width={Math.max(1, xs[c + 1] - xs[c] - 16)} height={Math.max(1, ys[r + 1] - ys[r] - 8)}
-                text={cell} fontSize={fs} lineHeight={1.25} verticalAlign="middle"
-                fontStyle={t.header && r === 0 ? "bold" : "normal"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
+                text={look.caps && r === 0 ? cell.toUpperCase() : cell} fontSize={look.caps && r === 0 ? fs * 0.82 : fs} letterSpacing={look.caps && r === 0 ? fs * 0.05 : 0}
+                lineHeight={1.25} verticalAlign="middle" fontStyle={cellBold(t, r, c) ? "bold" : "normal"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
             )
           )))}
         </Group>
