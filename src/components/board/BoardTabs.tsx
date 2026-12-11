@@ -8,6 +8,7 @@ import {
   closeBoard, moveOpenBoard, neighbourBoard, openBoard, parseOpenBoards, renameOpenBoard, type OpenBoard,
 } from "@/lib/board/openBoards";
 import type { Camera } from "./geometry";
+import { boardLinkPath } from "@/lib/board/boardLinks";
 
 /*
  * Board tabs: the boards someone has open, so they can go between them without going back to the boards list. Each person's
@@ -90,16 +91,17 @@ export function useOpenBoards(userId: string | null, board: { id: string; title:
     return () => window.removeEventListener("storage", onStorage);
   }, [key]);
 
-  const go = useCallback((id: string) => {
+  /** Goes to a board's tab: on the view it was left on, or on the item `at` (a frame) when given. */
+  const go = useCallback((id: string, at?: string) => {
     if (id === board.id) return;
-    session.set(TAB_SWITCH, id);
-    router.push(`/board/${id}`);
+    if (!at) session.set(TAB_SWITCH, id);
+    router.push(boardLinkPath({ id, frame: at }));
   }, [board.id, router]);
-  /** Opens a board in a new tab, right after this one. */
-  const openNew = useCallback((id: string) => {
-    if (read().some((b) => b.id === id)) return go(id);
+  /** Opens a board in a new tab, right after this one (on the item `at`, when given), or goes to its tab when it has one. */
+  const openNew = useCallback((id: string, at?: string) => {
+    if (read().some((b) => b.id === id)) return go(id, at);
     session.set(OPENED_FROM, board.id);
-    router.push(`/board/${id}`);
+    router.push(boardLinkPath({ id, frame: at }));
   }, [board.id, go, read, router]);
   const close = useCallback((id: string, fallback: string) => {
     const { list, goTo } = closeBoard(read(), id, board.id);

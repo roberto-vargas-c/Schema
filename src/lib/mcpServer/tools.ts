@@ -75,7 +75,11 @@ export function itemText(el: BoardElement, doc: Y.Doc): string {
       const m = el as import("@/lib/board/types").ModelElement;
       return `3D model: ${m.name}${m.layers?.length ? ` (layers: ${m.layers.slice(0, 40).join(", ")})` : ""}`;
     }
-    case "embed": { const e = el as EmbedElement; return [e.title, e.url].filter(Boolean).join(" "); }
+    case "embed": {
+      const e = el as EmbedElement;
+      if (e.board) return `link to another board (board_id: ${e.board.id}${e.board.frame ? `, frame: ${e.board.frame}` : ""})`;
+      return [e.title, e.url].filter(Boolean).join(" ");
+    }
     case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
     case "folder": { const f = el as FolderElement; return `${f.title} (${f.files.length} files)`; }
     case "gen": { const g = el as GenElement; return [`AI image node (${g.pictures?.length ?? 0} pictures)`, g.made || el.text].filter(Boolean).join(": "); }

@@ -5,7 +5,7 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
-  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd } from "lucide-react";
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2 } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
 import { useDarkMode } from "@/components/ThemeToggle";
@@ -22,7 +22,7 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, onOpenModel, pdf, embed, calendar, google, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, onOpenModel, pdf, embed, calendar, google, boardLink, onCopyFrameLink, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -41,6 +41,10 @@ export function PropertiesBar({
   embed?: { running: boolean; onRun: () => void; onStop: () => void; onCode?: () => void };
   /** A Google file is selected (open it, read a Sheets range as a table), or a table read from Google Sheets (open its spreadsheet, read it again). */
   google?: { onOpen: () => void; onTable?: () => void; onRefresh?: () => void; from?: string };
+  /** A board link is selected: open its board, or change which board (or frame) it opens. */
+  boardLink?: { onOpen: () => void; onChange?: () => void };
+  /** A frame is selected: copy a link that opens the board on it (pasted on another board, it becomes a board link). */
+  onCopyFrameLink?: () => void;
   members?: { id: string; name: string; color: string }[];
   /** The cell last clicked in a table: the one its row, column and cell colors go to. */
   tableCell?: TablePick | null;
@@ -649,6 +653,11 @@ export function PropertiesBar({
         {google.onRefresh && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={google.from ? tr("Read {range} from Google Sheets again", { range: google.from }) : tr("Refresh from Google Sheets")} onClick={google.onRefresh}><RefreshCw size={15} />{" "}{tr("Refresh")}</button>}
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Open in Google")} aria-label={tr("Open in Google")} onClick={google.onOpen}><ExternalLink size={16} /></button>
       </>}
+      {boardLink && <>
+        {boardLink.onChange && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Change which board or frame this link opens")} onClick={boardLink.onChange}><Waypoints size={15} />{" "}{tr("Change link")}</button>}
+        <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Open the linked board in a tab")} onClick={boardLink.onOpen}><ExternalLink size={15} />{" "}{tr("Open board")}</button>
+      </>}
+      {onCopyFrameLink && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Copy a link to this frame, to link it from another board")} aria-label={tr("Copy a link to this frame, to link it from another board")} onClick={onCopyFrameLink}><Link2 size={16} /></button>}
       {onDownload && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Download")} aria-label={tr("Download")} onClick={onDownload}><Download size={16} /></button>}
       <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Duplicate (Ctrl+D)")} onClick={onDuplicate}><Copy size={16} /></button>
       <button className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50" title={tr("Delete")} onClick={onDelete}><Trash2 size={16} /></button>

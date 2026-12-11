@@ -12,6 +12,7 @@ import { DB_MAX_BYTES, mediaBucket } from "@/lib/media";
 import { imageSize } from "@/lib/apps";
 import { fetchPublic, readLimited } from "@/lib/safeFetch";
 import { TEMPLATES } from "@/lib/board/templates";
+import { BOARD_LINK_SIZE, boardRefFromUrl } from "@/lib/board/boardLinks";
 import { flowchartElements, mindmapElements } from "@/components/board/aiLayout";
 import {
   makeElement, type BoardElement, type CardElement, type CardStatus, type EmbedElement, type ImageElement, type TableElement,
@@ -327,7 +328,7 @@ export const MORE_TOOLS: Tool[] = [
   {
     name: "add_link",
     title: "Add a link card",
-    description: "Adds a link card to a board. YouTube, Vimeo, Loom, Figma and Keystone links open inline on the board.",
+    description: "Adds a link card to a board. YouTube, Vimeo, Loom, Figma and Keystone links open inline on the board. A link to another Schema board (https://schematrace.app/board/<id>, with ?at=<frame id> for a frame) becomes a board link card that opens it.",
     inputSchema: {
       type: "object",
       properties: { ...boardIdProp, ...atProps, url: str("An https or http address"), title: str("Title shown on the card"), description: str("A line under the title") },
@@ -338,6 +339,13 @@ export const MORE_TOOLS: Tool[] = [
       const a = parse(LinkArgs, args);
       const u = new URL(a.url);
       if (u.protocol !== "https:" && u.protocol !== "http:") throw new ToolError("Only http and https links can go on a board.");
+      // A link to a Schema board becomes a board link card, which opens that board (or frame) in a tab.
+      const ref = boardRefFromUrl(u.toString(), process.env.APP_URL);
+      if (ref) {
+        const { width, height } = BOARD_LINK_SIZE;
+        const card = makeElement("embed", 0, 0, { width, height, url: "", stroke: "#0f8573", board: ref, author: author(caller) } as Partial<BoardElement>) as EmbedElement;
+        return add(caller, a.board_id, [card], "a link to another board", { link: "board" }, a);
+      }
       const e = makeElement("embed", 0, 0, { url: u.toString(), title: a.title, description: a.description, site: u.host, author: author(caller) } as Partial<BoardElement>) as EmbedElement;
       return add(caller, a.board_id, [e], `a link to ${u.host}`, { link: u.host }, a);
     },

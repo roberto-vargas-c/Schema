@@ -432,6 +432,11 @@ export interface EmbedElement extends BaseElement {
   live?: boolean;
   /** A Google file (Docs, Sheets, Slides, Forms, Drawings, a Drive file, a map): shown live in a frame under its title. See googleFiles.ts. */
   google?: import("./googleFiles").GoogleRef;
+  /**
+   * A link to another board of the studio (or a frame on it), opened in a tab. Only the board's id is kept here: its name,
+   * cover and drawing are fetched by whoever looks at it, so people who can't open that board see a locked card. See boardLinks.ts.
+   */
+  board?: import("./boardLinks").BoardRef;
 }
 
 /** An embed that runs on the board itself: an HTML embed, or another site's page shown live. */

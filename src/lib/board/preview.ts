@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { hiddenByCalendars, isDay } from "./calendar";
+import { boardRefOf } from "./boardLinks";
 import type { BoardElement, CalendarElement, CardElement, DocElement, EmbedElement, FolderElement, GenElement, ImageElement, PenElement, TableElement, WallElement } from "./types";
 
 /**
@@ -81,6 +82,9 @@ function slim(e: BoardElement): BoardElement | null {
     }
     case "embed": {
       const m = e as EmbedElement;
+      // A board link keeps which board it opens (id first: "Linked from" looks for it this way, see backlinkNeedle).
+      const ref = boardRefOf(m);
+      if (ref) return add({ url: "", board: { id: ref.id, ...(ref.frame ? { frame: ref.frame } : {}) } });
       return add({ url: "", title: cut(m.title, 60), site: cut(m.site, 40), ...(ownPicture(m.image) ? { image: m.image } : {}) });
     }
     case "video":
@@ -145,11 +149,14 @@ export function buildPreview(all: BoardElement[]): BoardPreview {
   for (const e of solid) { x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.width); y1 = Math.max(y1, e.y + e.height); }
   const side = solid.length ? Math.max(x1 - x0, y1 - y0, 1) : 1;
   const min = side * MIN_SHARE;
-  let keep = els.filter((e) => e.type === "connector" || e.type === "frame" || Math.max(Math.abs(e.width), Math.abs(e.height)) >= min);
-  if (keep.length > PREVIEW_MAX_ELEMENTS) {
+  // Board links are always kept, however small or many: the boards they open find them here ("Linked from").
+  const links = els.filter((e) => !!boardRefOf(e));
+  let keep = els.filter((e) => !boardRefOf(e) && (e.type === "connector" || e.type === "frame" || Math.max(Math.abs(e.width), Math.abs(e.height)) >= min));
+  if (keep.length + links.length > PREVIEW_MAX_ELEMENTS) {
     const area = (e: BoardElement) => (e.type === "connector" ? 0 : Math.abs(e.width * e.height));
-    keep = [...keep].sort((a, b) => area(b) - area(a)).slice(0, PREVIEW_MAX_ELEMENTS);
+    keep = [...keep].sort((a, b) => area(b) - area(a)).slice(0, Math.max(0, PREVIEW_MAX_ELEMENTS - links.length));
   }
+  keep = [...keep, ...links];
   const ids = new Set(keep.map((e) => e.id));
   const out: BoardElement[] = [];
   for (const e of keep.sort((a, b) => (a.z ?? 0) - (b.z ?? 0))) {

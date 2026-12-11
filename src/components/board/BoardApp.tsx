@@ -14,6 +14,9 @@ import { loadEmbedFile, useEmbedRuns } from "./embedRuns";
 import { EMBED_HEADER, liveUrlFor, looksLikeHtmlPage } from "@/lib/board/htmlEmbed";
 import { runsOnBoard } from "@/lib/board/types";
 import { GoogleEmbeds } from "./GoogleEmbeds";
+import { BOARD_LINK_SIZE, boardLinkPath, boardRefFromUrl, boardRefOf, isBoardId, type BoardRef } from "@/lib/board/boardLinks";
+import { linkedBoardInfo } from "./boardLinkCards";
+import { BoardLinkDialog, LinkedFromButton } from "./BoardLinks";
 import { GoogleDialog, SheetRangeDialog } from "./GoogleDialog";
 import { driveFileName, readSheetRange, type PickedFile, type SheetCells } from "./googleDriveClient";
 import { cleanGoogleTitle, GOOGLE_KINDS, googleFileFromUrl, googleOpenUrl } from "@/lib/board/googleFiles";
@@ -532,6 +535,14 @@ export function BoardApp(p: BoardAppProps) {
     const tryFit = () => {
       if (!canvasRef.current) return void setTimeout(tryFit, 50);
       fitted.current = true;
+      // Opened from a board link to one of its frames (`?at=<id>`): that frame, with its title.
+      const at = landingItem();
+      const target = at ? elementsRef.current.find((e) => e.id === at) : undefined;
+      if (target) {
+        takeTabCamera(p.boardId);
+        setCamera(canvasRef.current.cameraFor({ x: target.x, y: target.y - 34, width: target.width, height: target.height + 34 }, 48));
+        return;
+      }
       // Back on this board through its tab: the view it was left on.
       const back = takeTabCamera(p.boardId);
       // A first-timer's sample board opens on its "Start here" frame, the width of the screen, from the top.
@@ -1168,10 +1179,41 @@ export function BoardApp(p: BoardAppProps) {
     }
   };
 
+  // ── Board links ──
+  /** Puts a card on the board that opens another board (or a frame of it), at `at` or the middle of the view. */
+  const addBoardLink = useCallback((ref: BoardRef, at?: { x: number; y: number }) => {
+    const c = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const { width, height } = BOARD_LINK_SIZE;
+    const el = makeElement("embed", c.x - width / 2, c.y - height / 2, {
+      width, height, url: "", stroke: "#0f8573", board: ref.frame ? { id: ref.id, frame: ref.frame } : { id: ref.id },
+    } as Partial<BoardElement>) as EmbedElement;
+    api.add([el]);
+    setSelection([el.id]);
+    setTool("select");
+  }, [api, setSelection]);
+  /** Opens the board a link card points at: in a tab (members), on the frame it lands on. A link to this board flies to the frame. */
+  const openBoardLink = useCallback((ref: BoardRef) => {
+    if (ref.id === p.boardId) {
+      const f = ref.frame ? elementsRef.current.find((e) => e.id === ref.frame) : undefined;
+      if (f && canvasRef.current) flyTo(canvasRef.current.cameraFor({ x: f.x, y: f.y - 34, width: f.width, height: f.height + 34 }, 48));
+      return;
+    }
+    void linkedBoardInfo(ref).then((info) => {
+      if (info.locked) { setToast(tr("You don't have access to this board.")); return; }
+      if (tabsOn) openBoards.openNew(ref.id, ref.frame);
+      else window.location.assign(boardLinkPath(ref));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.boardId, flyTo, tabsOn, openBoards.openNew]);
+  const [boardLinkDialog, setBoardLinkDialog] = useState<{ el?: EmbedElement } | null>(null);
+
   const addEmbed = useCallback(async (rawUrl: string, at?: { x: number; y: number }) => {
     let url = rawUrl.trim();
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
     try { new URL(url); } catch { setError(tr("That doesn't look like a link")); return; }
+    // A link to a board of this site becomes a board link card.
+    const board = boardRefFromUrl(url, window.location.origin);
+    if (board) { addBoardLink(board, at); return; }
     // A Google Doc, Sheet, Slides deck, Form, Drawing, Drive file or map shows live.
     const google = googleFileFromUrl(url);
     if (google) { addGoogleFiles([{ ref: google, title: "", url }], at); return; }
@@ -1222,7 +1264,7 @@ export function BoardApp(p: BoardAppProps) {
       }
     } catch { /* keep the card as it is: the placeholder icon stays */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, setSelection, p.boardId, p.shareToken, embedRuns, addGoogleFiles]);
+  }, [api, setSelection, p.boardId, p.shareToken, embedRuns, addGoogleFiles, addBoardLink]);
 
   /** Saves an embed's code (a new file each time) and puts it on the board, or into the embed being edited. */
   const saveHtmlEmbed = useCallback(async (draft: EmbedDraft, editing?: EmbedElement) => {
@@ -2218,7 +2260,8 @@ export function BoardApp(p: BoardAppProps) {
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
         onOpenEmbed={(el) => {
-          if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
+          if (el.board) openBoardLink(el.board);
+          else if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
           // An HTML embed or a live page: double-click starts it (that is the person's go-ahead) and hands it the pointer.
           else if (runsOnBoard(el)) embedRuns.run(el);
           else if (embedUrlFor(el.url)) setViewing(el);
@@ -2385,6 +2428,7 @@ export function BoardApp(p: BoardAppProps) {
             </button>
           )}
           {tabsOn && <BoardTabsButton boards={openBoards} currentId={p.boardId} workspaceId={p.workspaceId!} fallback={boardsHome} />}
+          {tabsOn && <LinkedFromButton boardId={p.boardId} share={p.shareToken} onOpen={(id) => openBoards.openNew(id)} />}
           <span className={`mx-1 h-2 w-2 shrink-0 rounded-full ${status === "connected" ? "bg-emerald-500" : "bg-amber-400"}`}
             title={status === "connected" ? tr("Live") : tr("Reconnecting…")} />
           {!canEdit && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">{tr("View only")}</span>}
@@ -2475,7 +2519,7 @@ export function BoardApp(p: BoardAppProps) {
       </header>
 
       <Toolbar tool={tool} setTool={pickTool} canEdit={canEdit} canComment={!!p.user} onImage={() => fileRef.current?.click()} onModel={() => modelInputRef.current?.click()}
-        onEmbed={() => setEmbedDialog({ tab: "link" })} onGoogle={() => setGoogleDialog(true)} placingShape={placingShape} setPlacingShape={setPlacingShape}
+        onEmbed={() => setEmbedDialog({ tab: "link" })} onBoardLink={tabsOn ? () => setBoardLinkDialog({}) : undefined} onGoogle={() => setGoogleDialog(true)} placingShape={placingShape} setPlacingShape={setPlacingShape}
         shapeStyle={shapeStyle} setShapeStyle={setShapeStyle}
         tableSize={tableSize} setTableSize={setTableSize}
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
@@ -2576,6 +2620,14 @@ export function BoardApp(p: BoardAppProps) {
           onCode: selectedRunEmbed.html ? () => { void openEmbedCode(selectedRunEmbed); } : undefined,
         } : undefined}
         google={selectedGoogle}
+        boardLink={selected.length === 1 && boardRefOf(selected[0]) ? {
+          onOpen: () => openBoardLink(boardRefOf(selected[0])!),
+          onChange: tabsOn ? () => setBoardLinkDialog({ el: selected[0] as EmbedElement }) : undefined,
+        } : undefined}
+        onCopyFrameLink={member && selected.length === 1 && selected[0].type === "frame" && isBoardId(selected[0].id) ? () => {
+          const url = `${window.location.origin}${boardLinkPath({ id: p.boardId, frame: selected[0].id })}`;
+          navigator.clipboard?.writeText(url).then(() => setToast(tr("Link to this frame copied. Paste it on another board to link here.")), () => setError(tr("Couldn't copy the link")));
+        } : undefined}
         calendar={selectedCalendar ? { ...calendarActions(selectedCalendar, (patch) => changeCalendar(selectedCalendar, patch)), view: selectedCalendar.view, label: periodLabel(selectedCalendar), showsToday: inPeriod(selectedCalendar, today()), onOpen: () => setOpenCalendar(selectedCalendar.id) } : undefined}
         onDelete={() => { api.remove(selection); setSelection([]); }} />}
 
@@ -2815,6 +2867,14 @@ export function BoardApp(p: BoardAppProps) {
       })()}
       {googleDialog && <GoogleDialog signedIn={!!p.user} onAdd={(files) => addGoogleFiles(files)} onClose={() => setGoogleDialog(false)} />}
       {sheetFor && <SheetRangeDialog sheet={sheetFor.google!} title={sheetFor.title ?? ""} onCells={(c) => addSheetTable(sheetFor, c)} onClose={() => setSheetFor(null)} />}
+      {boardLinkDialog && tabsOn && (
+        <BoardLinkDialog workspaceId={p.workspaceId!} currentId={p.boardId} initial={boardLinkDialog.el?.board} onClose={() => setBoardLinkDialog(null)}
+          onPick={(ref) => {
+            const el = boardLinkDialog.el;
+            if (el && api.get(el.id)) api.update(el.id, { board: ref } as Partial<BoardElement>);
+            else addBoardLink(ref);
+          }} />
+      )}
       {embedDialog && (
         <HtmlEmbedDialog key={embedDialog.el?.id ?? "new"} tab={embedDialog.tab} initial={embedDialog.draft} editing={!!embedDialog.el} readOnly={!canEdit}
           ai={!!p.ai && !!p.user} boardId={p.boardId} q={q} origin={embedOrigin} dark={dark} by={embedDialog.by}
@@ -3032,4 +3092,18 @@ function useIsPhone() {
     return () => mq.removeEventListener("change", upd);
   }, []);
   return phone;
+}
+
+/**
+ * The item a board link opened this board on (`?at=<id>`, see boardLinks.ts), taken out of the address so reloading later opens
+ * the board as usual. Null when there is none.
+ */
+function landingItem(): string | null {
+  if (typeof window === "undefined") return null;
+  const u = new URL(window.location.href);
+  const at = u.searchParams.get("at");
+  if (!at) return null;
+  u.searchParams.delete("at");
+  try { window.history.replaceState(window.history.state, "", `${u.pathname}${u.search}${u.hash}`); } catch { /* keep it */ }
+  return isBoardId(at) ? at : null;
 }

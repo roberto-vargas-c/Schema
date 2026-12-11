@@ -286,6 +286,16 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
     }
     case "embed": {
       const m = el as EmbedElement;
+      // A board link: its name isn't kept on the board (see boardLinks.ts), so a card with the link mark.
+      if (m.board) {
+        const s = Math.min(40, el.width * 0.25, el.height * 0.25);
+        return (
+          <g>
+            <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={12} fill={P.paper} stroke="#0f8573" strokeWidth={2} />
+            <rect x={el.x + 12} y={el.y + el.height - 12 - s} width={s} height={s} rx={s * 0.25} fill="#0f8573" />
+          </g>
+        );
+      }
       const pic = m.image ? Math.min(el.height, el.width * 0.35) : 0;
       return (
         <g>

@@ -27,6 +27,8 @@ import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/
 import { genBusy, genLayout, shownPicture } from "@/lib/board/gen";
 import { modelCaption } from "@/lib/board/models";
 import { tr, trn } from "@/lib/i18n";
+import { BOARD_LINK_BAR, boardLinkLabel } from "@/lib/board/boardLinks";
+import { useLinkedBoard } from "./boardLinkCards";
 import { stickyAuthorLabel } from "./stickyAuthor";
 
 function useImage(src: string) {
@@ -1091,10 +1093,61 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
 
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
 function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  if (e.board) return <BoardLinkCard el={e} P={P} />;
   if (e.google) return <GoogleCard el={e} P={P} />;
   if (e.meta?.movie) return <MovieCard el={e} movie={e.meta.movie} P={P} />;
   if (e.html?.key || e.live) return <RunCard el={e} P={P} />;
   return <LinkCard el={e} P={P} />;
+}
+
+const LINK_ACCENT = "#0f8573";
+/** Lucide's "layout-dashboard" (a board), drawn 24 units wide. */
+const BOARD_ICON = "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z";
+/** Lucide's "lock". */
+const LOCK_ICON = "M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4";
+
+/**
+ * A link to another board (boardLinks.ts): a picture of that board (its cover, or a drawing of it or of the frame it opens on)
+ * over a bar with its name. What it shows is fetched for whoever looks at it: a board they can't open is a locked card with no
+ * name. Exports and previews of this board draw what the person exporting sees.
+ */
+function BoardLinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  const dark = P === SURFACE.dark;
+  const { info, picture } = useLinkedBoard(e.board ?? null, dark);
+  const locked = !!info?.locked;
+  const { title, sub } = boardLinkLabel(info, tr("Untitled board"));
+  const bar = Math.min(BOARD_LINK_BAR, e.height);
+  const body = { x: 8, y: 8, width: Math.max(0, e.width - 16), height: Math.max(0, e.height - bar - 8) };
+  const icon = Math.min(56, body.width * 0.3, body.height * 0.45);
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill={P.paper} stroke={locked ? P.rule : e.stroke} cornerRadius={12}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.1} shadowBlur={12} shadowOffsetY={4} />
+      {body.height > 8 && (
+        <Group {...body} listening={false} clipFunc={(ctx) => { ctx.beginPath(); ctx.roundRect(0, 0, body.width, body.height, 8); ctx.closePath(); }}>
+          <Rect width={body.width} height={body.height} fill={P.header} />
+          {picture && !locked
+            ? <KImage image={picture} crop={coverCrop(picture, body.width, body.height)} width={body.width} height={body.height} />
+            : icon >= 12 && (
+              <Path x={body.width / 2 - icon / 2} y={body.height / 2 - icon / 2 - (locked ? 10 : 0)} data={locked ? LOCK_ICON : BOARD_ICON} scaleX={icon / 24} scaleY={icon / 24}
+                stroke={P.faint} strokeWidth={1.6} lineJoin="round" lineCap="round" />
+            )}
+          {locked && body.height > icon + 40 && (
+            <Text y={body.height / 2 + icon / 2} width={body.width} align="center" text={tr("You don't have access to this board.")} fontSize={13} fill={P.muted}
+              wrap="word" padding={6} />
+          )}
+        </Group>
+      )}
+      <Group x={12} y={e.height - bar} listening={false}>
+        <Rect y={bar / 2 - 13} width={26} height={26} cornerRadius={7} fill={locked ? P.rule : LINK_ACCENT} />
+        <Path x={5} y={bar / 2 - 8} data={locked ? LOCK_ICON : BOARD_ICON} scaleX={16 / 24} scaleY={16 / 24} stroke="#ffffff" strokeWidth={2.2} lineJoin="round" lineCap="round" />
+        <Text x={36} y={sub ? bar / 2 - 17 : 0} height={sub ? 18 : bar} width={Math.max(0, e.width - 76)} verticalAlign="middle"
+          text={locked ? tr("Locked board") : info ? title : tr("Loading…")} fontSize={15} fontStyle="600" fill={locked ? P.muted : P.ink} wrap="none" ellipsis />
+        {sub && <Text x={36} y={bar / 2 + 2} height={16} width={Math.max(0, e.width - 76)} text={sub} fontSize={12} fill={P.muted} wrap="none" ellipsis />}
+        {!locked && <Text x={e.width - 46} y={0} width={22} height={bar} align="center" verticalAlign="middle" text="↗" fontSize={16} fill={P.faint} />}
+      </Group>
+    </>
+  );
 }
 
 /**
