@@ -2,9 +2,13 @@
 
 import type { BoardElement, EmbedElement, FolderElement, GenElement, FolderFile, ImageElement, ModelElement, VideoElement } from "@/lib/board/types";
 import { tr } from "@/lib/i18n";
+import { cropRect, exportName, exportSize, pdfPageSize, IMAGE_FORMATS, type ImageExport } from "@/lib/board/imageExport";
+
+/** How a picture is shown on the board, so a converted copy looks the same: its crop and mirroring. */
+type Look = { crop?: ImageElement["crop"]; flipX?: boolean; flipY?: boolean };
 
 /** Something in the selection that can be saved as a file: a stored file, a PDF rebuilt from its pages, or a folder as a .zip. */
-export type Download = { url: string; name: string } | { pages: ImageElement[]; name: string } | { zip: FolderFile[]; name: string };
+export type Download = { url: string; name: string; /** A picture, which can be saved in another format. */ picture?: Look } | { pages: ImageElement[]; name: string } | { zip: FolderFile[]; name: string };
 
 const ASSET = /^\/api\/assets\/([0-9a-f]+)/;
 const isPage = (e: BoardElement): e is ImageElement => e.type === "image" && !!(e as ImageElement).plan?.page;
@@ -29,10 +33,10 @@ export function downloadsFor(selected: BoardElement[], all: BoardElement[]): Dow
       }
     } else if (el.type === "image") {
       const img = el as ImageElement;
-      if (img.src) out.push({ url: img.src, name: img.plan?.name || "image" });
+      if (img.src) out.push({ url: img.src, name: img.plan?.name || "image", picture: { crop: img.crop, flipX: img.flipX, flipY: img.flipY } });
     } else if (el.type === "gen") {
       // every picture the node has made
-      (el as GenElement).pictures?.forEach((g, i) => out.push({ url: g.src, name: `ai-image-${i + 1}` }));
+      (el as GenElement).pictures?.forEach((g, i) => out.push({ url: g.src, name: `ai-image-${i + 1}`, picture: {} }));
     } else if (el.type === "video") {
       const v = el as VideoElement;
       if (v.src) out.push({ url: v.src, name: v.name || "video" });
@@ -59,8 +63,36 @@ export function downloadUrl(url: string, name: string, boardId: string, shareTok
   return `/api/assets/${m[1]}?${q}`;
 }
 
-/** Saves each download in turn (spaced out so the browser doesn't drop any). */
-export async function runDownloads(items: Download[], boardId: string, shareToken: string | null, onProgress?: (msg: string) => void) {
+/** Whether there are pictures among the downloads (they can be saved in another format). */
+export const hasPictures = (items: Download[]) => items.some((d) => "url" in d && !!d.picture);
+
+/** The picture formats this browser can write (PNG and JPG always; WebP and AVIF depend on the browser). */
+export function writableFormats(): Set<string> {
+  const out = new Set(["original", "png", "jpeg", "pdf"]);
+  if (typeof document === "undefined") return out;
+  const c = document.createElement("canvas");
+  c.width = c.height = 1;
+  for (const f of ["webp", "avif"]) if (c.toDataURL(`image/${f}`).startsWith(`data:image/${f}`)) out.add(f);
+  return out;
+}
+
+/** Saves each download in turn (spaced out so the browser doesn't drop any). Pictures are converted when `as` names a format. */
+export async function runDownloads(items: Download[], boardId: string, shareToken: string | null, onProgress?: (msg: string) => void, as?: ImageExport) {
+  if (as && as.format !== "original") {
+    const pictures = items.filter((d): d is Extract<Download, { url: string }> => "url" in d && !!d.picture);
+    items = items.filter((d) => !("url" in d && d.picture));
+    if (as.format === "pdf") await savePicturesAsPdf(pictures, boardId, shareToken, as, onProgress);
+    else for (const [i, d] of pictures.entries()) {
+      if (i) await new Promise((r) => setTimeout(r, 400));
+      onProgress?.(pictures.length > 1 ? tr("Converting {v1} of {length}…", { v1: i + 1, length: pictures.length }) : tr("Converting {name}…", { name: d.name }));
+      const canvas = await drawPicture(d, boardId, shareToken, as);
+      const f = IMAGE_FORMATS.find((x) => x.id === as.format)!;
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, f.mime, as.quality));
+      if (!blob || blob.type !== f.mime) throw new Error(tr("This browser can't save pictures as {format}.", { format: f.label }));
+      saveBlob(blob, exportName(d.name, as.format));
+    }
+    if (pictures.length && items.length) await new Promise((r) => setTimeout(r, 400));
+  }
   for (const [i, d] of items.entries()) {
     if (i) await new Promise((r) => setTimeout(r, 400));
     if ("url" in d) {
@@ -110,6 +142,69 @@ export async function saveZip(files: FolderFile[], name: string, boardId: string
   save(href, name);
   onProgress?.(tr("{name} is downloading.", { name }));
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+function saveBlob(blob: Blob, name: string) {
+  const href = URL.createObjectURL(blob);
+  save(href, name);
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+/** The bytes of a picture on the board: board files go through the asset route, which checks the person may download them. */
+async function pictureBlob(d: { url: string; name: string }, boardId: string, shareToken: string | null): Promise<Blob> {
+  const href = ASSET.test(d.url) ? downloadUrl(d.url, d.name, boardId, shareToken) : d.url;
+  let res: Response;
+  try {
+    res = await fetch(href);
+  } catch {
+    throw new Error(tr("Couldn't convert {name}. Download the original file instead.", { name: d.name }));
+  }
+  if (res.status === 403) throw new Error(tr("Only editors can download files from this board."));
+  if (!res.ok) throw new Error(`Couldn't download ${d.name}.`);
+  return res.blob();
+}
+
+/** Draws a picture as it shows on the board (cropped and mirrored), at the chosen size. JPG and PDF get a white ground. */
+async function drawPicture(d: { url: string; name: string; picture?: Look }, boardId: string, shareToken: string | null, as: ImageExport): Promise<HTMLCanvasElement> {
+  const blob = await pictureBlob(d, boardId, shareToken);
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = new window.Image();
+    await new Promise((r, j) => { img.onload = r; img.onerror = () => j(new Error(tr("Couldn't read {name} as a picture.", { name: d.name }))); img.src = src; });
+    // An SVG without a size of its own reports 0: draw it at a sensible size instead.
+    const nw = img.naturalWidth || 2048, nh = img.naturalHeight || 2048;
+    const part = cropRect(nw, nh, d.picture?.crop);
+    const size = exportSize(part.width, part.height, as.maxSide);
+    const canvas = document.createElement("canvas");
+    canvas.width = size.width; canvas.height = size.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error(tr("This picture is too large to convert here."));
+    if (as.format === "jpeg" || as.format === "pdf") { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, size.width, size.height); }
+    ctx.imageSmoothingQuality = "high";
+    ctx.translate(d.picture?.flipX ? size.width : 0, d.picture?.flipY ? size.height : 0);
+    ctx.scale(d.picture?.flipX ? -1 : 1, d.picture?.flipY ? -1 : 1);
+    ctx.drawImage(img, part.x, part.y, part.width, part.height, 0, 0, size.width, size.height);
+    return canvas;
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
+/** Puts the pictures in one PDF, a page each, named after the picture when there is only one. */
+async function savePicturesAsPdf(pictures: { url: string; name: string; picture?: Look }[], boardId: string, shareToken: string | null, as: ImageExport, onProgress?: (msg: string) => void) {
+  if (!pictures.length) return;
+  const { jsPDF } = await import("jspdf");
+  let pdf: InstanceType<typeof jsPDF> | null = null;
+  for (const [i, d] of pictures.entries()) {
+    onProgress?.(pictures.length > 1 ? tr("Converting {v1} of {length}…", { v1: i + 1, length: pictures.length }) : tr("Converting {name}…", { name: d.name }));
+    const canvas = await drawPicture(d, boardId, shareToken, as);
+    const page = pdfPageSize(canvas.width, canvas.height);
+    const orientation = page.width > page.height ? "landscape" : "portrait";
+    if (!pdf) pdf = new jsPDF({ unit: "pt", format: [page.width, page.height], orientation, compress: true });
+    else pdf.addPage([page.width, page.height], orientation);
+    pdf.addImage(canvas.toDataURL("image/jpeg", as.quality), "JPEG", 0, 0, page.width, page.height, undefined, "FAST");
+  }
+  saveBlob(pdf!.output("blob"), pictures.length === 1 ? exportName(pictures[0].name, "pdf") : tr("Pictures") + ".pdf");
 }
 
 function save(href: string, name: string) {
