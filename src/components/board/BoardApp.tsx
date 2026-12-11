@@ -85,7 +85,8 @@ import { DARK_BOARD } from "@/lib/board/darkMode";
 import { StickerPicker, STICKER_DRAG_TYPE, type StickerPick } from "./StickerPicker";
 import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
-import { downloadsFor, runDownloads, saveZip } from "./downloads";
+import { downloadsFor, hasPictures, runDownloads, saveZip } from "./downloads";
+import type { ImageExport } from "@/lib/board/imageExport";
 import { PdfViewer } from "./PdfViewer";
 import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
 import { FolderPanel } from "./FolderPanel";
@@ -566,18 +567,19 @@ export function BoardApp(p: BoardAppProps) {
   const runEmbeds = useMemo(() => elements.filter(runsOnBoard) as EmbedElement[], [elements]);
   const embedRuns = useEmbedRuns(runEmbeds);
   const embedOrigin = p.embedOrigin ?? "";
-  /** Saves the files behind the given elements (images, videos, PDFs, uploaded files). Editors only; the server checks too. */
-  const downloadSelection = async (els: BoardElement[]) => {
+  /** Saves the files behind the given elements (images, videos, PDFs, uploaded files), pictures in the format `as` names. Editors only; the server checks too. */
+  const downloadSelection = async (els: BoardElement[], as?: ImageExport) => {
     if (!canEdit) return;
     const items = downloadsFor(els, elements);
     if (!items.length) { setToast(tr("Nothing to download in the selection.")); return; }
     try {
       setToast(items.length > 1 ? tr("Downloading {length} files…", { length: items.length }) : tr("Downloading…"));
-      await runDownloads(items, p.boardId, p.shareToken, setToast);
+      await runDownloads(items, p.boardId, p.shareToken, setToast, as);
     } catch (e) {
       setError(e instanceof Error ? e.message : tr("Download failed"));
     }
   };
+  const selectedDownloads = useMemo(() => downloadsFor(selected, elements), [selected, elements]);
 
   // ── Architecture: scale, units, plan import ──
   const unit: Unit = session.unit ?? "m";
@@ -2568,7 +2570,8 @@ export function BoardApp(p: BoardAppProps) {
         onAiCluster={p.ai ? clusterByTheme : undefined}
         onSelect={setSelection}
         onOpenModel={selected.length === 1 && selected[0].type === "model" ? () => openModel(selected[0] as ModelElement, true) : undefined}
-        onDownload={downloadsFor(selected, elements).length ? () => downloadSelection(selected) : undefined}
+        onDownload={selectedDownloads.length ? (as) => downloadSelection(selected, as) : undefined}
+        downloadPictures={hasPictures(selectedDownloads)}
         pdf={selectedPdf}
         embed={selectedRunEmbed ? {
           running: embedRuns.isRunning(selectedRunEmbed),

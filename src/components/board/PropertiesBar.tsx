@@ -15,6 +15,8 @@ import { ColorWheel } from "./ColorWheel";
 import { copyText, useBoardColors } from "./boardColors";
 import { hexText, rgbOf, rgbText, swatchPatch } from "@/lib/board/palette";
 import { QUALITIES, type Quality } from "./imageQuality";
+import { writableFormats } from "./downloads";
+import { EXPORT_QUALITIES, EXPORT_SIZES, IMAGE_FORMATS, parseExport, usesQuality, type ImageExport, type ImageFormat } from "@/lib/board/imageExport";
 import { CARD_STATUS } from "./ElementNode";
 import type { BoardApi } from "./useBoard";
 import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
@@ -22,7 +24,7 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, onOpenModel, pdf, embed, calendar, google, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, embed, calendar, google, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -31,8 +33,10 @@ export function PropertiesBar({
   onAiCluster?: () => void;
   /** Replaces the selection (used by the type filter). */
   onSelect?: (ids: string[]) => void;
-  /** Saves the selected images, videos, PDFs and files; missing when there's nothing to save. */
-  onDownload?: () => void;
+  /** Saves the selected images, videos, PDFs and files, pictures in the format given; missing when there's nothing to save. */
+  onDownload?: (as?: ImageExport) => void;
+  /** The selection has pictures, so the download button offers file formats. */
+  downloadPictures?: boolean;
   /** A 3D model is selected: open it to turn it. */
   onOpenModel?: () => void;
   /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
@@ -649,7 +653,11 @@ export function PropertiesBar({
         {google.onRefresh && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={google.from ? tr("Read {range} from Google Sheets again", { range: google.from }) : tr("Refresh from Google Sheets")} onClick={google.onRefresh}><RefreshCw size={15} />{" "}{tr("Refresh")}</button>}
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Open in Google")} aria-label={tr("Open in Google")} onClick={google.onOpen}><ExternalLink size={16} /></button>
       </>}
-      {onDownload && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Download")} aria-label={tr("Download")} onClick={onDownload}><Download size={16} /></button>}
+      {onDownload && (downloadPictures
+        ? <Drop id="download" open={open} setOpen={setOpen} title={tr("Download: choose a file format")} trigger={<Download size={16} />}>
+            <DownloadMenu item={item} label={label} onDownload={(as) => { setOpen(null); onDownload(as); }} />
+          </Drop>
+        : <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Download")} aria-label={tr("Download")} onClick={() => onDownload()}><Download size={16} /></button>)}
       <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Duplicate (Ctrl+D)")} onClick={onDuplicate}><Copy size={16} /></button>
       <button className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50" title={tr("Delete")} onClick={onDelete}><Trash2 size={16} /></button>
     </div>
@@ -679,6 +687,49 @@ const TYPE_NAMES: Partial<Record<BoardElement["type"], string>> = {
 const CONNECTOR_PATHS: Record<ConnectorStyle, string> = { straight: "M4 18 L18 4", curved: "M4 18 C12 18 10 4 18 4", elbow: "M4 18 L11 18 L11 4 L18 4" };
 
 /** A button in the selection bar that opens a small panel underneath it. */
+const EXPORT_KEY = "schema:imageExport";
+
+/** The download menu for pictures: a file format to click, with the size and quality the converted files get. Remembers the last choice. */
+function DownloadMenu({ item, label, onDownload }: { item: string; label: (t: string) => React.ReactNode; onDownload: (as: ImageExport) => void }) {
+  const [choice, setChoiceRaw] = useState<ImageExport>(() => parseExport(typeof localStorage === "undefined" ? null : localStorage.getItem(EXPORT_KEY)));
+  const [formats] = useState(writableFormats);
+  const setChoice = (patch: Partial<ImageExport>) => {
+    const next = { ...choice, ...patch };
+    setChoiceRaw(next);
+    try { localStorage.setItem(EXPORT_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  };
+  const pick = (format: ImageFormat) => { setChoice({ format }); onDownload({ ...choice, format }); };
+  return (
+    <div className="w-72 p-1">
+      {label(tr("Download as"))}
+      {IMAGE_FORMATS.filter((f) => formats.has(f.id)).map((f) => (
+        <button key={f.id} className={item} title={tr(f.hint)} onClick={() => pick(f.id)}>
+          <span className="w-4 shrink-0">{choice.format === f.id && <Check size={14} />}</span>
+          <span className="flex min-w-0 flex-col">
+            <span>{tr(f.label)}</span>
+            <span className="truncate text-[11px] text-slate-400">{tr(f.hint)}</span>
+          </span>
+        </button>
+      ))}
+      <div className="mt-1 border-t border-slate-100 pt-1">
+        {label(tr("Size"))}
+        <select className="input mx-2 w-[calc(100%-1rem)] py-1 text-sm" title={tr("Longest side of converted pictures; smaller pictures keep their size")}
+          value={choice.maxSide} onChange={(e) => setChoice({ maxSide: Number(e.target.value) })}>
+          {EXPORT_SIZES.map((s) => <option key={s.value} value={s.value}>{tr(s.label)}</option>)}
+        </select>
+        {label(tr("Quality"))}
+        <select className="input mx-2 w-[calc(100%-1rem)] py-1 text-sm" title={tr("For JPG, WebP, AVIF and PDF")}
+          value={choice.quality} onChange={(e) => setChoice({ quality: Number(e.target.value) })}>
+          {EXPORT_QUALITIES.map((q) => <option key={q.value} value={q.value}>{tr(q.label)}</option>)}
+        </select>
+        <p className="px-2 pb-1 pt-1.5 text-[11px] leading-snug text-slate-400">
+          {usesQuality(choice.format) || choice.format === "png" ? tr("Converted pictures keep their crop and mirroring.") : tr("Size and quality apply to the converted formats.")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function Drop({ id, open, setOpen, title, trigger, keepFocus, children }: {
   id: string; open: string | null; setOpen: (v: string | null) => void; title: string; trigger: React.ReactNode; children: React.ReactNode;
   /** Opening it leaves the text field you're typing in as it is. */
