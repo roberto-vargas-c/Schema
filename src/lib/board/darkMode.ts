@@ -1,4 +1,5 @@
 import type { BoardElement, ImageElement } from "./types";
+import { tableDesign } from "./tableStyles";
 
 /**
  * Dark mode for the board. Nothing here changes what is saved: the board keeps its light colors, and these functions only
@@ -132,7 +133,8 @@ export function forDark(el: BoardElement): BoardElement {
     stroke = el.stroke === el.fill ? fill : darkOutline(el.stroke);
   } else if (el.type === "table" || el.type === "card" || el.type === "doc" || el.type === "embed") {
     // Drawn on the dark surface by ElementNode; only the outline (a card's accent stays) needs to follow.
-    if (el.type !== "card") stroke = darkOutline(el.stroke);
+    // A table look with its own dark paper keeps its lines too.
+    if (el.type !== "card" && !(el.type === "table" && tableDesign((el as { style?: string }).style).fixed)) stroke = darkOutline(el.stroke);
   }
   return fill === el.fill && stroke === el.stroke && textColor === el.textColor ? el : { ...el, fill, stroke, textColor };
 }

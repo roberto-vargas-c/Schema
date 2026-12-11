@@ -1,5 +1,5 @@
 import type { TableElement, TextStyle } from "./types";
-import { withPaint, type TableColors, type TablePaint } from "./table";
+import { cellBold, withPaint, type TableColors, type TablePaint } from "./table";
 
 // Several cells of a table picked at once: the block between the cell first clicked and the one dragged or Shift-clicked to.
 // What is done to a block (color, text style, alignment, clearing, copy and paste) is worked out here.
@@ -42,14 +42,14 @@ export function movePick(pick: TablePick, dr: number, dc: number, extend: boolea
   return { id: pick.id, r, c, r2: r, c2: c };
 }
 
-type Styled = Pick<TableElement, "header" | "cellStyles" | "bold" | "italic" | "underline" | "strike" | "align">;
-/** What a cell without a style of its own is drawn as: the table's style, bold in the header row, aligned left. */
-function tableStyle(t: Styled, r: number): Required<CellStyle> {
-  return { bold: !!t.bold || (t.header && r === 0), italic: !!t.italic, underline: !!t.underline, strike: !!t.strike, align: t.align ?? "left" };
+type Styled = Pick<TableElement, "header" | "style" | "cellStyles" | "bold" | "italic" | "underline" | "strike" | "align">;
+/** What a cell without a style of its own is drawn as: the table's style, bold in the header row (and the first column in looks that set it apart), aligned left. */
+function tableStyle(t: Styled, r: number, c: number): Required<CellStyle> {
+  return { bold: !!t.bold || cellBold(t, r, c), italic: !!t.italic, underline: !!t.underline, strike: !!t.strike, align: t.align ?? "left" };
 }
 /** The style a cell is drawn with: its own where it has one, the table's for the rest. */
 export function cellStyle(t: Styled, r: number, c: number): Required<CellStyle> {
-  return { ...tableStyle(t, r), ...t.cellStyles?.[key(r, c)] };
+  return { ...tableStyle(t, r, c), ...t.cellStyles?.[key(r, c)] };
 }
 
 /**
@@ -59,7 +59,7 @@ export function cellStyle(t: Styled, r: number, c: number): Required<CellStyle> 
 export function withCellStyles(t: Styled, g: CellRange, patch: CellStyle): Record<string, CellStyle> | undefined {
   const next: Record<string, CellStyle> = { ...t.cellStyles };
   for (const [r, c] of rangeCells(g)) {
-    const base = tableStyle(t, r), merged: CellStyle = { ...next[key(r, c)], ...patch };
+    const base = tableStyle(t, r, c), merged: CellStyle = { ...next[key(r, c)], ...patch };
     for (const k of Object.keys(merged) as (keyof CellStyle)[]) if (merged[k] === undefined || merged[k] === base[k]) delete merged[k];
     if (Object.keys(merged).length) next[key(r, c)] = merged; else delete next[key(r, c)];
   }

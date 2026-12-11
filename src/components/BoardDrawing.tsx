@@ -11,7 +11,7 @@ import {
   fontFamily, textStyleCss, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
-import { cellLines, drawnPaint, tableGrid } from "@/lib/board/table";
+import { cellLines, drawnPaint, tableGrid, tableLook } from "@/lib/board/table";
 import { cellStyle } from "@/lib/board/tableCells";
 import { tr } from "@/lib/i18n";
 
@@ -203,16 +203,17 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       const { xs, ys } = tableGrid(t);
       const rh = ys[1] ?? el.height;
       const fs = Math.min(el.fontSize ?? 14, rh * 0.6);
+      const look = tableLook(t, P === SURFACE.dark);
       return (
         <g>
-          <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={P.paper} stroke={P.faint} strokeWidth={2} />
-          {t.header && <rect x={el.x} y={el.y} width={el.width} height={rh} fill={P.header} />}
+          <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={P.paper} stroke={look.frame ? P.faint : "none"} strokeWidth={2} />
+          {t.header && !look.bareHeader && <rect x={el.x} y={el.y} width={el.width} height={rh} fill={P.header} />}
           {t.cells.map((row, r) => row.map((_, c) => {
             const f = drawnPaint(t, r, c, P === SURFACE.dark).fill;
             return f ? <rect key={`f${r}-${c}`} x={el.x + xs[c]} y={el.y + ys[r]} width={xs[c + 1] - xs[c]} height={ys[r + 1] - ys[r]} fill={f} /> : null;
           }))}
-          {ys.slice(1, -1).map((y, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + y} y2={el.y + y} stroke={P.rule} strokeWidth={1.5} />)}
-          {xs.slice(1, -1).map((x, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + x} x2={el.x + x} stroke={P.rule} strokeWidth={1.5} />)}
+          {look.grid !== "none" && ys.slice(1, -1).map((y, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + y} y2={el.y + y} stroke={P.rule} strokeWidth={1.5} />)}
+          {look.grid === "all" && xs.slice(1, -1).map((x, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + x} x2={el.x + x} stroke={P.rule} strokeWidth={1.5} />)}
           {t.cells.map((row, r) => row.map((cell, c) => {
             if (!cell) return null;
             const cw = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r], st = cellStyle(t, r, c), a = st.align;
