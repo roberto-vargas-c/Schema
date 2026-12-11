@@ -48,6 +48,7 @@ import {
   arrowSize,
 } from "@/lib/board/types";
 import { changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
+import { CELLS_CLIP, cellStyle, cellsToText, clearCells, copyCells, movePick, pasteCells, pickRange, readCellsClip, textToCells, toggleCellStyle, withCellStyles, type TablePick } from "@/lib/board/tableCells";
 import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
@@ -217,8 +218,8 @@ type Props = {
   /** Double-click on a site map: go inside it to pan, zoom or restyle it. */
   onOpenSiteMap?: (el: ImageElement) => void;
   /** The cell last clicked in a table (outlined while the table is selected), and a click picking another one. */
-  tableCell?: { id: string; r: number; c: number } | null;
-  onTableCell?: (cell: { id: string; r: number; c: number }) => void;
+  tableCell?: TablePick | null;
+  onTableCell?: (cell: TablePick) => void;
   /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
   onOpenPdf?: (el: ImageElement) => boolean;
   onComment: (p: { x: number; y: number }) => void;
@@ -274,7 +275,9 @@ type Gesture =
    * A line of a table being dragged: the line after column `index` (`axis` "col") or under row `index` ("row").
    * `shares` and `height` are what the table shows now; they are saved on release.
    */
-  | { kind: "tableLine"; id: string; axis: "col" | "row"; index: number; start: number; shares: number[]; height: number; moved: boolean };
+  | { kind: "tableLine"; id: string; axis: "col" | "row"; index: number; start: number; shares: number[]; height: number; moved: boolean }
+  /** Cells of a table being picked by dragging from cell (r, c). */
+  | { kind: "cells"; id: string; r: number; c: number };
 
 export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref) {
   const { elements: allElements, api, peers, canEdit, tool, setTool, selection, setSelection, camera, setCamera, penColor, onComment, overlay,
@@ -1128,7 +1131,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (e.shiftKey && !mod && !e.altKey && e.code === "Digit1") { e.preventDefault(); vk.fitContent(true); return; }
       if (e.key === "Escape") { props.onCancelPlace?.(); setGesture(null); setSelection([]); setTool("select"); return; }
       if (e.key === "Enter" && finishAreaRef.current()) return;
-      if (mod && e.key.toLowerCase() === "a") { e.preventDefault(); setSelection(elements.map((x) => x.id)); return; }
+      if (mod && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        // With cells of a table picked, all of its cells; otherwise everything on the board.
+        const picked = cellPick();
+        if (picked) props.onTableCell?.({ id: picked.t.id, r: 0, c: 0, r2: picked.t.cells.length - 1, c2: (picked.t.cells[0]?.length ?? 1) - 1 });
+        else setSelection(elements.map((x) => x.id));
+        return;
+      }
       if (!canEdit) return;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) api.redo(); else api.undo(); return; }
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); api.redo(); return; }
@@ -1137,6 +1147,27 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         addTopic(byId.get(selection[0]) as TopicElement, e.key === "Tab" ? "child" : "sibling");
         return;
       }
+      // With cells of a table picked, the keys work on them: styles, Delete to empty them, arrows to move the pick
+      // (Shift to stretch it) and Enter to type in the first one.
+      const cells = cellPick();
+      const cellStyleKey = cells && textStyleKey(e);
+      if (cells && cellStyleKey) {
+        e.preventDefault();
+        api.update(cells.t.id, { cellStyles: withCellStyles(cells.t, cells.range, toggleCellStyle(cells.t, cells.range, cellStyleKey)) ?? null } as unknown as Partial<BoardElement>);
+        return;
+      }
+      if (cells && (e.key === "Delete" || e.key === "Backspace")) {
+        e.preventDefault();
+        const next = clearCells(cells.t.cells, cells.range);
+        if (next.some((row, r) => row.some((v, c) => v !== cells.t.cells[r][c]))) api.update(cells.t.id, { cells: next } as Partial<BoardElement>);
+        return;
+      }
+      if (cells && e.key.startsWith("Arrow") && !mod && !e.altKey) {
+        e.preventDefault();
+        props.onTableCell?.(movePick(cells.pick, e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0, e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0, e.shiftKey, cells.t));
+        return;
+      }
+      if (cells && e.key === "Enter" && !mod && !cells.t.rotation) { e.preventDefault(); setEditingCell([cells.pick.r, cells.pick.c]); setEditingId(cells.t.id); return; }
       const styleKey = textStyleKey(e);
       if (styleKey) {
         const texts = selection.map((id) => byId.get(id)).filter((x): x is BoardElement => !!x && !x.locked && STYLED_TEXT_TYPES.includes(x.type));
@@ -1193,6 +1224,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     };
     const onCopy = (e: ClipboardEvent) => {
       if (typing() || !selection.length || !e.clipboardData) return;
+      // Picked cells of a table are what is copied (as text a spreadsheet takes too); cutting empties them.
+      const cells = cellPick();
+      if (cells) {
+        const clip = copyCells(cells.t, cells.range);
+        e.preventDefault();
+        e.clipboardData.setData("text/plain", cellsToText(clip.cells));
+        e.clipboardData.setData(CELLS_CLIP, JSON.stringify(clip));
+        if (e.type === "cut") api.update(cells.t.id, { cells: clearCells(cells.t.cells, cells.range) } as Partial<BoardElement>);
+        return;
+      }
       const src = itemsToCopy(selection, elements);
       if (!src.length) return;
       const docs: Clip["docs"] = {};
@@ -1208,6 +1249,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const onPaste = (e: ClipboardEvent) => {
       if (typing() || !canEdit || !e.clipboardData) return;
       const clip = readClip(e.clipboardData);
+      // With cells of a table picked, copied cells or text from a spreadsheet go into them, from the block's top left cell.
+      const cells = cellPick();
+      if (cells) {
+        const own = readCellsClip(e.clipboardData.getData(CELLS_CLIP)), text = e.clipboardData.getData("text/plain");
+        const grid = own ?? (!clip && text ? { cells: textToCells(text) } : null);
+        if (grid) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const { range, ...next } = pasteCells(cells.t, cells.range, grid);
+          const after = { ...cells.t, ...next } as TableElement;
+          api.update(cells.t.id, { cells: next.cells, cellStyles: next.cellStyles ?? null, colors: next.colors ?? null, ...fitRows(after, cells.t) } as unknown as Partial<BoardElement>);
+          props.onTableCell?.({ id: cells.t.id, r: range.r0, c: range.c0, r2: range.r1, c2: range.c1 });
+          return;
+        }
+      }
       if (!clip) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1255,6 +1311,26 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   const minZ = () => elements.reduce((m, e) => Math.min(m, e.z), 0);
 
+  // ── Table cells ──────────────────────────────────────────────────────────
+  /** A press on a cell of the selected table that picks the cell when it turns out to be a click, not a drag of the table. */
+  const cellTap = useRef<TablePick | null>(null);
+  const pickNow = useRef(props.tableCell);
+  pickNow.current = props.tableCell;
+  /** The table whose cells are picked and the block they make; null while the table itself is what's selected. */
+  const cellPick = () => {
+    const t = selection.length === 1 ? byId.get(selection[0]) : undefined;
+    if (!canEdit || !t || t.type !== "table" || t.locked) return null;
+    const range = pickRange(pickNow.current, t as TableElement);
+    return range ? { t: t as TableElement, pick: pickNow.current!, range } : null;
+  };
+  // Picked cells are let go of when their table stops being the one thing selected.
+  const pickedCellsOf = props.tableCell?.r2 !== undefined ? props.tableCell.id : null;
+  useEffect(() => {
+    const pick = pickNow.current;
+    if (pickedCellsOf && pick && !(selection.length === 1 && selection[0] === pickedCellsOf)) props.onTableCell?.({ id: pick.id, r: pick.r, c: pick.c });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedCellsOf, selection]);
+
   const onPointerDown = (e: KonvaEventObject<PointerEvent>) => {
     altAtDown.current = e.evt.altKey;
     if (pinching()) return;
@@ -1300,9 +1376,23 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (tool === "select" || !canEdit) {
       const id = elementIdFromTarget(e.target);
       const hitEl = id ? byId.get(id) : undefined;
+      cellTap.current = null;
       if (hitEl?.type === "table" && !hitEl.rotation) {
         const { xs, ys } = tableGrid(hitEl as TableElement);
-        props.onTableCell?.({ id: hitEl.id, r: trackAt(ys, p.y - hitEl.y), c: trackAt(xs, p.x - hitEl.x) });
+        const at = { id: hitEl.id, r: trackAt(ys, p.y - hitEl.y), c: trackAt(xs, p.x - hitEl.x) };
+        // On a table that is already the one thing selected, clicks and drags work on its cells: Shift-click picks the
+        // block from the cell clicked before to this one, a drag that starts on picked cells picks the block it crosses,
+        // and a plain click picks one cell (once the mouse is let go, so the table can still be dragged away by it).
+        const own = canEdit && !hitEl.locked && e.evt.button === 0 && selection.length === 1 && selection[0] === hitEl.id;
+        const before = props.tableCell?.id === hitEl.id ? props.tableCell : null;
+        if (own && e.evt.shiftKey && before) { props.onTableCell?.({ ...before, r2: at.r, c2: at.c }); return; }
+        if (own && before?.r2 !== undefined) {
+          props.onTableCell?.({ ...at, r2: at.r, c2: at.c });
+          setGesture({ kind: "cells", ...at });
+          return;
+        }
+        props.onTableCell?.(at);
+        if (own) cellTap.current = at;
       }
       if (id) {
         // Grouped items are picked up together.
@@ -1407,7 +1497,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   // A table line can be let go of outside the board too; the transformer follows the table's height while it moves.
   const upRef = useRef<() => void>(() => {});
-  const tableLineDrag = gesture?.kind === "tableLine";
+  const tableLineDrag = gesture?.kind === "tableLine" || gesture?.kind === "cells";
   useEffect(() => {
     if (!tableLineDrag) return;
     // Over the board, the stage's own pointer-up ends the drag.
@@ -1477,6 +1567,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     } else if (tableHover && gesture) setTableHover(null);
     if (!gesture) return;
     switch (gesture.kind) {
+      case "cells": {
+        const t = byId.get(gesture.id) as TableElement | undefined;
+        if (!t) break;
+        const { xs, ys } = tableGrid(t);
+        const r2 = trackAt(ys, p.y - t.y), c2 = trackAt(xs, p.x - t.x), was = pickNow.current;
+        if (was?.r2 !== r2 || was?.c2 !== c2) props.onTableCell?.({ id: t.id, r: gesture.r, c: gesture.c, r2, c2 });
+        break;
+      }
       case "tableLine": {
         const t = byId.get(gesture.id) as TableElement | undefined;
         if (!t) break;
@@ -1569,18 +1667,28 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     // A finger has no hover: drop the eraser ring when it lifts.
     if (e && e.evt.pointerType !== "mouse") setEraserPt(null);
     const g = gesture?.kind === "erase" && erasingNow.current ? erasingNow.current : gesture;
+    // A click (not a drag) on a cell of the selected table picks that cell.
+    const tap = cellTap.current;
+    cellTap.current = null;
+    if (tap && !dragState.current) props.onTableCell?.({ ...tap, r2: tap.r, c2: tap.c });
     if (g?.kind === "area") return; // areas are finished with a double-click, Enter, or by clicking the first point
     erasingNow.current = null;
     cancelAnimationFrame(eraseFrame.current);
     eraseFrame.current = 0;
     setGesture(null);
-    if (!g) return;
+    if (!g || g.kind === "cells") return;
     if (g.kind === "tableLine") {
       // A tap on a line that didn't move it picks the table, like a tap anywhere else on it.
       if (!g.moved) {
         if (!selection.includes(g.id)) setSelection(withGroups([g.id], elements));
         const t = byId.get(g.id), q = pointerWorld();
-        if (t && q) { const { xs, ys } = tableGrid(t as TableElement); props.onTableCell?.({ id: t.id, r: trackAt(ys, q.y - t.y), c: trackAt(xs, q.x - t.x) }); }
+        if (t && q) {
+          const { xs, ys } = tableGrid(t as TableElement);
+          const at = { id: t.id, r: trackAt(ys, q.y - t.y), c: trackAt(xs, q.x - t.x) };
+          // On the selected table the tap picks the cell under it, like a tap in the middle of a cell does.
+          const own = selection.length === 1 && selection[0] === t.id && !t.locked, before = pickNow.current?.id === t.id ? pickNow.current : null;
+          props.onTableCell?.(!own ? at : shiftDown.current && before ? { ...before, r2: at.r, c2: at.c } : { ...at, r2: at.r, c2: at.c });
+        }
         return;
       }
       const t = byId.get(g.id) as TableElement | undefined;
@@ -1700,7 +1808,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       api.add([el]);
     }
   };
-  upRef.current = () => { if (gesture?.kind === "tableLine") onPointerUp(); };
+  upRef.current = () => { if (gesture?.kind === "tableLine" || gesture?.kind === "cells") onPointerUp(); };
 
   function finishArea(close = false): boolean {
     const g = gesture;
@@ -1792,6 +1900,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   // ── Drag & transform ─────────────────────────────────────────────────────
   const onDragStart = (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => {
+    cellTap.current = null;
     if (!dragState.current) {
       dragState.current = { start: new Map(), children: new Map() };
       // Alt-drag (Option-drag on a Mac) duplicates: the copy is what moves, the originals stay put. Decided once, when the drag
@@ -2044,7 +2153,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (!p || el.rotation) return;
       const { xs, ys } = tableGrid(t);
       const r = trackAt(ys, p.y - el.y), c = trackAt(xs, p.x - el.x);
-      props.onTableCell?.({ id, r, c });
+      // Typing in a cell picks it, so the style keys and buttons work on that cell.
+      props.onTableCell?.({ id, r, c, r2: r, c2: c });
       setEditingCell([r, c]);
       setEditingId(id);
       return;
@@ -2109,14 +2219,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const { xs, ys } = tableGrid(editing as TableElement);
       const [r, c] = editingCell;
       const rh = (ys[r + 1] ?? editing.height) - (ys[r] ?? 0), cw = (xs[c + 1] ?? editing.width) - (xs[c] ?? 0);
-      const bold = (editing as TableElement).header && r === 0;
       return {
         position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
         // The height and the space above the words are set by the effect below, once the words are laid out.
         width: cw * s, height: rh * s, paddingLeft: 8 * s, paddingRight: 8 * s,
         fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
-        fontFamily: fontFamily(editing.font), textAlign: textAlignOf(editing),
-        ...textStyleCss(bold ? { ...editing, bold: true } : editing),
+        fontFamily: fontFamily(editing.font), textAlign: cellStyle(editing as TableElement, r, c).align,
+        ...textStyleCss(cellStyle(editing as TableElement, r, c)),
       };
     }
     if (editing.type === "card") {
@@ -2344,7 +2453,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const t = tableLive(raw) as TableElement;
     const { xs, ys } = tableGrid(t);
     const sel = selection.includes(t.id);
-    const hit = (sel ? 22 : 9) / s;
+    // Picked cells are tinted and outlined; a cell that was only clicked along with its table has a dashed outline.
+    const pick = sel && props.tableCell?.id === t.id && selection.length === 1 ? props.tableCell : null;
+    const block = pickRange(pick, t);
+    // While cells are picked the strips are thin again, so a drag across cells doesn't catch a line on its way.
+    const hit = (sel && !block ? 22 : 9) / s;
     const active = gesture?.kind === "tableLine" && gesture.id === t.id ? gesture : null;
     const strip = (axis: "col" | "row", index: number, at: number, room: number) => {
       if (room * s < 14) return null;
@@ -2362,10 +2475,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         </Group>
       );
     };
-    const pick = sel && props.tableCell?.id === t.id && selection.length === 1 ? props.tableCell : null;
     return (
       <Group key={`lines-${t.id}`}>
-        {pick && xs[pick.c + 1] !== undefined && ys[pick.r + 1] !== undefined && (
+        {block && (
+          <Rect x={t.x + xs[block.c0]} y={t.y + ys[block.r0]} width={xs[block.c1 + 1] - xs[block.c0]} height={ys[block.r1 + 1] - ys[block.r0]}
+            fill="rgba(20,163,139,0.14)" stroke="#14a38b" strokeWidth={2 / s} listening={false} />
+        )}
+        {!block && pick && xs[pick.c + 1] !== undefined && ys[pick.r + 1] !== undefined && (
           <Rect x={t.x + xs[pick.c]} y={t.y + ys[pick.r]} width={xs[pick.c + 1] - xs[pick.c]} height={ys[pick.r + 1] - ys[pick.r]}
             stroke="#14a38b" strokeWidth={2 / s} dash={[6 / s, 4 / s]} listening={false} />
         )}
@@ -2417,6 +2533,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     );
   }) : null;
 
+  // A table whose cells are picked stays put: drags on it pick cells.
+  const pickedCells = cellPick();
   /** One item as the board draws it. `coming`: on the layer above the board while it comes down (it can't be picked up yet). */
   const drawItem = (raw: BoardElement, coming = false): React.ReactNode => {
     if (erasing?.has(raw.id)) {
@@ -2459,7 +2577,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return (
       <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
         zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
-        draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting}
+        draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting && pickedCells?.t.id !== el.id}
         hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
         onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
     );
@@ -2669,7 +2787,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             e.stopPropagation();
             // Ctrl/Cmd+B, I, U and Ctrl/Cmd+Shift+X style the item's text while typing.
             const styleKey = textStyleKey(e);
-            if (styleKey) { e.preventDefault(); api.update(editing.id, toggleTextStyle([editing], styleKey)); return; }
+            if (styleKey) {
+              e.preventDefault();
+              const cells = editing.type === "table" ? cellPick() : null;
+              if (cells) api.update(editing.id, { cellStyles: withCellStyles(cells.t, cells.range, toggleCellStyle(cells.t, cells.range, styleKey)) ?? null } as unknown as Partial<BoardElement>);
+              else api.update(editing.id, toggleTextStyle([editing], styleKey));
+              return;
+            }
             if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey || editing.type === "frame" || editing.type === "topic"))) {
               e.preventDefault(); commitEdit();
             }
@@ -2807,7 +2931,7 @@ function rowNeeds(t: TableElement): number[] {
   return t.cells.map((row, r) => Math.max(0, ...row.map((text, c) => {
     if (!text) return 0;
     measureText!.setAttrs({ text, fontSize: fs, width: Math.max(1, xs[c + 1] - xs[c] - 16), fontFamily: fontFamily(t.font),
-      fontStyle: fontStyleOf(t.header && r === 0 ? { ...t, bold: true } : t) });
+      fontStyle: fontStyleOf(cellStyle(t, r, c)) });
     return Math.ceil(measureText!.height() + 8);
   })));
 }

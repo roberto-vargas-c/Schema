@@ -109,8 +109,8 @@ export function rowsForLines(cells: string[][], rowH: number, fontSize = 14): { 
 }
 
 /** What changes on a table when a row or column is added at its end or its last one is removed. */
-export type TableEdit = Pick<TableElement, "cells" | "width" | "height"> & { colWidths?: number[]; rowHeights?: number[]; colors?: TableColors | null };
-type EditableTable = Pick<TableElement, "cells" | "width" | "height" | "colWidths" | "rowHeights" | "colors">;
+export type TableEdit = Pick<TableElement, "cells" | "width" | "height"> & { colWidths?: number[]; rowHeights?: number[]; colors?: TableColors | null; cellStyles?: TableElement["cellStyles"] | null };
+type EditableTable = Pick<TableElement, "cells" | "width" | "height" | "colWidths" | "rowHeights" | "colors" | "cellStyles">;
 
 /** Colors without those set on row or column `index` and its cells (the track that is going away). */
 function colorsWithout(colors: TableColors | undefined, axis: "row" | "col", index: number): TableColors | undefined {
@@ -146,6 +146,11 @@ export function changeTracks(t: EditableTable, axis: "row" | "col", by: 1 | -1):
   if (axis === "row") { edit.height = g.length; edit.rowHeights = g.shares; } else { edit.width = g.length; edit.colWidths = g.shares; }
   // Colors set on the row or column that goes away go with it, so one added later starts clean.
   if (by < 0 && t.colors) edit.colors = colorsWithout(t.colors, axis, n - 1) ?? null;
+  // So do the text styles of its cells.
+  if (by < 0 && t.cellStyles) {
+    const kept = Object.entries(t.cellStyles).filter(([k]) => Number(k.split(",")[axis === "row" ? 0 : 1]) !== n - 1);
+    edit.cellStyles = kept.length ? Object.fromEntries(kept) : null;
+  }
   return edit;
 }
 

@@ -394,6 +394,8 @@ export interface TableElement extends BaseElement {
   style?: string;
   /** Fill and text colors of the header, rows, columns and cells (see TableColors in ./table). */
   colors?: import("./table").TableColors;
+  /** Text style and alignment of single cells, keyed "row,col"; a cell without one follows the table's (see ./tableCells). */
+  cellStyles?: Record<string, import("./tableCells").CellStyle>;
 }
 
 /** Rows (including the header row) and columns of a new table. */
