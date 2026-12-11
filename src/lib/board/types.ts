@@ -57,7 +57,7 @@ export interface BaseElement {
   strike?: boolean;
   /** Text alignment; each type has its own default. */
   align?: "left" | "center" | "right";
-  /** Shapes: where the text sits inside; the middle when missing. */
+  /** Where the text sits inside, top to bottom; each type has its own default (see textValignOf). */
   valign?: "top" | "middle" | "bottom";
   /** Shapes: text color; dark or white to suit the fill when missing. */
   textColor?: string;
@@ -540,3 +540,28 @@ export const textStyleCss = (el: TextStyle, weight?: number) => ({
 });
 /** The patch that turns one style on, or off when every item already has it. */
 export const toggleTextStyle = (els: TextStyle[], key: keyof TextStyle): TextStyle => ({ [key]: !els.every((e) => e[key]) });
+
+export type TextAlign = "left" | "center" | "right";
+export type TextValign = "top" | "middle" | "bottom";
+/**
+ * Item types whose text also sits at the top, middle or bottom of the item. A text grows with its words and a frame's
+ * title is one line above the frame, so neither has anywhere to move to.
+ */
+export const VALIGN_TYPES: ElementType[] = ["sticky", "rect", "ellipse", "diamond", "card", "table", "topic", "shape", "cloud"];
+/** Where an item's text sits across: what was chosen, or its type's own (left for text, cards, tables and frame titles; centered otherwise). */
+export const textAlignOf = (el: Pick<BaseElement, "type" | "align">): TextAlign =>
+  el.align ?? (el.type === "text" || el.type === "table" || el.type === "card" || el.type === "frame" ? "left" : "center");
+/** Where an item's text sits up and down: what was chosen, or its type's own (the top on a task card, the middle otherwise). */
+export const textValignOf = (el: Pick<BaseElement, "type" | "valign">): TextValign =>
+  !VALIGN_TYPES.includes(el.type) ? "top" : el.valign ?? (el.type === "card" ? "top" : "middle");
+/** How far down a block of text `textHeight` tall starts inside `room`, for a vertical alignment. Text taller than the room starts at the top. */
+export const valignOffset = (valign: TextValign, room: number, textHeight: number) =>
+  Math.max(0, room - textHeight) * (valign === "top" ? 0 : valign === "middle" ? 0.5 : 1);
+/**
+ * A frame's title sits above the frame: at its left, centered over it, or at its right. `width` is how wide the title
+ * (or the box that stands for it) is; a title wider than the frame starts at the frame's left.
+ */
+export const frameTitleX = (el: Pick<BaseElement, "type" | "align" | "width">, width: number) => {
+  const a = textAlignOf(el);
+  return a === "left" || width >= el.width ? 0 : a === "center" ? (el.width - width) / 2 : el.width - width;
+};

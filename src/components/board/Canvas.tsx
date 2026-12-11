@@ -38,13 +38,17 @@ import {
   fontFamily,
   fontStyleOf,
   textStyleCss,
+  textAlignOf,
+  textValignOf,
+  valignOffset,
+  frameTitleX,
   toggleTextStyle,
   STYLED_TEXT_TYPES,
   type TextStyle,
   arrowSize,
 } from "@/lib/board/types";
 import { moveColumnLine, resizeRow, tableGrid, trackAt, tracks } from "@/lib/board/table";
-import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad } from "./ElementNode";
+import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
@@ -2084,43 +2088,54 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const editorStyle = (): React.CSSProperties | undefined => {
     if (!editing) return undefined;
     const s = camera.scale;
+    // The field's 2px border counts against its padding, so the words sit where they are drawn and the last line has room.
+    const edge = (px: number) => Math.max(0, px - 2);
     if (editing.type === "table" && editingCell) {
       const { xs, ys } = tableGrid(editing as TableElement);
       const [r, c] = editingCell;
       const rh = (ys[r + 1] ?? editing.height) - (ys[r] ?? 0), cw = (xs[c + 1] ?? editing.width) - (xs[c] ?? 0);
+      const bold = (editing as TableElement).header && r === 0;
+      // The words stay where the cell draws them: at its top, middle or bottom.
+      const down = 4 + valignOffset(textValignOf(editing), rh - 8, textHeight(bold ? { ...editing, bold: true } : editing, draft, cw - 16, editing.fontSize ?? 14) * (1.3 / 1.25));
       return {
         position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
-        width: cw * s, height: rh * s, padding: `${Math.max(0, (rh - (editing.fontSize ?? 14) * 1.3) / 2) * s}px ${8 * s}px`,
+        width: cw * s, height: rh * s, padding: `${edge(down * s)}px ${8 * s}px 0`,
         fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.3, background: "#ffffff", color: "#0f172a",
-        fontFamily: fontFamily(editing.font), textAlign: editing.align ?? "left",
-        ...textStyleCss((editing as TableElement).header && r === 0 ? { ...editing, bold: true } : editing),
+        fontFamily: fontFamily(editing.font), textAlign: textAlignOf(editing),
+        ...textStyleCss(bold ? { ...editing, bold: true } : editing),
       };
     }
     if (editing.type === "card") {
+      const down = valignOffset(textValignOf(editing), editing.height - 46, textHeight(editing, draft, editing.width - 30, editing.fontSize ?? 16, "600"));
       return {
         position: "absolute", left: (editing.x + 14) * s + camera.x, top: (editing.y + 8) * s + camera.y,
-        width: (editing.width - 22) * s, height: (editing.height - 44) * s, padding: 4 * s,
+        width: (editing.width - 22) * s, height: (editing.height - 40) * s, padding: `${edge((4 + down) * s)}px ${4 * s}px 0`,
         fontSize: (editing.fontSize ?? 16) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
-        fontFamily: fontFamily(editing.font), textAlign: editing.align ?? "left", ...textStyleCss(editing, 600),
+        fontFamily: fontFamily(editing.font), textAlign: textAlignOf(editing), ...textStyleCss(editing, 600),
       };
     }
     const isFrame = editing.type === "frame";
     const sticky = editing.type === "sticky";
     const pad = (sticky ? stickyPad(editing) : editing.type === "text" ? 0 : 10) * s;
+    const size = isFrame ? 15 : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16;
+    const titleW = Math.min(editing.width, 320);
+    // Inside a note or a shape the words stay where they are drawn: at its top, middle or bottom.
+    const down = isFrame || editing.type === "text" ? 0
+      : valignOffset(textValignOf(editing), editing.height - (pad / s) * 2, textHeight(editing, draft, editing.width - (pad / s) * 2, size));
     return {
       position: "absolute",
-      left: editing.x * s + camera.x,
+      left: (isFrame ? editing.x + frameTitleX(editing, titleW) : editing.x) * s + camera.x,
       top: (isFrame ? editing.y - 28 : editing.y) * s + camera.y,
-      width: (isFrame ? Math.min(editing.width, 320) : editing.width) * s,
+      width: (isFrame ? titleW : editing.width) * s,
       height: isFrame ? 26 * s : editing.type === "text" ? undefined : editing.height * s,
       minHeight: editing.type === "text" ? (editing.fontSize ?? 24) * 1.3 * s : undefined,
-      padding: pad,
+      padding: `${edge(pad + down * s)}px ${pad}px ${edge(pad)}px`,
       // A sticky note's editor uses the size its words are drawn at, which shrinks as you type more than fits.
-      fontSize: (isFrame ? 15 : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16) * s,
+      fontSize: size * s,
       lineHeight: 1.25,
       fontFamily: fontFamily(editing.font),
       ...textStyleCss(editing, isFrame ? 600 : undefined),
-      textAlign: isFrame ? "left" : editing.align ?? (editing.type === "text" ? "left" : "center"),
+      textAlign: textAlignOf(editing),
       background: editing.type === "text" || isFrame ? "rgba(255,255,255,0.9)" : editing.type === "topic" && (editing as TopicElement).level > 0 ? "#ffffff" : editing.fill,
       color: editing.type === "text" ? editing.stroke : editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827",
       borderRadius: editing.type === "topic" ? Math.min(editing.height / 2, 28) * s : undefined,

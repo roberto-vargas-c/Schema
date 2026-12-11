@@ -36,15 +36,16 @@ function wrap(text: string, width: number, size: number): string[] {
 }
 
 function Label({ el, color, align = "center", pad = 12, valign = "middle" }: {
-  el: BoardElement; color: string; align?: "left" | "center" | "right"; pad?: number; valign?: "top" | "middle";
+  el: BoardElement; color: string; align?: "left" | "center" | "right"; pad?: number; valign?: "top" | "middle" | "bottom";
 }) {
   if (!el.text) return null;
   const size = el.fontSize ?? 16;
   // Never more lines than fit in the item.
   const lh = size * 1.25;
   const lines = wrap(el.text, el.width - pad * 2, size).slice(0, Math.max(1, Math.floor((el.height - pad) / lh)));
-  const v = el.valign === "top" ? "top" : el.valign === "middle" ? "middle" : valign;
-  const top = v === "top" ? el.y + pad + size : el.y + el.height / 2 - ((lines.length - 1) * lh) / 2 + size * 0.35;
+  const v = el.valign ?? valign;
+  const top = v === "top" ? el.y + pad + size : v === "bottom" ? el.y + el.height - pad - (lines.length - 1) * lh - size * 0.3
+    : el.y + el.height / 2 - ((lines.length - 1) * lh) / 2 + size * 0.35;
   const a = el.align ?? align;
   const x = a === "left" ? el.x + pad : a === "right" ? el.x + el.width - pad : el.x + el.width / 2;
   return (
@@ -201,6 +202,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       const { xs, ys } = tableGrid(t);
       const rh = ys[1] ?? el.height;
       const fs = Math.min(el.fontSize ?? 14, rh * 0.6);
+      const a = el.align ?? "left";
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} fill={P.paper} stroke={P.faint} strokeWidth={2} />
@@ -215,7 +217,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
             if (!cell) return null;
             const cw = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r];
             return (
-              <text key={`${r}-${c}`} x={el.x + xs[c] + 8} y={el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35)} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
+              <text key={`${r}-${c}`} x={el.x + (a === "left" ? xs[c] + 8 : a === "right" ? xs[c + 1] - 8 : (xs[c] + xs[c + 1]) / 2)} textAnchor={a === "left" ? "start" : a === "right" ? "end" : "middle"} y={el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35)} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
                 fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
             );
           }))}

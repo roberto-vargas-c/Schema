@@ -4,9 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough } from "lucide-react";
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough,
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd } from "lucide-react";
 import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
-import { FONTS, fontFamily, STYLED_TEXT_TYPES, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
+import { FONTS, fontFamily, STYLED_TEXT_TYPES, VALIGN_TYPES, textAlignOf, textValignOf, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { copyText, useBoardColors } from "./boardColors";
 import { hexText, rgbOf, rgbText, swatchPatch } from "@/lib/board/palette";
@@ -141,8 +142,39 @@ export function PropertiesBar({
   const hasText = texts.length > 0;
   const text0 = texts[0] ?? selected[0];
   const setText = (patch: Partial<BoardElement>) => api.updateMany(texts.map((s) => ({ id: s.id, patch })));
-  // A frame's title has one size and sits at its left; everything else takes a size and an alignment.
+  // A frame's title has one size; everything else takes a size.
   const sizable = texts.some((s) => s.type !== "frame");
+  // Text sits left, center or right in every one of them, and at the top, middle or bottom of those with room for it.
+  const tall = texts.filter((s) => VALIGN_TYPES.includes(s.type));
+  const align0 = textAlignOf(text0), valign0 = textValignOf(tall[0] ?? text0);
+  const ALIGNS = [["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const;
+  const VALIGNS = [["top", tr("Text at the top"), AlignVerticalJustifyStart], ["middle", tr("Text in the middle"), AlignVerticalJustifyCenter],
+    ["bottom", tr("Text at the bottom"), AlignVerticalJustifyEnd]] as const;
+  const AlignIcon = ALIGNS.find(([a]) => a === align0)?.[1] ?? AlignLeft;
+  const alignCls = (on: boolean) => `flex h-9 flex-1 items-center justify-center rounded-md sm:h-8 ${on ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`;
+  // Like the style buttons, these keep the text field you're typing in.
+  const alignRows = (
+    <>
+      <div className="flex items-center gap-1" role="group" aria-label={tr("Text alignment")}>
+        {ALIGNS.map(([a, Icon]) => (
+          <button key={a} type="button" title={tr("Align text {a}", { a: tr(a) })} aria-label={tr("Align text {a}", { a: tr(a) })} aria-pressed={texts.every((s) => textAlignOf(s) === a)}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => setText({ align: a })} className={alignCls(align0 === a)}>
+            <Icon size={16} />
+          </button>
+        ))}
+      </div>
+      {tall.length > 0 && (
+        <div className="flex items-center gap-1" role="group" aria-label={tr("Text alignment")}>
+          {VALIGNS.map(([v, l, Icon]) => (
+            <button key={v} type="button" title={l} aria-label={l} aria-pressed={tall.every((s) => textValignOf(s) === v)}
+              onMouseDown={(e) => e.preventDefault()} onClick={() => api.updateMany(tall.map((s) => ({ id: s.id, patch: { valign: v } })))} className={alignCls(valign0 === v)}>
+              <Icon size={16} />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
   const STYLES: { key: keyof TextStyle; label: string; keys: string; Icon: typeof Bold }[] = [
     { key: "bold", label: tr("Bold"), keys: "Ctrl+B", Icon: Bold },
     { key: "italic", label: tr("Italic"), keys: "Ctrl+I", Icon: Italic },
@@ -299,7 +331,7 @@ export function PropertiesBar({
         </Drop>
       )}
       {hasText && (
-        <Drop id="text" open={open} setOpen={setOpen} title={sizable ? tr("Text: font, size, style and alignment") : tr("Text: font and style")}
+        <Drop id="text" open={open} setOpen={setOpen} title={sizable ? tr("Text: font, size, style and alignment") : tr("Text: font, style and alignment")}
           trigger={<span className="flex items-center gap-1 text-sm"><span style={{ fontFamily: fontFamily(text0.font) }} className="font-semibold">{tr("Aa")}</span>{sizable && <span className="tabular-nums text-slate-500">{text0.fontSize ?? 16}</span>}</span>}>
           <div className="w-60 space-y-2 p-2">
             <div className="flex items-center gap-2">
@@ -315,20 +347,19 @@ export function PropertiesBar({
             </div>
             {/* On a computer the styles sit on the bar itself; on a phone, where the bar is short of room, they're here. */}
             <div className="flex items-center gap-1 sm:hidden">{styleButtons("flex h-9 flex-1 items-center justify-center rounded-md", 17)}</div>
-            {sizable && (
-              <div className="flex items-center gap-1">
-                {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([a, Icon]) => (
-                  <button key={a} type="button" title={tr("Align text {a}", { a: tr(a) })} onMouseDown={(e) => e.preventDefault()} onClick={() => setText({ align: a })}
-                    className={`flex h-9 flex-1 items-center justify-center rounded-md sm:h-8 ${(text0.align ?? (["text", "table", "card"].includes(text0.type) ? "left" : "center")) === a ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
-                    <Icon size={16} />
-                  </button>
-                ))}
-              </div>
-            )}
+            {/* So is the alignment, which has its own button on a computer's bar. */}
+            <div className="space-y-2 sm:hidden">{alignRows}</div>
           </div>
         </Drop>
       )}
       {hasText && <div className="hidden items-center gap-0.5 sm:flex">{styleButtons("flex h-8 w-8 items-center justify-center rounded-md", 16)}</div>}
+      {hasText && (
+        <div className="hidden sm:block">
+          <Drop id="align" open={open} setOpen={setOpen} title={tr("Text alignment")} keepFocus trigger={<AlignIcon size={16} />}>
+            <div className="w-36 space-y-1 p-2">{alignRows}</div>
+          </Drop>
+        </div>
+      )}
       {only("connector") && (
         <Drop id="line" open={open} setOpen={setOpen} title={tr("Line style")}
           trigger={<svg width="22" height="18" viewBox="0 0 22 22"><path d={CONNECTOR_PATHS[(first as ConnectorElement).style ?? "straight"]} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}>
@@ -600,8 +631,10 @@ const TYPE_NAMES: Partial<Record<BoardElement["type"], string>> = {
 const CONNECTOR_PATHS: Record<ConnectorStyle, string> = { straight: "M4 18 L18 4", curved: "M4 18 C12 18 10 4 18 4", elbow: "M4 18 L11 18 L11 4 L18 4" };
 
 /** A button in the selection bar that opens a small panel underneath it. */
-function Drop({ id, open, setOpen, title, trigger, children }: {
+function Drop({ id, open, setOpen, title, trigger, keepFocus, children }: {
   id: string; open: string | null; setOpen: (v: string | null) => void; title: string; trigger: React.ReactNode; children: React.ReactNode;
+  /** Opening it leaves the text field you're typing in as it is. */
+  keepFocus?: boolean;
 }) {
   const isOpen = open === id;
   // On a computer the panel opens from its button; one that would run off the right edge of the screen moves back in.
@@ -615,7 +648,7 @@ function Drop({ id, open, setOpen, title, trigger, children }: {
   }, [isOpen]);
   return (
     <div className="sm:relative">
-      <button title={title} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : id)}
+      <button title={title} aria-expanded={isOpen} onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined} onClick={() => setOpen(isOpen ? null : id)}
         className={`flex h-8 items-center gap-0.5 rounded-md px-1.5 ${isOpen ? "bg-slate-100" : "hover:bg-slate-100"}`}>
         {trigger}<ChevronDown size={12} className="text-slate-400" />
       </button>
