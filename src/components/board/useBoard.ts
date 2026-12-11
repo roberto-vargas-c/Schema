@@ -34,6 +34,10 @@ export type CallPresence = {
   id?: string;
   /** The people (user ids) this person called: they are rung, and in a call between chosen people only they can join. */
   to?: string[];
+  /** When this person raised a hand, while it is up. */
+  hand?: number;
+  /** When this person started sharing a screen, while they share one. */
+  screen?: number;
 };
 
 /** Must match MSG_SIGNAL in server/room.ts. */

@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Expand, Mic, MicOff, Minimize2, Maximize2, MoveDiagonal2, Phone, PhoneOff, Shrink, Sparkles, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
+import { Check, EllipsisVertical, Expand, Hand, Mic, MicOff, Minimize2, Maximize2, MonitorUp, MoveDiagonal2, Phone, PhoneOff, Shrink, Smile, Sparkles, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
 import { CallEffectsPanel } from "./CallEffectsPanel";
 import { NO_FX, fxOn, fxTrack, readBackgroundImage, readFx, saveBackgroundImage, writeFx, type CallFx, type FxTrack } from "./callEffects";
 import { bubbleInfo, bubbleStartWidth, bubbleTiles, clampBubble, clampTileWidth, isBubbleDrag, type Point } from "@/lib/board/callBubble";
+import { CALL_REACTIONS, REACTION_GAP_MS, REACTION_MS, addReaction, callSlots, isCallReaction, raisedHands, type CallReaction } from "@/lib/board/callLive";
 import { OPEN_CALL, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
 
 /**
@@ -18,8 +19,12 @@ import { OPEN_CALL, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBo
  * Everyone in the call connects to everyone else directly (WebRTC mesh), which suits the handful of
  * people that usually work on a board together; past about six the uploads add up. Who is in which call
  * travels in presence (`call`, see lib/board/callGroup), and the WebRTC offers, answers and candidates travel over the board's
- * live connection as signals. Each pair negotiates once, with an audio and a video slot; muting and
- * turning the camera on or off only swap tracks, so offers never collide and nothing renegotiates.
+ * live connection as signals. Each pair negotiates once, with an audio slot, a camera slot and a slot for a
+ * shared screen; muting, turning the camera on or off and sharing a screen only swap tracks, so offers never
+ * collide and nothing renegotiates.
+ *
+ * A raised hand and a shared screen travel in presence too (`hand`, `screen`); emoji reactions are signals to
+ * the people in the call (see lib/board/callLive).
  */
 
 type Link = {
@@ -29,11 +34,15 @@ type Link = {
   stream: MediaStream;
   audioSender: RTCRtpSender | null;
   videoSender: RTCRtpSender | null;
+  /** The slot for a shared screen. None when the other side's page is from before screen sharing. */
+  screenSender: RTCRtpSender | null;
+  /** What the other side shares in that slot. */
+  screen: MediaStream;
   /** Signals for this pair, handled one at a time so a candidate never lands before its offer. */
   queue: Promise<void>;
 };
 
-export type Remote = { clientId: number; name: string; color: string; avatar?: string | null; call: CallPresence; stream: MediaStream | null; state: RTCPeerConnectionState | "new" };
+export type Remote = { clientId: number; name: string; color: string; avatar?: string | null; call: CallPresence; stream: MediaStream | null; /** Their shared screen, while they share one. */ screen: MediaStream | null; state: RTCPeerConnectionState | "new" };
 
 export const MESH_COMFORT = 6;
 /** How long a call rings before it settles into the small "in a call" bar (it can still be joined). */
@@ -51,6 +60,15 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [streams, setStreams] = useState<Map<number, MediaStream>>(new Map());
   const [states, setStates] = useState<Map<number, RTCPeerConnectionState>>(new Map());
+  /** The screens the others share, by who shares them. */
+  const [screens, setScreens] = useState<Map<number, MediaStream>>(new Map());
+  /** The screen I share, if any. */
+  const [screen, setScreen] = useState<MediaStream | null>(null);
+  const screenRef = useRef<MediaStreamTrack | null>(null);
+  /** Reactions floating right now, mine included. */
+  const [reactions, setReactions] = useState<CallReaction[]>([]);
+  const reactedAt = useRef(0);
+  const inCallRef = useRef<Peer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [relay, setRelay] = useState(true);
   const links = useRef(new Map<number, Link>());
@@ -92,6 +110,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     links.current.delete(id);
     setStreams((m) => { const n = new Map(m); n.delete(id); return n; });
     setStates((m) => { const n = new Map(m); n.delete(id); return n; });
+    setScreens((m) => { if (!m.has(id)) return m; const n = new Map(m); n.delete(id); return n; });
   }, []);
 
   const makeLink = useCallback((id: number) => {
@@ -99,13 +118,16 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     if (existing) return existing;
     const pc = new RTCPeerConnection({ iceServers: ice.current ?? [] });
     const stream = new MediaStream();
-    const l: Link = { pc, caller: signal.clientId() < id, stream, audioSender: null, videoSender: null, queue: Promise.resolve() };
+    const l: Link = { pc, caller: signal.clientId() < id, stream, audioSender: null, videoSender: null, screenSender: null, screen: new MediaStream(), queue: Promise.resolve() };
     links.current.set(id, l);
     pc.onicecandidate = ({ candidate }) => { if (candidate) signal.send({ kind: "rtc", to: id, candidate: candidate.toJSON() }); };
-    pc.ontrack = ({ track }) => {
-      if (!stream.getTracks().includes(track)) stream.addTrack(track);
+    pc.ontrack = ({ track, transceiver }) => {
+      const all = pc.getTransceivers();
+      const shared = all.indexOf(transceiver) === callSlots(all.map((t) => t.receiver.track.kind)).screen;
+      const into = shared ? l.screen : stream;
+      if (!into.getTracks().includes(track)) into.addTrack(track);
       // A fresh MediaStream object makes React re-attach it to the elements.
-      const refresh = () => setStreams((m) => new Map(m).set(id, new MediaStream(stream.getTracks())));
+      const refresh = () => (shared ? setScreens : setStreams)((m) => new Map(m).set(id, new MediaStream(into.getTracks())));
       track.onunmute = refresh;
       refresh();
     };
@@ -119,6 +141,9 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
       l.videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
       void l.audioSender.replaceTrack(ls?.getAudioTracks()[0] ?? null);
       void l.videoSender.replaceTrack(ls?.getVideoTracks()[0] ?? null);
+      // Second video slot: the shared screen. Kept in this order, see callSlots.
+      l.screenSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+      void l.screenSender.replaceTrack(screenRef.current);
       pc.onnegotiationneeded = async () => {
         try {
           await pc.setLocalDescription();
@@ -139,11 +164,14 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
         await pc.setRemoteDescription(d);
         // Send our tracks back in the slots the offer opened.
         const ls = localRef.current;
-        for (const t of pc.getTransceivers()) {
-          const kind = t.receiver.track.kind;
+        const all = pc.getTransceivers();
+        const slots = callSlots(all.map((t) => t.receiver.track.kind));
+        for (const [i, t] of all.entries()) {
+          if (i !== slots.audio && i !== slots.camera && i !== slots.screen) continue;
           t.direction = "sendrecv";
-          if (kind === "audio") { l.audioSender = t.sender; await t.sender.replaceTrack(ls?.getAudioTracks()[0] ?? null); }
-          if (kind === "video") { l.videoSender = t.sender; await t.sender.replaceTrack(ls?.getVideoTracks()[0] ?? null); }
+          if (i === slots.audio) { l.audioSender = t.sender; await t.sender.replaceTrack(ls?.getAudioTracks()[0] ?? null); }
+          if (i === slots.camera) { l.videoSender = t.sender; await t.sender.replaceTrack(ls?.getVideoTracks()[0] ?? null); }
+          if (i === slots.screen) { l.screenSender = t.sender; await t.sender.replaceTrack(screenRef.current); }
         }
         await pc.setLocalDescription();
         signal.send({ kind: "rtc", to: s.from, description: pc.localDescription?.toJSON() });
@@ -155,6 +183,12 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     }
   }, [signal]);
 
+  const showReaction = useCallback((clientId: number, emoji: string) => {
+    setReactions((l) => addReaction(l, clientId, emoji, Date.now()));
+    // Let go of it once it has floated away.
+    setTimeout(() => setReactions((l) => { const now = Date.now(); const n = l.filter((r) => now - r.at < REACTION_MS); return n.length === l.length ? l : n; }), REACTION_MS + 50);
+  }, []);
+
   // WebRTC signals from the others in the call.
   useEffect(() => signal.listen((s: Signal) => {
     if (s.kind === "call-ring") {
@@ -165,12 +199,20 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
       if (joinedRef.current && s.id === callIdOf(joinedRef.current)) setDeclined((d) => new Set(d).add(s.sender.id));
       return;
     }
+    if (s.kind === "call-react") {
+      const j = joinedRef.current;
+      if (!j || s.id !== callIdOf(j) || !isCallReaction(s.emoji)) return;
+      // Only from someone in my call, and only over their own picture.
+      if (!inCallRef.current.some((p) => p.clientId === s.from && p.userId === s.sender.id)) return;
+      showReaction(s.from, s.emoji);
+      return;
+    }
     if (s.kind !== "rtc" || !joinedRef.current) return;
     // In a call between chosen people, only they get a connection; the server vouches for who sent this.
     if (circle.current && !circle.current.has(s.sender.id)) return;
     const l = makeLink(s.from);
     l.queue = l.queue.then(() => handle(l, s)).catch((e) => console.warn("[call] signaling failed", e));
-  }), [signal, makeLink, handle]);
+  }), [signal, makeLink, handle, showReaction]);
 
   // Connect to everyone in the call, and let go of whoever left it.
   const joinedId = joined ? callIdOf(joined) : null;
@@ -180,6 +222,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
   const inCall = useMemo(
     () => (joinedId && meId ? callMembers(joinedId, meId, joinedTo ?? [], peers) : joinable[0]?.members ?? []),
     [joinedId, joinedTo, meId, peers, joinable]);
+  inCallRef.current = joined ? inCall : [];
   circle.current = joined && meId && joinedId !== OPEN_CALL ? callCircle(meId, joined.to ?? [], peers.filter((p) => p.call && callIdOf(p.call) === joinedId)) : null;
   // Name everyone the call takes in as called by me too, so it holds together when whoever called them leaves.
   useEffect(() => {
@@ -222,6 +265,59 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     syncVideo();
   }, [syncVideo]);
 
+  const stopShare = useCallback(() => {
+    const t = screenRef.current;
+    if (!t) return;
+    screenRef.current = null;
+    t.onended = null;
+    t.stop();
+    links.current.forEach((l) => void l.screenSender?.replaceTrack(null));
+    setScreen(null);
+    const j = joinedRef.current;
+    if (j?.screen) publish({ ...j, screen: undefined });
+  }, [publish]);
+
+  /** Starts sharing my screen (the browser asks which screen, window or tab), or stops. Everyone in the call sees it. */
+  const toggleShare = useCallback(async () => {
+    if (!joinedRef.current) return;
+    if (screenRef.current) { stopShare(); return; }
+    if (!navigator.mediaDevices?.getDisplayMedia) { setError(tr("This browser can't share its screen.")); return; }
+    let t: MediaStreamTrack | undefined;
+    try {
+      t = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false })).getVideoTracks()[0];
+    } catch (e) {
+      // Closing the browser's picker is not an error.
+      if ((e as Error).name !== "NotAllowedError" && (e as Error).name !== "AbortError") setError(tr("Couldn't share the screen."));
+      return;
+    }
+    const j = joinedRef.current;
+    if (!t || !j || screenRef.current) { t?.stop(); return; }
+    setError(null);
+    // Sharp text over smooth motion.
+    try { t.contentHint = "detail"; } catch { /* not everywhere */ }
+    // The browser's own "Stop sharing" button.
+    t.onended = () => stopShare();
+    screenRef.current = t;
+    links.current.forEach((l) => void l.screenSender?.replaceTrack(t!));
+    setScreen(new MediaStream([t]));
+    publish({ ...j, screen: Date.now() });
+  }, [publish, stopShare]);
+
+  /** Raises my hand, or lowers it. */
+  const toggleHand = useCallback(() => {
+    const j = joinedRef.current;
+    if (j) publish({ ...j, hand: j.hand ? undefined : Date.now() });
+  }, [publish]);
+
+  /** Sends a reaction: it floats over my picture for everyone in the call. */
+  const react = useCallback((emoji: string) => {
+    const j = joinedRef.current, now = Date.now();
+    if (!j || !isCallReaction(emoji) || now - reactedAt.current < REACTION_GAP_MS) return;
+    reactedAt.current = now;
+    showReaction(signal.clientId(), emoji);
+    inCallRef.current.forEach((p) => signal.send({ kind: "call-react", to: p.clientId, id: callIdOf(j), emoji }));
+  }, [signal, showReaction]);
+
   const hush = useCallback((id: string) => setQuiet((q) => (q.has(id) ? q : new Set(q).add(id))), []);
 
   const leave = useCallback(() => {
@@ -231,6 +327,9 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     Array.from(links.current.keys()).forEach(dropLink);
     fxRef.current?.stop(); fxRef.current = null;
     camRef.current?.stop(); camRef.current = null;
+    if (screenRef.current) { screenRef.current.onended = null; screenRef.current.stop(); screenRef.current = null; }
+    setScreen(null);
+    setReactions([]);
     localRef.current?.getTracks().forEach((t) => t.stop());
     localRef.current = null;
     setLocal(null);
@@ -339,7 +438,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
 
   const remotes: Remote[] = (joined ? inCall : []).map((p) => ({
     clientId: p.clientId, name: p.name, color: p.color, avatar: p.avatar, call: p.call!,
-    stream: streams.get(p.clientId) ?? null, state: states.get(p.clientId) ?? "new",
+    stream: streams.get(p.clientId) ?? null, screen: (p.call!.screen && screens.get(p.clientId)) || null, state: states.get(p.clientId) ?? "new",
   }));
 
   return {
@@ -348,6 +447,11 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     chosen: !!joined && joinedId !== OPEN_CALL,
     /** The background and mask on my camera. */
     fx, setFx,
+    /** The screen I share (null when I don't), and the switch for it. */
+    screen, toggleShare,
+    toggleHand, react, reactions,
+    /** My own id among the people on the board, which my reactions are listed under. */
+    myClientId: signal.clientId(),
     start, invite, decline, hush, joinable, ringing, others, waiting, declined, askedAt,
   };
 }
@@ -355,7 +459,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
 export type CallApi = ReturnType<typeof useCall>;
 
 /** Plays a stream. Video is muted; sound plays from a separate audio element so a hidden video never silences it. */
-function MediaView({ stream, kind, mirror, onBlocked }: { stream: MediaStream; kind: "video" | "audio"; mirror?: boolean; onBlocked?: () => void }) {
+function MediaView({ stream, kind, mirror, contain, onBlocked }: { stream: MediaStream; kind: "video" | "audio"; mirror?: boolean; /** Show all of the picture (a shared screen) instead of filling the tile. */ contain?: boolean; onBlocked?: () => void }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -364,10 +468,35 @@ function MediaView({ stream, kind, mirror, onBlocked }: { stream: MediaStream; k
     el.play().catch(() => onBlocked?.());
   }, [stream, onBlocked]);
   if (kind === "audio") return <audio ref={ref} autoPlay playsInline />;
-  return <video ref={ref} autoPlay playsInline muted className={`h-full w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />;
+  return <video ref={ref} autoPlay playsInline muted className={`h-full w-full ${contain ? "object-contain" : "object-cover"} ${mirror ? "-scale-x-100" : ""}`} />;
 }
 
-function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big, fill, bare, width }: {
+/** The reactions someone just sent, floating up over their picture. */
+function Floating({ list }: { list: CallReaction[] }) {
+  if (list.length === 0) return null;
+  return (
+    <div className="call-react-room pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      {list.map((r) => <span key={r.key} data-call-reaction={r.emoji} className="call-react absolute bottom-[8%]" style={{ left: `${r.x}%` }}>{r.emoji}</span>)}
+    </div>
+  );
+}
+
+/** Someone's shared screen: all of it, as large as the room allows. */
+function ScreenTile({ name, stream, large, onExpand }: { name: string; stream: MediaStream; large: boolean; onExpand?: () => void }) {
+  return (
+    <div data-call-screen className={`group relative overflow-hidden rounded-lg bg-black ${large ? "h-full min-h-0 w-full" : "aspect-video w-full shrink-0"}`}>
+      <MediaView stream={stream} kind="video" contain />
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-gradient-to-t from-black/70 to-transparent px-2 pb-1.5 pt-4 text-xs text-white">
+        <MonitorUp size={13} className="shrink-0" /><span className="truncate">{tr("{name}'s screen", { name })}</span>
+      </div>
+      {onExpand && (
+        <button className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80" title={tr("Large view")} aria-label={tr("Large view")} onClick={onExpand}><Expand size={14} /></button>
+      )}
+    </div>
+  );
+}
+
+function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, big, fill, bare, width, hand, reactions }: {
   name: string; label?: string; color: string; avatar?: string | null; stream: MediaStream | null; video: boolean; muted: boolean; mirror?: boolean; connecting?: boolean; big: boolean;
   /** Takes all the room its cell gives it (the large view). */
   fill?: boolean;
@@ -375,14 +504,24 @@ function Tile({ name, label, color, avatar, stream, video, muted, mirror, connec
   bare?: boolean | "plain";
   /** A set width in pixels, 4:3 (the minimized bubble, which can be resized). */
   width?: number;
+  /** Their hand is up. */
+  hand?: boolean;
+  /** The reactions they just sent. */
+  reactions?: CallReaction[];
 }) {
   const hasVideo = video && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");
   return (
-    <div className={`relative overflow-hidden bg-slate-800 ${width ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : width ? "shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}
+    <div data-call-tile data-call-hand={hand || undefined} className={`relative overflow-hidden bg-slate-800 ${hand ? "ring-2 ring-inset ring-amber-400" : ""} ${width ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : width ? "shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}
       style={width ? { width, height: Math.round(width * 0.75) } : undefined}>
       {hasVideo ? <MediaView stream={stream!} kind="video" mirror={mirror} /> : (
         <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : width ? Math.round(Math.max(24, Math.min(width * 0.4, 88))) : 36} /></div>
       )}
+      {hand && (
+        <span className={`absolute left-1 top-1 flex items-center justify-center rounded-full bg-amber-400 text-slate-900 shadow ${fill ? "h-8 w-8" : "h-5 w-5"}`} title={tr("{name} raised a hand", { name })} aria-label={tr("{name} raised a hand", { name })}>
+          <Hand size={fill ? 18 : 12} />
+        </span>
+      )}
+      {reactions && <Floating list={reactions} />}
       {bare === "plain" ? null : bare ? muted && <span className="absolute bottom-1 left-1 rounded-full bg-black/50 p-1 text-rose-300"><MicOff size={11} /></span> : (
         <div className={`absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-white ${fill ? "px-3 pb-2 text-sm" : "text-[11px]"}`}>
           {muted && <MicOff size={11} className="shrink-0 text-rose-300" />}
@@ -589,12 +728,23 @@ export function CallMenu({ call, onClose }: { call: CallApi; onClose: () => void
   );
 }
 
+/** A round button on the call bar; they give way a little on the narrowest phones. */
+const BAR = "flex h-9 w-9 min-w-7 items-center justify-center rounded-full";
+const BAR_OFF = "bg-white/15 hover:bg-white/25";
+/** Switched on: sharing, or hand up. */
+const BAR_ON = "bg-sky-300 text-slate-900 hover:bg-sky-200";
+
 /** The call while I'm in it: everyone's tiles and the controls. */
 export function CallDock({ call, me }: { call: CallApi; me: { name: string; color: string; avatar?: string | null } | null }) {
   const [small, setSmall] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [adding, setAdding] = useState(false);
   const [effects, setEffects] = useState(false);
+  /** The small menus over the call bar: the reactions to pick from, and "more". */
+  const [menu, setMenu] = useState<"react" | "more" | null>(null);
+  /** Phones can watch a shared screen, but their browsers can't share one. */
+  const [canShare, setCanShare] = useState(false);
+  useEffect(() => setCanShare(!!navigator.mediaDevices?.getDisplayMedia), []);
   const onBlocked = useCallback(() => setBlocked(true), []);
   /** The large view: the call over the board, with everyone in a grid. */
   const [large, setLarge] = useState(false);
@@ -612,7 +762,15 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   /** The width of one tile in the bubble, once it has been resized from its corner. Bigger shows more. */
   const [tileW, setTileW] = useState<number | null>(null);
   const sizing = useRef<{ px: number; w: number; n: number } | null>(null);
-  useEffect(() => { if (!inCallNow) { setPos(null); setTileW(null); setSmall(false); } }, [inCallNow]);
+  useEffect(() => { if (!inCallNow) { setPos(null); setTileW(null); setSmall(false); setMenu(null); } }, [inCallNow]);
+  // Someone starts sharing a screen: the minimized call opens up, so it isn't missed.
+  const sharedBy = call.remotes.filter((r) => r.call.screen).map((r) => r.clientId).join();
+  const sharedBefore = useRef("");
+  useEffect(() => {
+    const had = new Set(sharedBefore.current.split(","));
+    if (sharedBy && sharedBy.split(",").some((id) => !had.has(id))) setSmall(false);
+    sharedBefore.current = sharedBy;
+  }, [sharedBy]);
   useEffect(() => {
     const el = bubble.current;
     if (!mini || !el) return;
@@ -633,11 +791,17 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   const j = call.joined;
   const count = call.remotes.length + 1;
   // One other person gets a big tile, unless a panel is open and needs the room.
-  const focus = call.remotes.length === 1 && !large && !adding && !effects;
+  const shares = call.remotes.filter((r) => r.screen);
+  const stage = shares.length > 0;
+  const focus = call.remotes.length === 1 && !large && !adding && !effects && !stage;
+  const hands = raisedHands([...call.remotes, { name: tr("You"), call: j }]);
+  const floats = (clientId: number) => call.reactions.filter((r) => r.clientId === clientId);
+  const mine = floats(call.myClientId);
   const tiles = count + call.waiting.length;
   const cols = large ? Math.min(tiles, tiles <= 2 ? 2 : Math.ceil(Math.sqrt(tiles))) : 0;
   const open = (which: "adding" | "effects") => {
     setSmall(false);
+    setMenu(null);
     setAdding(which === "adding" && !adding);
     setEffects(which === "effects" && !effects);
   };
@@ -679,10 +843,10 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         <div className="relative flex gap-1 rounded-xl shadow-2xl ring-1 ring-black/10">
           {shown.map((r) => (
             <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
-              connecting={r.state !== "connected"} big={false} bare={bare} width={w} />
+              connecting={r.state !== "connected"} big={false} bare={bare} width={w} hand={!!r.call.hand} reactions={floats(r.clientId)} />
           ))}
           <div className="relative">
-            <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} bare={bare} width={w} />
+            <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} bare={bare} width={w} hand={!!j.hand} reactions={mine} />
             {more > 0 && <span className={`absolute right-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white ${info.names ? "top-1" : "bottom-1"}`}>+{more}</span>}
           </div>
           {/* The corner to resize from: a bigger bubble shows more. */}
@@ -738,24 +902,57 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         : "max-w-[calc(100vw-24px)] rounded-xl sm:w-auto"}`}>
       {/* Everyone's sound, always playing, whatever is shown. */}
       {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" onBlocked={onBlocked} />)}
+      <div className="flex items-center gap-1">
+        <span className="mr-auto flex min-w-0 items-center gap-1.5 px-1 text-xs text-slate-300">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" /><span className="whitespace-nowrap">{tr("{count} in call", { count })}</span>
+          {hands.length > 0 && (
+            <span data-call-hands className="flex min-w-0 items-center gap-1 rounded-full bg-amber-400/20 px-1.5 py-0.5 text-amber-200">
+              <Hand size={12} className="shrink-0" /><span className="truncate">{firstNames(hands)}</span>
+            </span>
+          )}
+        </span>
+        {!large && (
+          <button className="rounded-full p-1.5 text-slate-300 hover:bg-white/15" title={tr("Make smaller")} aria-label={tr("Make smaller")} onClick={() => { setAdding(false); setEffects(false); setMenu(null); setSmall(true); }}>
+            <Minimize2 size={15} />
+          </button>
+        )}
+        <button className="rounded-full p-1.5 text-slate-300 hover:bg-white/15" title={large ? tr("Back to the corner") : tr("Large view")} aria-label={large ? tr("Back to the corner") : tr("Large view")} onClick={() => { setSmall(false); setLarge((v) => !v); }}>
+          {large ? <Shrink size={15} /> : <Expand size={15} />}
+        </button>
+      </div>
+      {/* A shared screen takes the room; the people move to a strip under it. */}
+      {stage && (
+        <div className={large ? "grid min-h-0 flex-1 auto-rows-fr gap-2" : "flex w-[min(34rem,calc(100vw-40px))] flex-col gap-2"}>
+          {shares.map((r) => <ScreenTile key={r.clientId} name={r.name.split(" ")[0]} stream={r.screen!} large={large} onExpand={large ? undefined : () => setLarge(true)} />)}
+        </div>
+      )}
       {(
-        <div className={large ? "grid min-h-0 flex-1 auto-rows-fr gap-2 max-sm:!grid-cols-1" : `flex gap-2 ${focus ? "w-72 flex-col sm:w-80" : "max-w-[min(36rem,calc(100vw-40px))] overflow-x-auto"}`}
-          style={large ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}>
+        <div className={stage ? `flex shrink-0 gap-2 overflow-x-auto ${large ? "justify-center" : "max-w-[min(34rem,calc(100vw-40px))]"}`
+          : large ? "grid min-h-0 flex-1 auto-rows-fr gap-2 max-sm:!grid-cols-1" : `flex gap-2 ${focus ? "w-[19.5rem] max-w-full flex-col sm:w-80" : "max-w-[min(36rem,calc(100vw-40px))] overflow-x-auto"}`}
+          style={large && !stage ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}>
           {call.remotes.map((r) => (
             <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
-              connecting={r.state !== "connected"} big={focus} fill={large} />
+              connecting={r.state !== "connected"} big={focus} fill={large && !stage} hand={!!r.call.hand} reactions={floats(r.clientId)} />
           ))}
           {call.waiting.map((p) => {
             const st = waitState(call, p.userId, now);
             const first = p.name.split(" ")[0];
             return (
-              <div key={p.userId} className={`opacity-60 ${large ? "min-h-0" : "shrink-0"}`} data-call-waiting={st}>
+              <div key={p.userId} className={`opacity-60 ${large && !stage ? "min-h-0" : "shrink-0"}`} data-call-waiting={st}>
                 <Tile name={p.name} label={st === "declined" ? tr("{name} · declined", { name: first }) : st === "none" ? tr("{name} · no answer", { name: first }) : tr("{name} · calling…", { name: first })}
-                  color={p.color} avatar={p.avatar} stream={null} video={false} muted={false} big={false} fill={large} />
+                  color={p.color} avatar={p.avatar} stream={null} video={false} muted={false} big={false} fill={large && !stage} />
               </div>
             );
           })}
-          <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} fill={large} />
+          <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} fill={large && !stage}
+            hand={!!j.hand} reactions={mine} />
+        </div>
+      )}
+      {call.screen && (
+        <div data-call-sharing className="flex w-0 min-w-full items-center gap-2 rounded-lg bg-sky-600/25 px-2 py-1.5 text-xs text-sky-100">
+          <MonitorUp size={14} className="shrink-0" />
+          <span className="min-w-0 flex-1">{tr("You're sharing your screen with everyone in the call.")}</span>
+          <button className="shrink-0 whitespace-nowrap rounded-full bg-sky-500 px-2.5 py-1 font-medium text-white hover:bg-sky-400" onClick={() => void call.toggleShare()}>{tr("Stop sharing")}</button>
         </div>
       )}
       {call.remotes.length === 0 && (
@@ -780,29 +977,47 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         </button>
       )}
       {call.error && <p className="px-1 text-xs text-rose-300">{call.error}</p>}
-      <div className="flex items-center gap-1.5">
-        <span className="mr-auto flex items-center gap-1.5 px-1 text-xs text-slate-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />{" "}{tr("{count} in call", { count })}</span>
-        <button className={`rounded-full p-2 ${j.muted ? "bg-rose-500" : "bg-white/15 hover:bg-white/25"}`} title={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
-          {j.muted ? <MicOff size={16} /> : <Mic size={16} />}
+      {/* The call bar: microphone, camera, share screen, reactions, raise hand, more, leave. */}
+      <div data-call-bar className="relative flex items-center justify-center gap-1.5">
+        {menu === "react" && (
+          <div data-call-reactions role="menu" aria-label={tr("Send a reaction")} className="absolute bottom-full left-1/2 z-20 mb-2 flex max-w-full -translate-x-1/2 overflow-x-auto rounded-full bg-slate-800 p-1 shadow-2xl ring-1 ring-white/10">
+            {CALL_REACTIONS.map((e) => (
+              <button key={e} role="menuitem" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xl transition-transform hover:bg-white/15 active:scale-125" onClick={() => call.react(e)}>{e}</button>
+            ))}
+          </div>
+        )}
+        {menu === "more" && (
+          <div data-call-more role="menu" className="absolute bottom-full right-0 z-20 mb-2 w-56 max-w-full rounded-xl bg-slate-800 p-1 text-sm shadow-2xl ring-1 ring-white/10">
+            <button role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/10" onClick={() => open("effects")}>
+              <Sparkles size={16} className={fxOn(call.fx) ? "text-emerald-400" : ""} />{tr("Backgrounds and masks")}
+            </button>
+            <button role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/10" onClick={() => open("adding")}>
+              <UserPlus size={16} />{tr("Add people to the call")}
+            </button>
+          </div>
+        )}
+        <button className={`${BAR} ${j.muted ? "bg-rose-500 hover:bg-rose-400" : BAR_OFF}`} title={j.muted ? tr("Unmute") : tr("Mute")} aria-label={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
+          {j.muted ? <MicOff size={18} /> : <Mic size={18} />}
         </button>
-        <button className={`rounded-full p-2 ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
-          {j.video ? <Video size={16} /> : <VideoOff size={16} />}
+        <button className={`${BAR} ${j.video ? BAR_OFF : "bg-rose-500 hover:bg-rose-400"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} aria-label={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
+          {j.video ? <Video size={18} /> : <VideoOff size={18} />}
         </button>
-        <button className={`rounded-full p-2 ${effects ? "bg-white/25" : fxOn(call.fx) ? "bg-emerald-600/70 hover:bg-emerald-600" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={tr("Backgrounds and masks")} onClick={() => open("effects")}>
-          <Sparkles size={16} />
-        </button>
-        <button className={`rounded-full p-2 ${adding ? "bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={tr("Add people to the call")} onClick={() => open("adding")}>
-          <UserPlus size={16} />
-        </button>
-        {!large && (
-          <button className="rounded-full bg-white/5 p-2 text-slate-300 hover:bg-white/15" title={tr("Make smaller")} onClick={() => { setAdding(false); setEffects(false); setSmall(true); }}>
-            <Minimize2 size={16} />
+        {canShare && (
+          <button data-call-share className={`${BAR} ${call.screen ? BAR_ON : BAR_OFF}`} aria-pressed={!!call.screen} title={call.screen ? tr("Stop sharing") : tr("Share your screen")} aria-label={call.screen ? tr("Stop sharing") : tr("Share your screen")} onClick={() => { setMenu(null); void call.toggleShare(); }}>
+            <MonitorUp size={18} />
           </button>
         )}
-        <button className={`rounded-full p-2 ${large ? "bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={large ? tr("Back to the corner") : tr("Large view")} onClick={() => { setSmall(false); setLarge((v) => !v); }}>
-          {large ? <Shrink size={16} /> : <Expand size={16} />}
+        <button data-call-react className={`${BAR} ${menu === "react" ? "bg-white/30" : BAR_OFF}`} aria-expanded={menu === "react"} title={tr("Send a reaction")} aria-label={tr("Send a reaction")} onClick={() => setMenu(menu === "react" ? null : "react")}>
+          <Smile size={18} />
         </button>
-        <button className="rounded-full bg-rose-600 p-2 hover:bg-rose-500" title={tr("Leave call")} onClick={call.leave}><PhoneOff size={16} /></button>
+        <button data-call-raise className={`${BAR} ${j.hand ? BAR_ON : BAR_OFF}`} aria-pressed={!!j.hand} title={j.hand ? tr("Lower hand") : tr("Raise hand")} aria-label={j.hand ? tr("Lower hand") : tr("Raise hand")} onClick={call.toggleHand}>
+          <Hand size={18} />
+        </button>
+        <button className={`${BAR} ${menu === "more" || adding || effects ? "bg-white/30" : BAR_OFF}`} aria-expanded={menu === "more"} title={tr("More")} aria-label={tr("More")}
+          onClick={() => { if (adding || effects) { setAdding(false); setEffects(false); setMenu(null); } else setMenu(menu === "more" ? null : "more"); }}>
+          <EllipsisVertical size={18} />
+        </button>
+        <button className="flex h-9 w-14 shrink-0 items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500" title={tr("Leave call")} aria-label={tr("Leave call")} onClick={call.leave}><PhoneOff size={18} /></button>
       </div>
     </div>
   );
