@@ -11,7 +11,7 @@ import {
   fontFamily, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
-import { drawnPaint, tableGrid } from "@/lib/board/table";
+import { cellLines, drawnPaint, tableGrid } from "@/lib/board/table";
 import { tr } from "@/lib/i18n";
 
 /**
@@ -214,9 +214,15 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
           {t.cells.map((row, r) => row.map((cell, c) => {
             if (!cell) return null;
             const cw = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r];
+            // One line each for the cell's own lines, as many as the row has room for; a long line is cut.
+            const all = cellLines(cell), lh = fs * 1.25, shown = all.slice(0, Math.max(1, Math.floor((h - 4) / lh)));
+            const cut = (line: string, more: boolean) => line.length > cw / 8 || more ? `${line.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : line;
+            const y0 = el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35) - ((shown.length - 1) * lh) / 2;
             return (
-              <text key={`${r}-${c}`} x={el.x + xs[c] + 8} y={el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35)} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
-                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
+              <text key={`${r}-${c}`} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
+                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">
+                {shown.map((line, i) => <tspan key={i} x={el.x + xs[c] + 8} y={y0 + i * lh}>{cut(line, i === shown.length - 1 && all.length > shown.length)}</tspan>)}
+              </text>
             );
           }))}
         </g>

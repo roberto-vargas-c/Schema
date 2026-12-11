@@ -2,7 +2,7 @@ import "server-only";
 import * as Y from "yjs";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { TABLE_STYLE_IDS, tracks, withPaint, type TableColors, type TableStyleId } from "@/lib/board/table";
+import { TABLE_STYLE_IDS, cellLines, tracks, withPaint, type TableColors, type TableStyleId } from "@/lib/board/table";
 import { db } from "@/lib/db";
 import { elementsMap } from "@/lib/board/doc";
 import { dropOnBoard } from "@/lib/boardDrop";
@@ -260,7 +260,9 @@ export const MORE_TOOLS: Tool[] = [
       const colWidths = a.column_widths?.length === cols ? tracks(a.column_widths, cols) : undefined;
       const colPx = tracks(colWidths, cols).map((w) => w * width);
       // Each row is as tall as its longest cell needs once its words wrap (about 8 board pixels a character at 14 px).
-      const rowPx = cells.map((r) => 16 + Math.max(1, ...r.map((c, i) => Math.ceil(c.length / Math.max(4, (colPx[i] - 16) / 8)))) * 20);
+      // A cell's own line breaks start new lines, and each of those lines wraps by itself.
+      const linesOf = (c: string, i: number) => cellLines(c).reduce((n, line) => n + Math.max(1, Math.ceil(line.length / Math.max(4, (colPx[i] - 16) / 8))), 0);
+      const rowPx = cells.map((r) => 16 + Math.max(1, ...r.map(linesOf)) * 20);
       const height = rowPx.reduce((h, v) => h + v, 0);
       let colors: TableColors | undefined;
       for (const k of a.colors ?? []) {

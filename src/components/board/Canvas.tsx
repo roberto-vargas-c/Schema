@@ -2057,7 +2057,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       setEditingCell(null);
       if (!cell) return;
       const cells = (el as TableElement).cells.map((row) => [...row]);
-      if (cells[cell[0]]) cells[cell[0]][cell[1]] = draft;
+      // Line breaks stay in the cell; empty lines left at the end don't.
+      if (cells[cell[0]]) cells[cell[0]][cell[1]] = draft.replace(/\n+$/, "");
       // The row grows when the new text wraps onto more lines than it has room for.
       api.update(el.id, { cells, ...fitRows({ ...(el as TableElement), cells }, el as TableElement) } as Partial<BoardElement>);
       return;
@@ -2080,8 +2081,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const rh = (ys[r + 1] ?? editing.height) - (ys[r] ?? 0), cw = (xs[c + 1] ?? editing.width) - (xs[c] ?? 0);
       return {
         position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
-        width: cw * s, height: rh * s, padding: `${Math.max(0, (rh - (editing.fontSize ?? 14) * 1.3) / 2) * s}px ${8 * s}px`,
-        fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.3, background: "#ffffff", color: "#0f172a",
+        // The height and the space above the words are set by the effect below, once the words are laid out.
+        width: cw * s, height: rh * s, paddingLeft: 8 * s, paddingRight: 8 * s,
+        fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontWeight: (editing as TableElement).header && r === 0 ? 700 : undefined,
       };
     }
     if (editing.type === "card") {
@@ -2115,6 +2118,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       transformOrigin: "top left",
     };
   };
+
+  // The editor is as tall as its words need, so all of them show while typing (never only the first lines): it starts
+  // at the item's or the cell's own height and grows past it. In a table cell the words stay in the middle, as drawn.
+  useLayoutEffect(() => {
+    const ta = textareaRef.current, st = editorStyle();
+    if (!ta || !editing || !st) return;
+    const BORDER = 4; // 2 px on each side, inside the height
+    const base = typeof st.height === "number" ? st.height : typeof st.minHeight === "number" ? st.minHeight : 0;
+    const cell = editing.type === "table" && !!editingCell, pad = 4 * camera.scale;
+    if (cell) ta.style.paddingTop = ta.style.paddingBottom = `${pad}px`;
+    ta.style.height = "0px";
+    const need = ta.scrollHeight + BORDER, height = Math.max(base, need);
+    if (cell) ta.style.paddingTop = `${pad + Math.max(0, (height - need) / 2)}px`;
+    ta.style.height = `${height}px`;
+  });
 
   // ── Render ───────────────────────────────────────────────────────────────
   const lineCursor = gesture?.kind === "tableLine" ? gesture.axis : lineHover;
@@ -2566,7 +2584,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           onBlur={commitEdit}
           onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey || editing.type === "frame" || editing.type === "topic" || editing.type === "table"))) {
+            if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey || editing.type === "frame" || editing.type === "topic"))) {
               e.preventDefault(); commitEdit();
             }
             if (e.key === "Tab" && editing.type === "table" && editingCell) {

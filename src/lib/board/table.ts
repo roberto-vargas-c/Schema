@@ -86,6 +86,28 @@ export function removeLastTrack(saved: number[] | undefined, n: number, length: 
   return { shares: px.map((v) => v / total), length: total };
 }
 
+// ── Text ───────────────────────────────────────────────────────────────────
+
+/** A cell's text on one line (its line breaks become spaces), for places that list a table row by row. */
+export function cellLine(text: string): string {
+  return text.replace(/\s*\n\s*/g, " ").trim();
+}
+
+/** The lines a cell's text is written on. */
+export function cellLines(text: string): string[] {
+  return text.split("\n");
+}
+
+/**
+ * Heights for a new table whose cells may hold line breaks: each row is `rowH` tall, or taller when one of its cells has
+ * more lines than fit in that. Without line breaks the rows are even and no shares are given.
+ */
+export function rowsForLines(cells: string[][], rowH: number, fontSize = 14): { height: number; rowHeights?: number[] } {
+  const px = cells.map((row) => Math.max(rowH, Math.ceil(8 + Math.max(1, ...row.map((c) => cellLines(c).length)) * fontSize * 1.25)));
+  const height = px.reduce((a, b) => a + b, 0);
+  return px.every((v) => v === rowH) ? { height } : { height, rowHeights: px.map((v) => v / height) };
+}
+
 // ── Colors ─────────────────────────────────────────────────────────────────
 
 /** A fill and a text color; either can be left out. */

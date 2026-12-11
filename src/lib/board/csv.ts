@@ -1,3 +1,4 @@
+import { rowsForLines } from "./table";
 import { makeElement, STICKY_COLORS, type BoardElement, type CardElement, type CardStatus, type TableElement } from "./types";
 
 /** Parse CSV / TSV text (RFC 4180 quoting). The delimiter is detected from the first line. */
@@ -68,7 +69,8 @@ export function csvToElements(
     const cols = Math.min(CSV_LIMITS.tableCols, Math.max(...rows.map((r) => r.length)));
     const used = rows.slice(0, CSV_LIMITS.tableRows + (hasHeader ? 1 : 0));
     const cells = used.map((r) => Array.from({ length: cols }, (_, i) => r[i] ?? ""));
-    const t = makeElement("table", at.x, at.y, { width: Math.max(240, cols * 160), height: cells.length * 40 }) as TableElement;
+    // Rows whose cells hold line breaks (quoted in the file) are taller.
+    const t = makeElement("table", at.x, at.y, { width: Math.max(240, cols * 160), ...rowsForLines(cells, 40) }) as TableElement;
     t.cells = cells;
     t.header = hasHeader;
     return [t];
