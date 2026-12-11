@@ -5,6 +5,7 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough } from "lucide-react";
+import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { addTrack, removeLastTrack, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, STYLED_TEXT_TYPES, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
@@ -39,7 +40,7 @@ export function PropertiesBar({
   google?: { onOpen: () => void; onTable?: () => void; onRefresh?: () => void; from?: string };
   members?: { id: string; name: string; color: string }[];
   /** The cell last clicked in a table: the one its row, column and cell colors go to. */
-  tableCell?: { id: string; r: number; c: number } | null;
+  tableCell?: TablePick | null;
   /** A calendar is selected: step through months or weeks, go back to today, switch view, open its agenda. */
   calendar?: { view: "month" | "week"; label: string; showsToday: boolean; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
 }) {
@@ -47,6 +48,9 @@ export function PropertiesBar({
   const boardColors = useBoardColors(all);
   const [copied, setCopied] = useState<string | null>(null);
   const [paintTarget, setPaintTarget] = useState<"header" | "row" | "col" | "cell">("header");
+  // Picking cells in a table points the color menu at them.
+  const cellsPicked = tableCell?.r2 !== undefined ? tableCell.id : null;
+  useEffect(() => { if (cellsPicked) setPaintTarget("cell"); }, [cellsPicked]);
   const [open, setOpenRaw] = useState<string | null>(null);
   const setOpen = (v: string | null) => { setOpenRaw(v); setWheelFor(null); };
   const barRef = useRef<HTMLDivElement>(null);
@@ -141,6 +145,12 @@ export function PropertiesBar({
   const hasText = texts.length > 0;
   const text0 = texts[0] ?? selected[0];
   const setText = (patch: Partial<BoardElement>) => api.updateMany(texts.map((s) => ({ id: s.id, patch })));
+  // Cells picked in the one table selected: the style and alignment buttons, and the cell colors, go to them.
+  const cellTable = selected.length === 1 && selected[0].type === "table" && !selected[0].locked ? selected[0] as TableElement : null;
+  const cellBlock = cellTable ? pickRange(tableCell, cellTable) : null;
+  const cellCount = cellBlock ? (cellBlock.r1 - cellBlock.r0 + 1) * (cellBlock.c1 - cellBlock.c0 + 1) : 0;
+  const cellStyles = cellTable && cellBlock ? rangeCells(cellBlock).map(([r, c]) => cellStyle(cellTable, r, c)) : null;
+  const setCells = (patch: CellStyle) => cellTable && cellBlock && api.update(cellTable.id, { cellStyles: withCellStyles(cellTable, cellBlock, patch) ?? null } as unknown as Partial<BoardElement>);
   // A frame's title has one size and sits at its left; everything else takes a size and an alignment.
   const sizable = texts.some((s) => s.type !== "frame");
   const STYLES: { key: keyof TextStyle; label: string; keys: string; Icon: typeof Bold }[] = [
@@ -151,10 +161,10 @@ export function PropertiesBar({
   ];
   // Pressing a style button keeps the text field you're typing in, so the words stay in edit.
   const styleButtons = (cls: string, size: number) => STYLES.map(({ key, label: l, keys, Icon }) => {
-    const on = texts.every((s) => s[key]);
+    const on = cellStyles ? cellStyles.every((s) => s[key]) : texts.every((s) => s[key]);
     return (
       <button key={key} type="button" title={`${l} (${keys})`} aria-label={l} aria-pressed={on} onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setText(toggleTextStyle(texts, key))}
+        onClick={() => (cellTable && cellBlock ? setCells(toggleCellStyle(cellTable, cellBlock, key)) : setText(toggleTextStyle(texts, key)))}
         className={`${cls} ${on ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
         <Icon size={size} strokeWidth={on ? 2.6 : 2} />
       </button>
@@ -318,8 +328,8 @@ export function PropertiesBar({
             {sizable && (
               <div className="flex items-center gap-1">
                 {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([a, Icon]) => (
-                  <button key={a} type="button" title={tr("Align text {a}", { a: tr(a) })} onMouseDown={(e) => e.preventDefault()} onClick={() => setText({ align: a })}
-                    className={`flex h-9 flex-1 items-center justify-center rounded-md sm:h-8 ${(text0.align ?? (["text", "table", "card"].includes(text0.type) ? "left" : "center")) === a ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
+                  <button key={a} type="button" title={tr("Align text {a}", { a: tr(a) })} onMouseDown={(e) => e.preventDefault()} onClick={() => (cellStyles ? setCells({ align: a }) : setText({ align: a }))}
+                    className={`flex h-9 flex-1 items-center justify-center rounded-md sm:h-8 ${(cellStyles ? cellStyles.every((s) => s.align === a) : (text0.align ?? (["text", "table", "card"].includes(text0.type) ? "left" : "center")) === a) ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}>
                     <Icon size={16} />
                   </button>
                 ))}
@@ -411,6 +421,11 @@ export function PropertiesBar({
               <button className={item} onClick={() => { const g = addTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => [...r, ""]), { width: g.length, colWidths: g.shares }); }}>{tr("Add a column")}</button>
               <button className={item} disabled={cols <= 1} onClick={() => { const g = removeLastTrack(t.colWidths, cols, t.width); set(t.cells.map((r) => r.slice(0, -1)), { width: g.length, colWidths: g.shares }); }}>{tr("Remove the last column")}</button>
               <button className={item} disabled={!t.colWidths && !t.rowHeights} onClick={() => api.update(t.id, { colWidths: undefined, rowHeights: undefined } as Partial<BoardElement>)}>{tr("Make rows and columns even")}</button>
+              {cellBlock && (
+                <button className={item} onClick={() => set(clearCells(t.cells, cellBlock))}>
+                  {cellCount > 1 ? tr("Empty the {v0} picked cells", { v0: cellCount }) : tr("Empty the picked cell")}
+                </button>
+              )}
               <label className={item}><input type="checkbox" checked={t.header} onChange={(e) => api.update(t.id, { header: e.target.checked } as Partial<BoardElement>)} />{" "}{tr("Header row")}</label>
             </div>
           </Drop>
@@ -420,17 +435,29 @@ export function PropertiesBar({
         const t = first as TableElement;
         const cell = tableCell && tableCell.id === t.id && t.cells[tableCell.r]?.[tableCell.c] !== undefined ? tableCell : null;
         const target = paintTarget === "header" ? (t.header ? "header" : null) : cell ? paintTarget : null;
-        const where: TablePlace | null = target === "header" ? { header: true as const } : target === "row" ? { row: cell!.r } : target === "col" ? { col: cell!.c } : target === "cell" ? { cell: [cell!.r, cell!.c] as [number, number] } : null;
-        const current: TablePaint | undefined = !where ? undefined : "header" in where ? t.colors?.header : "row" in where ? t.colors?.rows?.[where.row]
-          : "col" in where ? t.colors?.cols?.[where.col] : t.colors?.cells?.[where.cell.join(",")];
-        const paint = (p: TablePaint) => where && api.update(t.id, { colors: withPaint(t.colors, where, p) ?? null } as unknown as Partial<BoardElement>);
+        // With a block of cells picked, a color goes to all of them (or to every row or column the block crosses).
+        const block = cellBlock ?? (cell ? { r0: cell.r, c0: cell.c, r1: cell.r, c1: cell.c } : null);
+        const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+        const where: TablePlace[] | null = target === "header" ? [{ header: true as const }] : !block ? null
+          : target === "row" ? span(block.r0, block.r1).map((row) => ({ row })) : target === "col" ? span(block.c0, block.c1).map((col) => ({ col }))
+          : target === "cell" ? rangeCells(block).map((c) => ({ cell: c })) : null;
+        const paintAt = (w: TablePlace): TablePaint | undefined => "header" in w ? t.colors?.header : "row" in w ? t.colors?.rows?.[w.row]
+          : "col" in w ? t.colors?.cols?.[w.col] : t.colors?.cells?.[w.cell.join(",")];
+        // The swatch marked is the color they all share.
+        const shared = (k: keyof TablePaint) => { const v = where?.map((w) => paintAt(w)?.[k]) ?? []; return v.every((x) => x === v[0]) ? v[0] : undefined; };
+        const current: TablePaint | undefined = where ? { fill: shared("fill"), ink: shared("ink") } : undefined;
+        const paint = (p: TablePaint) => where && api.update(t.id, { colors: where.reduce<typeof t.colors>((k, w) => withPaint(k, w, p), t.colors) ?? null } as unknown as Partial<BoardElement>);
+        const many = cellCount > 1 && block;
         const none = (active: boolean, onClick: () => void, title: string) => (
           <button key="none" title={title} onClick={onClick}
             className={`relative h-6 w-6 overflow-hidden rounded-full border bg-white ${active ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}>
             <span className="absolute left-1/2 top-[-2px] h-[28px] w-[1.5px] -translate-x-1/2 rotate-45 bg-red-500" />
           </button>
         );
-        const tabs = [["header", tr("Header")], ["row", cell ? tr("Row {v0}", { v0: cell.r + 1 }) : tr("Row")], ["col", cell ? tr("Column {v0}", { v0: cell.c + 1 }) : tr("Column")], ["cell", tr("Cell")]] as const;
+        const tabs = [["header", tr("Header")],
+          ["row", many && many.r1 > many.r0 ? tr("{v0} rows", { v0: many.r1 - many.r0 + 1 }) : block ? tr("Row {v0}", { v0: block.r0 + 1 }) : tr("Row")],
+          ["col", many && many.c1 > many.c0 ? tr("{v0} cols", { v0: many.c1 - many.c0 + 1 }) : block ? tr("Column {v0}", { v0: block.c0 + 1 }) : tr("Column")],
+          ["cell", many ? tr("{v0} cells", { v0: cellCount }) : tr("Cell")]] as const;
         return (
           <Drop id="table-colors" open={open} setOpen={setOpen} title={tr("Table colors")} trigger={<PaintBucket size={16} />}>
             <div className="w-72 p-1">

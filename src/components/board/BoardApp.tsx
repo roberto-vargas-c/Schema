@@ -1,5 +1,6 @@
 "use client";
 
+import type { TablePick } from "@/lib/board/tableCells";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -241,7 +242,7 @@ export function BoardApp(p: BoardAppProps) {
   const [error, setError] = useState<string | null>(null);
   const canvasRef = useRef<CanvasHandle>(null);
   /** The table cell last clicked: where the table colors panel puts row, column and cell colors. */
-  const [tableCell, setTableCell] = useState<{ id: string; r: number; c: number } | null>(null);
+  const [tableCell, setTableCell] = useState<TablePick | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const comments = useComments(p.boardId, p.shareToken, signal);
   const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);

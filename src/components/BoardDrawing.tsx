@@ -12,6 +12,7 @@ import {
   type ImageElement, type MeasureElement, type PenElement, type ShapeElement, type StickerElement, type SymbolElement, type TableElement, type WallElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
+import { cellStyle } from "@/lib/board/tableCells";
 import { tr } from "@/lib/i18n";
 
 /**
@@ -215,7 +216,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
             if (!cell) return null;
             const cw = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r];
             return (
-              <text key={`${r}-${c}`} x={el.x + xs[c] + 8} y={el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35)} fontSize={fs} fontWeight={r === 0 && t.header ? 600 : 400}
+              <text key={`${r}-${c}`} x={el.x + xs[c] + 8} y={el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35)} fontSize={fs} fontWeight={cellStyle(t, r, c).bold ? 600 : 400} fontStyle={cellStyle(t, r, c).italic ? "italic" : undefined}
                 fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{cell.length > cw / 8 ? `${cell.slice(0, Math.max(1, Math.floor(cw / 8) - 1))}…` : cell}</text>
             );
           }))}

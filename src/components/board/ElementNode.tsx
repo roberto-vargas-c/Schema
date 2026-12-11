@@ -15,6 +15,7 @@ import type {
   BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
+import { cellStyle } from "@/lib/board/tableCells";
 import { fontFamily, fontStyleOf, textDecorationOf, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
@@ -911,6 +912,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
       const fs = el.fontSize ?? 14;
       // Chosen colors; in dark mode pale fills turn into a dark tone of their hue and text is lifted to stay readable.
       const paints = t.cells.map((row, r) => row.map((_, c) => drawnPaint(t, r, c, !!dark)));
+      // Each cell's text style: its own where it was given one, the table's otherwise.
+      const styles = t.cells.map((row, r) => row.map((_, c) => cellStyle(t, r, c)));
       return (
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill={P.paper} stroke={el.stroke} strokeWidth={1.2} cornerRadius={4} />
@@ -931,8 +934,8 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
               <Text key={`${r}-${c}`} x={xs[c] + 8} y={ys[r] + 4} width={Math.max(1, xs[c + 1] - xs[c] - 16)} height={Math.max(1, ys[r + 1] - ys[r] - 8)}
                 text={cell} fontSize={fs} lineHeight={1.25} verticalAlign="middle"
-                fontStyle={fontStyleOf(t.header && r === 0 ? { ...el, bold: true } : el)} textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)}
-                align={el.align ?? "left"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
+                fontStyle={fontStyleOf(styles[r][c])} textDecoration={textDecorationOf(styles[r][c])} fontFamily={fontFamily(el.font)}
+                align={styles[r][c].align} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
             )
           )))}
         </Group>
