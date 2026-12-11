@@ -1,5 +1,6 @@
 "use client";
 
+import { cellLine } from "@/lib/board/table";
 import { useState } from "react";
 import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network, Presentation } from "lucide-react";
 import { AiChat } from "./AiChat";
@@ -20,7 +21,7 @@ export type AiResults = {
 export function textItems(els: BoardElement[]): AiItem[] {
   return els
     .filter((e) => e.type !== "connector" && e.type !== "frame" && e.type !== "image" && !e.privateOwner)
-    .map((e) => ({ id: e.id, text: (e.type === "table" ? (e as unknown as { cells: string[][] }).cells.map((r) => r.join(" | ")).join("\n") : e.text ?? "").trim() }))
+    .map((e) => ({ id: e.id, text: (e.type === "table" ? (e as unknown as { cells: string[][] }).cells.map((r) => r.map(cellLine).join(" | ")).join("\n") : e.text ?? "").trim() }))
     .filter((i) => i.text);
 }
 

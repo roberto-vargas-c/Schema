@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { atLeast, boardAccessForUser } from "@/lib/permissions";
 import { initialBoardState, elementsMap } from "@/lib/board/doc";
 import { TEMPLATES } from "@/lib/board/templates";
+import { cellLine } from "@/lib/board/table";
 import { dropOnBoard } from "@/lib/boardDrop";
 import { audit } from "@/lib/audit";
 import { APP_URL } from "@/lib/mail";
@@ -64,7 +65,7 @@ export async function savedContent(boardId: string): Promise<Uint8Array | null> 
 /** What an item says, as one line (or a few for tables and documents). */
 export function itemText(el: BoardElement, doc: Y.Doc): string {
   switch (el.type) {
-    case "table": return (el as TableElement).cells.map((r) => r.join(" | ")).join("\n");
+    case "table": return (el as TableElement).cells.map((r) => r.map(cellLine).join(" | ")).join("\n");
     case "doc": {
       const d = el as DocElement;
       const body = doc.getXmlFragment(docFragment(d.id)).toString().replace(/<\/(paragraph|heading|listItem|blockquote|codeBlock)>/g, "\n").replace(/<[^>]+>/g, "").replace(/\n{2,}/g, "\n").trim();

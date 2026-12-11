@@ -17,6 +17,7 @@ import { GoogleDialog, SheetRangeDialog } from "./GoogleDialog";
 import { driveFileName, readSheetRange, type PickedFile, type SheetCells } from "./googleDriveClient";
 import { cleanGoogleTitle, GOOGLE_KINDS, googleFileFromUrl, googleOpenUrl } from "@/lib/board/googleFiles";
 import type { TableElement } from "@/lib/board/types";
+import { rowsForLines } from "@/lib/board/table";
 /** The size of a cell on a new table (as for tables drawn with the table tool). */
 const TABLE_CELL = { width: 160, height: 40 };
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
@@ -1138,7 +1139,7 @@ export function BoardApp(p: BoardAppProps) {
     if (!c.cells.length || !c.cells[0].length) { setToast(tr("That range is empty")); return; }
     const rows = c.cells.length, cols = c.cells[0].length;
     const el = makeElement("table", from.x, from.y + from.height + 60, {
-      width: Math.min(1600, cols * TABLE_CELL.width), height: rows * TABLE_CELL.height, cells: c.cells, header: true,
+      width: Math.min(1600, cols * TABLE_CELL.width), ...rowsForLines(c.cells, TABLE_CELL.height), cells: c.cells, header: true,
       meta: { sheet: { file: from.google!.id, range: c.range, ...(from.google!.gid ? { gid: from.google!.gid } : {}), name: (from.title || c.title || "").slice(0, 120), at: new Date().toISOString() } },
     } as Partial<BoardElement>);
     api.add([el]);
@@ -1157,7 +1158,7 @@ export function BoardApp(p: BoardAppProps) {
       api.update(t.id, {
         cells: c.cells, meta: { ...t.meta, sheet: { ...src, at: new Date().toISOString() } },
         // Its rows or columns changed: even ones again, at the usual cell size.
-        ...(sameShape ? {} : { colWidths: undefined, rowHeights: undefined, colors: undefined, width: Math.min(1600, c.cells[0].length * TABLE_CELL.width), height: c.cells.length * TABLE_CELL.height }),
+        ...(sameShape ? {} : { colWidths: undefined, rowHeights: undefined, colors: undefined, width: Math.min(1600, c.cells[0].length * TABLE_CELL.width), ...rowsForLines(c.cells, TABLE_CELL.height) }),
       } as Partial<BoardElement>);
       setToast(tr("Table refreshed from Google Sheets"));
     } catch (e) {
