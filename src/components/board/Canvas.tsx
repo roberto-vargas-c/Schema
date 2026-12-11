@@ -43,7 +43,7 @@ import {
   type TextStyle,
   arrowSize,
 } from "@/lib/board/types";
-import { moveColumnLine, resizeRow, tableGrid, trackAt, tracks } from "@/lib/board/table";
+import { changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
 import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
@@ -306,6 +306,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const [guides, setGuides] = useState<number[][]>([]);
   /** A table line under the mouse: the resize cursor shows while it is. */
   const [lineHover, setLineHover] = useState<"col" | "row" | null>(null);
+  /** The table the mouse is over (its edge buttons show), and whether it is on one of those buttons. */
+  const [tableHover, setTableHover] = useState<string | null>(null);
+  const [edgeHover, setEdgeHover] = useState<string | null>(null);
   const dark = useDarkMode();
   const [shiftHeld, setShiftHeld] = useState(false);
   // New items keep the same size on screen whatever the zoom: zoomed out they are added bigger, zoomed in smaller.
@@ -1457,6 +1460,17 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const h = connectorEnd;
       if (h.near !== hover?.near || h.id !== hover?.id || h.side !== hover?.side) setHover(h);
     }
+    // The table under the mouse shows its edge buttons; the strip they sit in next to it counts as the table.
+    if (!gesture && canEdit && tool === "select" && e?.evt.pointerType === "mouse") {
+      const reach = edgeControls(1, 1, camera.scale, false).reach;
+      let over: string | null = null;
+      for (let i = elements.length - 1; i >= 0 && !over; i--) {
+        const t = elements[i];
+        if (t.type !== "table" || t.locked || t.rotation || hiddenIds?.has(t.id)) continue;
+        if (p.x >= t.x && p.y >= t.y && p.x <= t.x + t.width + reach && p.y <= t.y + t.height + reach) over = t.id;
+      }
+      if (over !== tableHover) setTableHover(over);
+    } else if (tableHover && gesture) setTableHover(null);
     if (!gesture) return;
     switch (gesture.kind) {
       case "tableLine": {
@@ -2148,7 +2162,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   // ── Render ───────────────────────────────────────────────────────────────
   const lineCursor = gesture?.kind === "tableLine" ? gesture.axis : lineHover;
-  const cursor = dupGhost ? "copy" : lineCursor ? (lineCursor === "col" ? "col-resize" : "row-resize") : gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
+  const cursor = dupGhost ? "copy" : edgeHover && !gesture ? "pointer" : lineCursor ? (lineCursor === "col" ? "col-resize" : "row-resize") : gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
   const s = camera.scale;
   // Grid dots shrink with the zoom, and the spacing doubles when they'd get too dense.
   const gridSize = gridStep(s);
@@ -2347,6 +2361,48 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     );
   }) : null;
 
+  // ── Table edge buttons ───────────────────────────────────────────────────
+  // A selected table, and the one under the mouse, has a + and a − outside its right edge (columns) and under its bottom
+  // edge (rows). They keep their size on screen at any zoom and are bigger for fingers.
+  const tableEdges = canEdit && tool === "select" && !presenting && !onVote && !spaceDown && !gesture ? elements.map((raw) => {
+    if (raw.type !== "table" || raw.locked || hiddenIds?.has(raw.id) || editingId === raw.id) return null;
+    const sel = selection.length === 1 && selection[0] === raw.id;
+    if (!sel && (tableHover !== raw.id || selection.includes(raw.id))) return null;
+    const t = raw as TableElement;
+    const { rows, cols } = tableGrid(t);
+    const ui = edgeControls(t.width, t.height, s, coarsePointer());
+    const ink = dark ? "#e2e8f0" : "#334155", paper = dark ? "#1e293b" : "#ffffff", rule = dark ? "#475569" : "#cbd5e1";
+    const act = (b: EdgeButton) => {
+      const edit = changeTracks(t, b.axis, b.by);
+      if (!edit) return;
+      api.update(t.id, edit as unknown as Partial<BoardElement>);
+      if (!sel) setSelection(withGroups([t.id], elements));
+    };
+    return (
+      <Group key={`edges-${t.id}`} x={t.x} y={t.y} rotation={t.rotation ?? 0}>
+        {ui.pills.map((pill, i) => (
+          <Rect key={`p${i}`} {...pill} cornerRadius={ui.size / 2} fill={paper} stroke={rule} strokeWidth={1 / s}
+            shadowColor="#0f172a" shadowOpacity={0.12} shadowBlur={6} shadowOffsetY={1} shadowForStrokeEnabled={false}
+            onPointerDown={(e) => { e.cancelBubble = true; }} />
+        ))}
+        {ui.buttons.map((b) => {
+          const key = `${t.id}:${b.axis}${b.by}`, off = b.by < 0 && (b.axis === "row" ? rows : cols) <= 1, on = edgeHover === key && !off;
+          const arm = ui.size * 0.22;
+          return (
+            <Group key={key} x={b.x} y={b.y} opacity={off ? 0.3 : 1} name="table-edge"
+              onPointerDown={(e) => { e.cancelBubble = true; }}
+              onClick={(e) => { if (e.evt.button === 0 && !off) act(b); }} onTap={() => { if (!off) act(b); }}
+              onMouseEnter={() => setEdgeHover(key)} onMouseLeave={() => setEdgeHover((k) => (k === key ? null : k))}>
+              <Circle radius={ui.size / 2 - 2 / s} fill={on ? "#14a38b" : "rgba(0,0,0,0)"} />
+              <Line points={[-arm, 0, arm, 0]} stroke={on ? "#ffffff" : ink} strokeWidth={1.8 / s} lineCap="round" listening={false} />
+              {b.by > 0 && <Line points={[0, -arm, 0, arm]} stroke={on ? "#ffffff" : ink} strokeWidth={1.8 / s} lineCap="round" listening={false} />}
+            </Group>
+          );
+        })}
+      </Group>
+    );
+  }) : null;
+
   /** One item as the board draws it. `coming`: on the layer above the board while it comes down (it can't be picked up yet). */
   const drawItem = (raw: BoardElement, coming = false): React.ReactNode => {
     if (erasing?.has(raw.id)) {
@@ -2412,7 +2468,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         ["--cam-y" as string]: `${cssNum(camera.y)}px`,
         ["--cam-s" as string]: cssNum(camera.scale, 6),
       }}
-      onPointerLeave={() => { api.setCursor(null); setGhostPt(null); setHover(null); setEraserPt(null); }}
+      onPointerLeave={() => { api.setCursor(null); setGhostPt(null); setHover(null); setEraserPt(null); setTableHover(null); setEdgeHover(null); }}
       onMouseDown={(e) => {
         // Clicking the canvas must not move focus to <body>: that would blur a text editor
         // the click just opened. Release focus from any other field so shortcuts keep working.
@@ -2439,6 +2495,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         <Layer ref={mainLayerRef}>
           {drawn.map((raw) => withStill(raw, landingIds.has(raw.id) ? null : drawItem(raw)))}
           {tableLines}
+          {tableEdges}
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
             rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
