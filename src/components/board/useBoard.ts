@@ -8,6 +8,7 @@ import * as decoding from "lib0/decoding";
 import type { BoardElement } from "@/lib/board/types";
 import type { BoardScale, Unit } from "@/lib/board/arch";
 import { onCalendarDays } from "@/lib/board/calendar";
+import { oldMiroStickyFix } from "@/lib/board/miroSticky";
 
 export type Viewport = { cx: number; cy: number; scale: number };
 
@@ -233,6 +234,15 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
       providerRef.current = null;
     };
   }, [boardId, shareToken, realtimeUrl, doc, signalListeners]);
+
+  // Notes brought in by an earlier Miro import get the look of notes drawn here (see oldMiroStickyFix). Done once the
+  // board has loaded, by someone who can edit it, outside the undo history so Undo doesn't bring the old look back.
+  const canEdit = !!me?.canEdit;
+  useEffect(() => {
+    if (!synced || !canEdit) return;
+    const fixes = [...map.values()].map((e) => [e, oldMiroStickyFix(e)] as const).filter(([, p]) => p);
+    if (fixes.length) doc.transact(() => fixes.forEach(([e, p]) => map.set(e.id, { ...e, ...p } as BoardElement)), "miro-sticky-fix");
+  }, [synced, canEdit, map, doc]);
 
   useEffect(() => () => { undo.destroy(); doc.destroy(); }, [doc, undo]);
 

@@ -1,7 +1,8 @@
 // Turns Miro board items (REST API v2) into Schema elements, and Miro clipboard text into sticky notes.
 import {
-  makeElement, newId, type BoardElement, type CardElement, type ConnectorElement, type ConnectorSide, type ImageElement, type ShapeElement, type TopicElement,
+  makeElement, newId, STICKY_COLORS, type BoardElement, type CardElement, type ConnectorElement, type ConnectorSide, type ImageElement, type ShapeElement, type TopicElement,
 } from "./types";
+import { miroStickyFill, stickyFontFor } from "./miroSticky";
 
 /** A Miro board item as the REST API v2 returns it (only the fields we read). */
 export type MiroItem = {
@@ -40,12 +41,6 @@ export function miroBoardId(link: string): string | null {
   // A bare board id (they end in "=").
   return /^[A-Za-z0-9_-]{6,}=?$/.test(link.trim()) ? link.trim() : null;
 }
-
-const STICKY_FILL: Record<string, string> = {
-  gray: "#f5f6f8", light_yellow: "#fff9b1", yellow: "#f5d128", orange: "#ff9d48", light_green: "#d5f692", green: "#c9df56",
-  dark_green: "#93d275", cyan: "#67c6c0", light_pink: "#ffcee0", pink: "#ea94bb", violet: "#c6a2d2", red: "#f0939d",
-  light_blue: "#a6ccf5", blue: "#6cd8fa", dark_blue: "#9ea9ff", black: "#1a1a1a", white: "#ffffff",
-};
 
 /** Miro shape name -> our element type (and diagram shape id for "shape" elements). */
 const SHAPES: Record<string, ["rect" | "ellipse" | "diamond"] | ["shape", string]> = {
@@ -326,8 +321,10 @@ export function mapMiroBoard(
     switch (it.type) {
       case "sticky_note": {
         const g = at(200, 230);
+        // Like a note drawn here: words in proportion to the note (they still shrink to fit long text), our colors.
         el = makeElement("sticky", g.x, g.y, defined({
-          ...g, text, fill: STICKY_FILL[s.fillColor ?? ""] ?? color(s.fillColor, STICKY_FILL.light_yellow), fontSize: Math.min(36, Math.max(12, g.width / 11)),
+          ...g, text,
+          fill: miroStickyFill(s.fillColor) ?? color(s.fillColor, STICKY_COLORS[0]), fontSize: stickyFontFor(g.width, g.height),
           align: hAlign(s.textAlign) === "center" ? undefined : hAlign(s.textAlign),
           valign: vAlign(s.textAlignVertical) === "middle" ? undefined : vAlign(s.textAlignVertical),
         }));
