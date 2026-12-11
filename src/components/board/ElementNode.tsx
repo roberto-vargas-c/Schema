@@ -15,7 +15,7 @@ import type {
   BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid } from "@/lib/board/table";
-import { fontFamily, fontStyleOf, textDecorationOf, type Movie, type MovieRating } from "@/lib/board/types";
+import { fontFamily, fontStyleOf, frameTitleX, textAlignOf, textDecorationOf, textValignOf, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
@@ -462,6 +462,13 @@ export function labelHeight(el: BoardElement): number {
   return measurer.height();
 }
 
+/** How tall `text` is drawn in an item's font at a width and a size; an empty text counts as one line. */
+export function textHeight(el: BoardElement, text: string, width: number, fontSize: number, weight = "normal"): number {
+  measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
+  measurer.setAttrs({ text: text || " ", width: Math.max(1, width), fontSize, fontFamily: fontFamily(el.font), fontStyle: fontStyleOf(el, weight) });
+  return measurer.height();
+}
+
 /** The room around a sticky note's words: 16 on a standard note, less on a small one so the words keep their space. */
 export function stickyPad(el: { width: number; height: number }): number {
   return Math.min(16, Math.min(el.width, el.height) * 0.09);
@@ -512,6 +519,9 @@ function authorLabel(el: BoardElement, name: string) {
   return stickyAuthorLabel(el, stickyFontSize(el), measurer.getTextWidth() / 100);
 }
 
+/** How wide the band above a frame that holds its title is (a guess from its length), never wider than the frame. */
+export const frameTitleWidth = (el: BoardElement) => Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24));
+
 export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
   if (editing || !el.text) return null;
   const sticky = el.type === "sticky";
@@ -529,8 +539,8 @@ export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
       fontStyle={fontStyleOf(el)}
       textDecoration={textDecorationOf(el)}
       fill={el.type === "text" ? el.stroke : el.textColor ?? textColorFor(el.fill)}
-      align={el.align ?? (el.type === "text" ? "left" : "center")}
-      verticalAlign={el.type === "text" ? "top" : el.valign ?? "middle"}
+      align={textAlignOf(el)}
+      verticalAlign={textValignOf(el)}
       lineHeight={1.25}
       wrap="word"
       ellipsis={el.type !== "text"}
@@ -714,8 +724,10 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           {/* The border: an invisible band about 12 screen pixels wide, whatever the zoom. */}
           <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
             hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
-          <Rect y={-30} width={Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24))} height={26} fill="rgba(0,0,0,0)" />
+          <Rect x={frameTitleX(el, frameTitleWidth(el))} y={-30} width={frameTitleWidth(el)} height={26} fill="rgba(0,0,0,0)" />
+          {/* The title: at the frame's left, centered over it or at its right. One that is wider than the frame runs on from its left. */}
           {!editing && <Text name="outside" y={-24} text={el.text || tr("Frame")} fontSize={15} fontStyle={fontStyleOf(el, "600")}
+            {...(textAlignOf(el) === "left" ? {} : { width: el.width, align: textAlignOf(el), wrap: "none" })}
             textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)} fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
         </Group>
       );
@@ -886,7 +898,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           {!editing && (
             <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || tr("Untitled task")} fontSize={el.fontSize ?? 16}
               fontStyle={fontStyleOf(el, "600")} textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)}
-              align={el.align ?? "left"} fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
+              align={textAlignOf(el)} verticalAlign={textValignOf(el)} fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
           )}
           <KLabel x={18} y={el.height - 30} listening={false}>
             <Tag fill={st.bg} cornerRadius={9} />
@@ -930,9 +942,9 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
           {t.cells.map((row, r) => row.map((cell, c) => (
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
               <Text key={`${r}-${c}`} x={xs[c] + 8} y={ys[r] + 4} width={Math.max(1, xs[c + 1] - xs[c] - 16)} height={Math.max(1, ys[r + 1] - ys[r] - 8)}
-                text={cell} fontSize={fs} lineHeight={1.25} verticalAlign="middle"
+                text={cell} fontSize={fs} lineHeight={1.25} verticalAlign={textValignOf(el)}
                 fontStyle={fontStyleOf(t.header && r === 0 ? { ...el, bold: true } : el)} textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)}
-                align={el.align ?? "left"} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
+                align={textAlignOf(el)} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
             )
           )))}
         </Group>
