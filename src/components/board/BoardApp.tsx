@@ -2559,7 +2559,10 @@ export function BoardApp(p: BoardAppProps) {
       {placing && (
         <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
           <div className="pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-sm text-slate-700 shadow-lg">
-            <span>{coarsePointer ? tr("Drag on the board to position, lift to place") : tr("Click to place · Esc to cancel")}</span>
+            <span>{coarsePointer ? tr("Drag it to move, tap it to place") : tr("Click to place · Esc to cancel")}</span>
+            {coarsePointer && (
+              <button className="btn-primary rounded-full px-3 py-1 text-sm" onClick={() => canvasRef.current?.placeHere()}>{tr("Place")}</button>
+            )}
             <button className="btn-ghost rounded-full p-1" title={tr("Cancel")} onClick={() => setPlacing(null)}><X size={14} /></button>
           </div>
         </div>

@@ -114,6 +114,8 @@ export type CanvasHandle = {
   /** Starts writing on a note, text box or shape, as a double-click does. */
   edit: (id: string) => void;
   viewportCenter: () => { x: number; y: number };
+  /** Puts the picked item (`placing`) down where its preview is now. */
+  placeHere: () => void;
   /** Move the camera (zooming out if needed, never in) so a world rect is on screen, leaving `rightInset` px free for a side panel. */
   reveal: (r: R, rightInset?: number) => void;
   /**
@@ -259,8 +261,11 @@ const TEXT_TYPES = new Set<ElementType>(["sticky", "rect", "ellipse", "diamond",
 
 type Gesture =
   | { kind: "pan"; startX: number; startY: number; cam: Camera }
-  /** A finger (or pen) holding a picked item: the ghost follows it and lifting puts it down. */
-  | { kind: "place" }
+  /**
+   * A finger (or pen) holding a picked item's preview: it moves with the finger, kept at the same offset (dx, dy) from it.
+   * Lifting leaves it there; a tap on it (no move) puts it down.
+   */
+  | { kind: "place"; dx: number; dy: number; sx: number; sy: number; moved: boolean }
   | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; additive: boolean; /** The screenshot tool's box, and the item under where it started. */ snip?: boolean; hit?: string }
   | { kind: "shape"; type: ElementType; x0: number; y0: number; x1: number; y1: number }
   /** A connector being drawn: each end is attached only when it is on a connection point or an outline (`connectorTarget`). */
@@ -390,6 +395,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       ...(e.fontSize ? { fontSize: Math.max(1, Math.round(e.fontSize * k)) } : {}),
     }) as BoardElement);
   }, [props.placing, props.placingWith, ghostFor]);
+  /** Whether board point `p` is on the preview (or within a fingertip of it). */
+  const ghostHit = (p: { x: number; y: number }) => {
+    if (!ghostFor || !ghostPt) return false;
+    const pad = 16 / camera.scale;
+    return [ghostFor, ...ghostWith].some((g) => p.x >= ghostPt.x + g.x - pad && p.x <= ghostPt.x + g.x + g.width + pad
+      && p.y >= ghostPt.y + g.y - pad && p.y <= ghostPt.y + g.y + g.height + pad);
+  };
+  /** A finger put down beside a touch preview: if it lifts without panning, the preview moves to `p`. */
+  const placeTap = useRef<{ sx: number; sy: number; p: { x: number; y: number } } | null>(null);
   // Touch screens have no hover: show a freshly picked item in the middle of the view so it is
   // visible before it is put down. A mouse shows it under the pointer as soon as it moves.
   const lastPointerType = useRef("mouse");
@@ -398,7 +412,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     window.addEventListener("pointerdown", f, true);
     return () => window.removeEventListener("pointerdown", f, true);
   }, []);
+  /** The picked item is being placed by touch: its preview waits on the board instead of following a hover. */
+  const [touchPlacing, setTouchPlacing] = useState(false);
   useEffect(() => {
+    setTouchPlacing(!!props.placing && lastPointerType.current !== "mouse");
     if (!props.placing || lastPointerType.current === "mouse") return;
     const c = cameraRef.current;
     setGhostPt({ x: (size.width / 2 - c.x) / c.scale, y: (size.height / 2 - c.y) / c.scale });
@@ -903,6 +920,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   }, [landing]);
 
   const startEditRef = useRef<(id: string) => void>(() => {});
+  const placeHereRef = useRef<() => void>(() => {});
+  placeHereRef.current = () => {
+    if (!props.placing || !ghostFor || !canEdit) return;
+    const c = cameraRef.current;
+    const p = ghostPt ?? { x: (size.width / 2 - c.x) / c.scale, y: (size.height / 2 - c.y) / c.scale };
+    props.onPlace?.(p, ghostFor, ghostWith);
+  };
   useImperativeHandle(ref, () => ({
     edit: (id) => startEditRef.current(id),
     land,
@@ -917,6 +941,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     },
     size: () => liveSize(),
     viewportCenter: () => { const size = liveSize(); return toWorld(size.width / 2, size.height / 2); },
+    placeHere: () => placeHereRef.current(),
     reveal: (r, rightInset = 0) => {
       const size = liveSize();
       const padX = 90, padTop = 100, padBottom = 70;
@@ -1020,6 +1045,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const [a, b] = [...pinch.current.pts.values()];
       pinch.current.start = { d: Math.hypot(b.x - a.x, b.y - a.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cam: live.current?.cam ?? cameraRef.current };
       setGesture(null);
+      placeTap.current = null;
       cancelItemGestures.current();
       onManualCamera?.();
       stopGlideRef.current(); stopZoomAnim();
@@ -1336,8 +1362,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (pinching()) return;
     const p = pointerWorld();
     if (p && props.placing && canEdit && e.evt.button === 0) {
-      // Touch has no hover, so the ghost follows the finger and lifting it puts the item down.
-      if (e.evt.pointerType !== "mouse") { setGhostPt(p); setGesture({ kind: "place" }); return; }
+      // Touch has no hover, so the preview waits on the board: a finger on it drags it (from where it was held, so it
+      // doesn't jump), a finger anywhere else pans the board, and a tap there moves the preview to it. A tap on the
+      // preview, or the Place button, puts the item down.
+      if (e.evt.pointerType !== "mouse") {
+        const at = boxPoint(e.evt);
+        if (ghostPt && ghostHit(p)) {
+          setGesture({ kind: "place", dx: ghostPt.x - p.x, dy: ghostPt.y - p.y, sx: at.x, sy: at.y, moved: false });
+          return;
+        }
+        placeTap.current = { sx: at.x, sy: at.y, p };
+        onManualCamera?.();
+        panTrail.current = [];
+        trackPan(at.x, at.y);
+        setGesture({ kind: "pan", startX: at.x, startY: at.y, cam: live.current?.cam ?? camera });
+        return;
+      }
       if (ghostFor) props.onPlace?.(p, ghostFor, ghostWith); return;
     }
     const sp = stageRef.current?.getPointerPosition();
@@ -1546,8 +1586,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!p || !sp) return;
     const now = performance.now();
     if (now - lastCursor.current > 40) { lastCursor.current = now; api.setCursor(p); }
-    if (ghostFor) setGhostPt(p);
+    // A touch preview of a picked item stays put until it is dragged (the "place" gesture below).
+    if (ghostFor && !(props.placing && e && e.evt.pointerType !== "mouse")) setGhostPt(p);
     if (tool === "eraser") setEraserPt(p);
+    const tapAt = placeTap.current;
+    if (tapAt && e && Math.hypot(boxPoint(e.evt).x - tapAt.sx, boxPoint(e.evt).y - tapAt.sy) > TAP_SLOP) placeTap.current = null;
     let connectorEnd: ReturnType<typeof connectorEndAt> | undefined;
     if (tool === "connector") {
       connectorEnd = connectorEndAt(p, !!e?.evt.altKey, gesture?.kind === "connector" ? gesture.fromId : undefined);
@@ -1586,6 +1629,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           const r = resizeRow(tracks(t.rowHeights, rows), gesture.index, d, t.height);
           setGesture({ ...gesture, moved: true, shares: r.rowHeights, height: r.height });
         }
+        break;
+      }
+      case "place": {
+        const at = e ? boxPoint(e.evt) : sp;
+        const moved = gesture.moved || Math.hypot(at.x - gesture.sx, at.y - gesture.sy) > TAP_SLOP;
+        if (moved) setGhostPt({ x: p.x + gesture.dx, y: p.y + gesture.dy });
+        if (moved !== gesture.moved) setGesture({ ...gesture, moved });
         break;
       }
       case "pan": {
@@ -1664,6 +1714,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   };
 
   const onPointerUp = (e?: KonvaEventObject<PointerEvent>) => {
+    // A tap (not a pan) beside a touch preview moves the preview there.
+    const tapAt = placeTap.current;
+    placeTap.current = null;
+    if (tapAt && props.placing && !pinch.current.start) setGhostPt(tapAt.p);
     // A finger has no hover: drop the eraser ring when it lifts.
     if (e && e.evt.pointerType !== "mouse") setEraserPt(null);
     const g = gesture?.kind === "erase" && erasingNow.current ? erasingNow.current : gesture;
@@ -1699,8 +1753,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
     if (g.kind === "place") {
-      const p = pointerWorld() ?? ghostPt;
-      if (p && props.placing && ghostFor) props.onPlace?.(p, ghostFor, ghostWith);
+      // A drag leaves the preview where it was let go; a tap on it puts the item down there.
+      if (!g.moved) placeHereRef.current();
       return;
     }
     if (g.kind === "erase") {
@@ -2600,7 +2654,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         ["--cam-y" as string]: `${cssNum(camera.y)}px`,
         ["--cam-s" as string]: cssNum(camera.scale, 6),
       }}
-      onPointerLeave={() => { api.setCursor(null); setGhostPt(null); setHover(null); setEraserPt(null); setTableHover(null); setEdgeHover(null); }}
+      onPointerLeave={(e) => { api.setCursor(null); if (!(props.placing && e.pointerType !== "mouse")) setGhostPt(null); setHover(null); setEraserPt(null); setTableHover(null); setEdgeHover(null); }}
       onMouseDown={(e) => {
         // Clicking the canvas must not move focus to <body>: that would blur a text editor
         // the click just opened. Release focus from any other field so shortcuts keep working.
@@ -2741,12 +2795,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           {guides.map((g, i) => (
             <Line key={`guide${i}`} points={g} stroke="#e11d48" strokeWidth={1 / s} listening={false} />
           ))}
-          {ghostFor && ghostPt && (!gesture || gesture.kind === "place") && (
-            <Group x={ghostPt.x} y={ghostPt.y} opacity={0.55} listening={false}>
-              {[ghostFor, ...ghostWith].map((g) => (
-                <ElementNode key={g.id} el={g} draggable={false} editing={false} selected={false} zoom={s}
-                  onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
-              ))}
+          {ghostFor && ghostPt && (!gesture || gesture.kind === "place" || (props.placing && gesture.kind === "pan")) && (
+            <Group x={ghostPt.x} y={ghostPt.y} listening={false}>
+              <Group opacity={0.55}>
+                {[ghostFor, ...ghostWith].map((g) => (
+                  <ElementNode key={g.id} el={g} draggable={false} editing={false} selected={false} zoom={s}
+                    onDragStart={() => {}} onDragMove={() => {}} onDragEnd={() => {}} onTransformEnd={() => {}} onDblClick={() => {}} />
+                ))}
+              </Group>
+              {props.placing && touchPlacing && (() => {
+                // A touch preview waits on the board to be dragged: outline it so it reads as something to pick up.
+                const xs = [ghostFor, ...ghostWith], pad = 8 / s;
+                const x0 = Math.min(...xs.map((g) => g.x)) - pad, y0 = Math.min(...xs.map((g) => g.y)) - pad;
+                const x1 = Math.max(...xs.map((g) => g.x + g.width)) + pad, y1 = Math.max(...xs.map((g) => g.y + g.height)) + pad;
+                return (
+                  <Rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} stroke="#14a38b" strokeWidth={(gesture?.kind === "place" ? 2 : 1.5) / s}
+                    dash={[6 / s, 4 / s]} cornerRadius={6 / s} fill={gesture?.kind === "place" ? "rgba(20,163,139,0.08)" : undefined} />
+                );
+              })()}
             </Group>
           )}
           {tool === "connector" && (() => {
@@ -3049,6 +3115,8 @@ function worldBox(el: BoardElement, byId: Map<string, BoardElement>): R {
   return { x: el.x + x0, y: el.y + y0 - 30, width: x1 - x0, height: y1 - y0 + 30 };
 }
 
+/** How far (screen px) a finger may wander and still count as a tap. */
+const TAP_SLOP = 8;
 const coarsePointer = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
 export type { R as WorldRect };
