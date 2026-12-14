@@ -2,18 +2,25 @@
 import { ago, bytes, fmt } from "@/lib/adminFormat";
 import { usd } from "@/lib/storageCost";
 import type { PersonRow, WorkspaceRow } from "@/lib/adminStats";
+import { Avatar } from "@/components/Avatar";
 import { DataTable, type Column, type Filter } from "./DataTable";
 
 const date = (iso: string) => iso.slice(0, 10);
 const time = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
 
 /** Every account (up to 5,000), most recently seen first. Click a row for the person's page. */
-export function PeopleTable({ rows, from, to, rangeLabel }: { rows: PersonRow[]; from: string; to: string; rangeLabel: string }) {
+export function PeopleTable({ rows, from, to, }: { rows: PersonRow[]; from: string; to: string }) {
   const inRange = (iso: string | null) => !!iso && iso >= from && iso < to;
   const columns: Column<PersonRow>[] = [
     {
       key: "name", label: "Name", value: (r) => r.name,
-      render: (r) => <span className="font-medium">{r.name}{!r.verified && <span className="ml-1 text-xs font-normal text-amber-700">unverified</span>}</span>,
+      render: (r) => (
+        <span className="flex items-center gap-2.5">
+          <Avatar name={r.name} color={r.color} src={r.avatar} size={26} />
+          <span className="font-medium">{r.name}</span>
+          {!r.verified && <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">unverified</span>}
+        </span>
+      ),
     },
     { key: "email", label: "Email", value: (r) => r.email, render: (r) => <span className="text-slate-600">{r.email}</span> },
     { key: "created", label: "Signed up", value: (r) => time(r.createdAt), render: (r) => date(r.createdAt), firstDesc: true },
@@ -38,16 +45,13 @@ export function PeopleTable({ rows, from, to, rangeLabel }: { rows: PersonRow[];
     { key: "ai", label: "Uses AI", test: (r) => r.mcp > 0 || r.renders > 0 || r.uses > 0 },
   ];
   return (
-    <>
-      <p className="text-xs text-slate-500">Active days, feature uses and the filters are for {rangeLabel.toLowerCase()}. Click a person for everything about them.</p>
-      <DataTable rows={rows} columns={columns} filters={filters} search={(r) => `${r.name} ${r.email} ${r.focus ?? ""} ${r.via}`}
+    <DataTable rows={rows} columns={columns} filters={filters} search={(r) => `${r.name} ${r.email} ${r.focus ?? ""} ${r.via}`}
         href={(r) => `/admin/people/${r.id}`} initialSort={{ key: "seen", desc: true }} csvName="schema-people" noun={["person", "people"]} />
-    </>
   );
 }
 
 /** Every workspace (up to 5,000), most recently edited first. Click a row for the workspace's page. */
-export function WorkspacesTable({ rows, rangeLabel }: { rows: WorkspaceRow[]; rangeLabel: string }) {
+export function WorkspacesTable({ rows }: { rows: WorkspaceRow[] }) {
   const columns: Column<WorkspaceRow>[] = [
     { key: "name", label: "Workspace", value: (r) => r.name, render: (r) => <span className="font-medium">{r.name}</span> },
     { key: "created", label: "Created", value: (r) => time(r.createdAt), render: (r) => date(r.createdAt), firstDesc: true },
@@ -66,10 +70,7 @@ export function WorkspacesTable({ rows, rangeLabel }: { rows: WorkspaceRow[]; ra
     { key: "mcp", label: "Has MCP", test: (r) => r.mcp > 0 },
   ];
   return (
-    <>
-      <p className="text-xs text-slate-500">Active members are for {rangeLabel.toLowerCase()}. Click a workspace for its members, boards and activity.</p>
-      <DataTable rows={rows} columns={columns} filters={filters} search={(r) => r.name}
+    <DataTable rows={rows} columns={columns} filters={filters} search={(r) => r.name}
         href={(r) => `/admin/workspaces/${r.id}`} initialSort={{ key: "edit", desc: true }} csvName="schema-workspaces" noun={["workspace", "workspaces"]} />
-    </>
   );
 }

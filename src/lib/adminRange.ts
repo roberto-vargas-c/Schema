@@ -108,3 +108,20 @@ export function rangeQuery(r: { key: RangeKey; from?: string; to?: string }) {
 export function change(now: number, before: number): number | null {
   return before > 0 ? (now - before) / before : null;
 }
+
+/** The stats page's views, picked in its sidebar (?view=). */
+export const ADMIN_VIEWS = [
+  { key: "overview", label: "Overview" }, { key: "people", label: "People" }, { key: "workspaces", label: "Workspaces" },
+  { key: "features", label: "Features" }, { key: "storage", label: "Storage" }, { key: "health", label: "Health" },
+] as const;
+export type AdminView = (typeof ADMIN_VIEWS)[number]["key"];
+
+export const parseView = (v: string | undefined): AdminView => (ADMIN_VIEWS.some((x) => x.key === v) ? v : "overview") as AdminView;
+
+/** The address of a view of the stats page, keeping the range (`range` as rangeQuery returns it). */
+export function adminHref(view: AdminView, range = "?") {
+  const p = new URLSearchParams(range.replace(/^\?/, ""));
+  if (view !== "overview") p.set("view", view);
+  const q = p.toString();
+  return `/admin${q ? `?${q}` : ""}`;
+}

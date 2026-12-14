@@ -140,7 +140,7 @@ async function metric(m: (typeof METRICS)[number], r: AdminRange): Promise<Metri
 /** One row per person for the people table: who they are, what they have and what they did in the range. */
 async function peopleRows(r: AdminRange) {
   return db.$queryRaw<{
-    id: string; name: string; email: string; createdAt: Date; lastSeenAt: Date | null; verified: boolean; focus: string | null;
+    id: string; name: string; email: string; color: string; avatar: number | null; createdAt: Date; lastSeenAt: Date | null; verified: boolean; focus: string | null;
     onboarding: string; via: string; ws: bigint; boards: bigint; active_days: bigint; uses: bigint; renders: bigint; mcp: bigint;
   }[]>(Prisma.sql`
     WITH m AS (SELECT "userId" AS u, count(*) AS c FROM "WorkspaceMember" GROUP BY 1),
@@ -150,7 +150,7 @@ async function peopleRows(r: AdminRange) {
          rn AS (SELECT "userId" AS u, count(*) AS c FROM "RenderUse" WHERE "createdAt" >= ${T(r.from)} AND "createdAt" < ${T(r.to)} GROUP BY 1),
          g AS (SELECT "userId" AS u, count(*) AS c FROM "McpGrant" WHERE "refreshExpiresAt" > now() GROUP BY 1),
          i AS (SELECT "userId" AS u, bool_or(provider = 'google') AS google, bool_or(provider LIKE 'sso:%') AS sso FROM "Identity" GROUP BY 1)
-    SELECT u.id, u.name, u.email, u."createdAt", u."lastSeenAt", u."emailVerifiedAt" IS NOT NULL AS verified, u."designFocus" AS focus,
+    SELECT u.id, u.name, u.email, u.color, CASE WHEN u.avatar IS NOT NULL THEN u."avatarVersion" END AS avatar, u."createdAt", u."lastSeenAt", u."emailVerifiedAt" IS NOT NULL AS verified, u."designFocus" AS focus,
            u.onboarding, CASE WHEN i.google THEN 'Google' WHEN i.sso THEN 'SSO' ELSE 'Email' END AS via,
            coalesce(m.c, 0) AS ws, coalesce(b.c, 0) AS boards, coalesce(a.c, 0) AS active_days, coalesce(e.c, 0) AS uses,
            coalesce(rn.c, 0) AS renders, coalesce(g.c, 0) AS mcp
@@ -190,7 +190,7 @@ export async function loadAdminStats(r: AdminRange) {
     mcpGrants, mcpClients, mcpServers, appTokens, connections,
     storage, assetRows, dbSize,
     errorsByRoute, recentErrors, mcpServerErrors,
-    methods, focus, onboarding, people, perPerson, wsRows,
+    methods, focus, onboarding, people, perPerson, wsRows, adoption,
   ] = await Promise.all([
     Promise.all(METRICS.map((m) => metric(m, r))),
     db.user.count(), db.user.count({ where: { emailVerifiedAt: { not: null } } }), db.workspace.count(), db.board.count(),
@@ -258,6 +258,11 @@ export async function loadAdminStats(r: AdminRange) {
     peopleRows(r),
     storageByPerson(),
     workspaceRows(r),
+    // How many different people used each kind of feature in the range.
+    db.$queryRaw<{ g: string; u: bigint }[]>(Prisma.sql`
+      SELECT split_part(kind, '.', 1) AS g, count(DISTINCT "userId") AS u FROM "UsageEvent" WHERE ${inRange} GROUP BY 1
+      UNION ALL SELECT 'render', count(DISTINCT "userId") FROM "RenderUse" WHERE ${inRange}
+      UNION ALL SELECT 'mcp', count(DISTINCT "userId") FROM "McpGrant" WHERE "lastUsedAt" >= ${T(r.from)} AND "lastUsedAt" < ${T(r.to)}`),
   ]);
 
   const bpw = boardsPerWs.map((x) => n(x.c));
@@ -268,8 +273,15 @@ export async function loadAdminStats(r: AdminRange) {
       .sort((a, b) => b.v - a.v);
   const storageOf = new Map(perPerson.map((p) => [p.id, p]));
 
+  const adopted = new Map(adoption.map((x) => [x.g, n(x.u)]));
   return {
     metrics,
+    /** Different people who used each feature in the range. */
+    adoption: [
+      { label: "Plug-ins", v: adopted.get("plugin") ?? 0 }, { label: "AI assist", v: adopted.get("ai") ?? 0 },
+      { label: "AI render", v: adopted.get("render") ?? 0 }, { label: "AI assistants (MCP)", v: adopted.get("mcp") ?? 0 },
+      { label: "Miro import", v: adopted.get("miro") ?? 0 },
+    ],
     totals: { users, verified, workspaces, boards, folders, teams, templates, invitesAccepted: invitesAccepted._sum.uses ?? 0 },
     active: {
       d1: n(activeNow[0]?.d1), d7: n(activeNow[0]?.d7), d30: n(activeNow[0]?.d30),
@@ -318,7 +330,8 @@ export async function loadAdminStats(r: AdminRange) {
     peopleTable: people.map((u) => {
       const st = storageOf.get(u.id);
       return {
-        id: u.id, name: u.name, email: u.email, createdAt: u.createdAt.toISOString(), lastSeenAt: u.lastSeenAt?.toISOString() ?? null,
+        id: u.id, name: u.name, email: u.email, color: u.color,
+        avatar: u.avatar == null ? null : `/api/avatars/${u.id}?v=${u.avatar}`, createdAt: u.createdAt.toISOString(), lastSeenAt: u.lastSeenAt?.toISOString() ?? null,
         verified: u.verified, focus: u.focus, onboarding: u.onboarding, via: u.via, workspaces: n(u.ws), boards: n(u.boards),
         activeDays: n(u.active_days), uses: n(u.uses), renders: n(u.renders), mcp: n(u.mcp),
         storageBytes: st ? dbBytesOf(st) + st.r2Bytes : 0, storageUsd: st ? costOf(st) : 0,

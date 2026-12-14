@@ -65,8 +65,8 @@ export function DataTable<T extends { id: string }>({ rows, columns, search, fil
   };
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3">
+    <div className="overflow-hidden rounded-b-xl">
+      <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
         <label className="relative min-w-[12rem] flex-1">
           <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input className="input py-1.5 pl-8" placeholder={`Search ${noun[1]}`} value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
@@ -86,10 +86,10 @@ export function DataTable<T extends { id: string }>({ rows, columns, search, fil
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="text-left text-xs text-slate-500">
+          <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500">
             <tr>
               {columns.map((c) => (
-                <th key={c.key} className={`whitespace-nowrap px-3 py-2 font-medium ${c.align === "right" ? "text-right" : ""}`}
+                <th key={c.key} className={`whitespace-nowrap px-3 py-2 font-medium first:pl-5 last:pr-5 ${c.align === "right" ? "text-right" : ""}`}
                   aria-sort={sort.key === c.key ? (sort.desc ? "descending" : "ascending") : undefined}>
                   <button type="button" className="inline-flex items-center gap-0.5 hover:text-slate-900"
                     onClick={() => { setSort((s) => (s.key === c.key ? { key: c.key, desc: !s.desc } : { key: c.key, desc: !!c.firstDesc })); setPage(0); }}>
@@ -105,7 +105,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, search, fil
               <tr key={r.id} className={href ? "cursor-pointer hover:bg-slate-50" : ""} onClick={href ? () => router.push(href(r)) : undefined}
                 tabIndex={href ? 0 : undefined} onKeyDown={href ? (e) => { if (e.key === "Enter") router.push(href(r)); } : undefined}>
                 {columns.map((c) => (
-                  <td key={c.key} className={`whitespace-nowrap px-3 py-1.5 ${c.align === "right" ? "text-right tabular-nums" : ""}`}>
+                  <td key={c.key} className={`whitespace-nowrap px-3 py-2 first:pl-5 last:pr-5 ${c.align === "right" ? "text-right tabular-nums" : ""}`}>
                     {c.render ? c.render(r) : c.value(r) ?? "–"}
                   </td>
                 ))}
@@ -115,7 +115,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, search, fil
           </tbody>
         </table>
       </div>
-      <div className="flex items-center justify-between border-t border-slate-200 px-3 py-2 text-xs text-slate-500">
+      <div className="flex items-center justify-between border-t border-slate-200 px-5 py-2.5 text-xs text-slate-500">
         <span>{fmt(shown.length)} {shown.length === 1 ? noun[0] : noun[1]}{shown.length !== rows.length ? ` of ${fmt(rows.length)}` : ""}</span>
         {pages > 1 && (
           <span className="flex items-center gap-2">

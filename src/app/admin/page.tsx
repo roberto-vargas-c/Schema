@@ -1,175 +1,267 @@
-import Link from "next/link";
 import { requireSuperAdmin } from "@/lib/superAdminGuard";
-import { firstAccountDay, loadAdminStats, type Metric } from "@/lib/adminStats";
-import { isoDay, parseRange, rangeDays } from "@/lib/adminRange";
+import { firstAccountDay, loadAdminStats, type AdminStats, type Metric } from "@/lib/adminStats";
+import { adminHref, isoDay, parseRange, parseView, rangeDays, rangeQuery, type AdminRange } from "@/lib/adminRange";
 import { ago, bytes, dec, fmt } from "@/lib/adminFormat";
 import { DB_USD_PER_GB, R2_USD_PER_GB, costOf, dbBytesOf, usd } from "@/lib/storageCost";
-import { Bars, Card, Section, SimpleTable, Tile } from "@/components/admin/ui";
-import { AdminHeader } from "@/components/admin/AdminHeader";
+import { Bars, DefList, Footnote, Kpi, Panel, PanelLink, PersonLine, SimpleTable, Stat } from "@/components/admin/ui";
+import { AdminShell } from "@/components/admin/AdminShell";
 import { RangePicker } from "@/components/admin/RangePicker";
 import { TimeChart } from "@/components/admin/TimeChart";
 import { PeopleTable, WorkspacesTable } from "@/components/admin/AdminTables";
 
 /**
- * The super-admin stats page: how many people use Schema and how, for a range picked at the top. Linked from nowhere, and
- * "Not found" for everyone but the accounts in SUPER_ADMIN_EMAILS (src/lib/superAdmin.ts). Read live from the database on every
- * visit; no outside analytics. People and workspaces open their own pages (/admin/people/<id>, /admin/workspaces/<id>).
- * English only, on purpose: it is for whoever runs the site.
+ * The super-admin stats page: how many people use Schema and how, for a range picked at the top, in six views picked in the
+ * sidebar (?view=). Linked from nowhere, and "Not found" for everyone but the accounts in SUPER_ADMIN_EMAILS (src/lib/superAdmin.ts).
+ * Read live from the database on every visit; no outside analytics. People and workspaces open their own pages
+ * (/admin/people/<id>, /admin/workspaces/<id>). English only, on purpose: it is for whoever runs the site.
  */
 
 export const dynamic = "force-dynamic";
 
-const NAV = [
-  { id: "overview", label: "Overview" }, { id: "trends", label: "Trends" }, { id: "people", label: "People" },
-  { id: "workspaces", label: "Workspaces" }, { id: "features", label: "Plug-ins & AI" }, { id: "connections", label: "Connections" },
-  { id: "storage", label: "Storage" }, { id: "errors", label: "Errors" },
-];
+type Ctx = { s: AdminStats; r: AdminRange; m: Record<Metric["key"], Metric>; range: string; cmp: boolean };
 
-export default async function AdminPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string }> }) {
+const TITLES = {
+  overview: "Overview", people: "People", workspaces: "Workspaces", features: "Features", storage: "Storage", health: "Health",
+} as const;
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string; view?: string }> }) {
   await requireSuperAdmin();
-  const r = parseRange(await searchParams, new Date(), await firstAccountDay());
+  const sp = await searchParams;
+  const view = parseView(sp.view);
+  const r = parseRange(sp, new Date(), await firstAccountDay());
   const s = await loadAdminStats(r);
-  const t = s.totals, c = s.connections, pp = s.storage.perPerson;
-  const m = Object.fromEntries(s.metrics.map((x) => [x.key, x])) as Record<Metric["key"], Metric>;
-  const days = rangeDays(r);
-  const all = r.key === "all";
-  const before = all ? undefined : `vs the ${fmt(days)} days before`;
-  const lastDay = isoDay(new Date(r.to.getTime() - 86400_000));
-  const metricTile = (k: Metric["key"], label: string, note = before) => (
-    <Tile label={label} value={fmt(m[k].total)} now={all ? undefined : m[k].total} prev={all ? undefined : m[k].prevTotal} note={note} />
-  );
+  const range = rangeQuery({ key: r.key, from: isoDay(r.from), to: isoDay(new Date(r.to.getTime() - 86400_000)) });
+  const ctx: Ctx = { s, r, range, cmp: r.key !== "all", m: Object.fromEntries(s.metrics.map((x) => [x.key, x])) as Ctx["m"] };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 pb-16 sm:px-6">
-      <AdminHeader
-        title="Schema stats"
-        subtitle={<>{r.label} ({fmt(days)} days, by {r.bucket}) · live from the database · only super admins can see this</>}
-        right={<RangePicker current={r.key} from={isoDay(r.from)} to={lastDay} />}
-        nav={NAV}
-      />
+    <AdminShell view={view} range={range} title={TITLES[view]}
+      subtitle={<>{r.label} · {fmt(rangeDays(r))} days, by {r.bucket}{r.key !== "all" ? " · compared with the period before" : ""}</>}
+      actions={<RangePicker view={view} current={r.key} from={isoDay(r.from)} to={isoDay(new Date(r.to.getTime() - 86400_000))} />}>
+      {view === "overview" && <Overview {...ctx} />}
+      {view === "people" && <People {...ctx} />}
+      {view === "workspaces" && <Workspaces {...ctx} />}
+      {view === "features" && <Features {...ctx} />}
+      {view === "storage" && <Storage {...ctx} />}
+      {view === "health" && <Health {...ctx} />}
+    </AdminShell>
+  );
+}
 
-      <Section id="overview" title="Overview" note={all ? "Everything since the first account." : "What happened in the range, compared with the same length of time just before."}>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {metricTile("signups", "New people")}
-          {metricTile("active", "Active people", `${t.users ? Math.round((m.active.total / t.users) * 100) : 0}% of everyone`)}
-          {metricTile("workspaces", "New workspaces")}
-          {metricTile("boards", "New boards")}
-          {metricTile("ai", "AI assist requests")}
-          {metricTile("errors", "Server errors")}
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-          <Tile label="People" value={fmt(t.users)} note={`${fmt(t.verified)} verified`} href="#people" />
-          <Tile label="Today" value={fmt(s.active.d1 || s.active.seen.d1)} note="active" />
-          <Tile label="7 days" value={fmt(s.active.d7 || s.active.seen.d7)} note="active" />
-          <Tile label="30 days" value={fmt(s.active.d30 || s.active.seen.d30)} note="active" />
-          <Tile label="Workspaces" value={fmt(t.workspaces)} href="#workspaces" />
-          <Tile label="Boards" value={fmt(t.boards)} note={`${fmt(t.folders)} folders, ${fmt(t.teams)} teams`} />
-          <Tile label="Templates" value={fmt(t.templates)} />
-          <Tile label="Invites accepted" value={fmt(t.invitesAccepted)} />
-        </div>
-        <p className="text-xs text-slate-500">Schema has no paid plans yet, so there is nothing to split by plan. Active people, plug-in opens and AI assist are counted from Dec 9, 2026.</p>
-      </Section>
+/** A headline metric over the range, with its trend and change. */
+function MetricKpi({ c, k, label, foot, href, invert }: { c: Ctx; k: Metric["key"]; label: string; foot?: React.ReactNode; href?: string; invert?: boolean }) {
+  const x = c.m[k];
+  return <Kpi label={label} value={fmt(x.total)} now={c.cmp ? x.total : undefined} prev={c.cmp ? x.prevTotal : undefined}
+    trend={x.points.map((p) => p.v)} foot={foot} href={href} invert={invert} />;
+}
 
-      <Section id="trends" title="Trends" note="Pick a metric. Hover or use the arrow keys for each bucket; click a week or month to zoom in.">
-        <TimeChart metrics={s.metrics} bucket={r.bucket} />
-      </Section>
+function Overview(c: Ctx) {
+  const { s, m, range } = c, t = s.totals;
+  const uses = ["ai", "plugins", "renders"].map((k) => c.m[k as Metric["key"]]);
+  const usesTrend = uses[0].points.map((_, i) => uses.reduce((a, u) => a + u.points[i].v, 0));
+  const newest = [...s.peopleTable].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
+  const busiest = [...s.workspaceTable].sort((a, b) => b.active - a.active || b.boards - a.boards).slice(0, 6);
+  const activeNow = (k: "d1" | "d7" | "d30") => s.active[k] || s.active.seen[k];
+  const featureTotal = uses.reduce((a, u) => a + u.total, 0), featurePrev = uses.reduce((a, u) => a + u.prevTotal, 0);
 
-      <Section id="people" title="People" note="Everyone with an account. Search, filter, sort, export, or click a person for their page.">
-        <div className="grid gap-3 md:grid-cols-3">
-          <Bars title="Sign-in method" rows={s.people.methods} />
-          <Bars title="Design focus" rows={s.people.focus} />
-          <Bars title="Onboarding step" rows={s.people.onboarding} />
-        </div>
-        <PeopleTable rows={s.peopleTable} from={r.from.toISOString()} to={r.to.toISOString()} rangeLabel={r.label} />
-      </Section>
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <MetricKpi c={c} k="signups" label="New people" href={adminHref("people", range)} foot={<>{fmt(t.users)} people in all · {fmt(t.verified)} verified</>} />
+        <MetricKpi c={c} k="active" label="Active people" href={adminHref("people", range)} foot={<>{t.users ? Math.round((m.active.total / t.users) * 100) : 0}% of everyone</>} />
+        <MetricKpi c={c} k="boards" label="Boards created" href={adminHref("workspaces", range)} foot={<>{fmt(t.boards)} boards in {fmt(t.workspaces)} workspaces</>} />
+        <Kpi label="Plug-in and AI uses" value={fmt(featureTotal)} now={c.cmp ? featureTotal : undefined} prev={c.cmp ? featurePrev : undefined} trend={usesTrend}
+          href={adminHref("features", range)} foot={<>{fmt(m.plugins.total)} plug-in opens · {fmt(m.ai.total + m.renders.total)} AI</>} />
+      </div>
 
-      <Section id="workspaces" title="Workspaces and boards">
-        <div className="grid gap-3 md:grid-cols-3">
-          <Bars title={`Boards per workspace · median ${dec(s.workspaces.boards.median)}, avg ${dec(s.workspaces.boards.avg)}, max ${fmt(s.workspaces.boards.max)}`} rows={s.workspaces.boards.buckets} />
-          <Bars title={`Members per workspace · median ${dec(s.workspaces.members.median)}, max ${fmt(s.workspaces.members.max)}`} rows={s.workspaces.members.buckets} />
-          <Bars title={`Items per board · median ${dec(s.items.median)}, avg ${dec(s.items.avg)}, max ${fmt(s.items.max)}`} rows={s.items.buckets}
-            empty="Counted when a board is next saved." />
+      <div className="grid gap-4 xl:grid-cols-3">
+        <div className="min-w-0 xl:col-span-2"><TimeChart metrics={s.metrics} bucket={c.r.bucket} /></div>
+        <div className="grid gap-4">
+          <Panel title="Active right now" note="Different people who used Schema while signed in.">
+            <div className="grid grid-cols-3 gap-3">
+              <Stat label="Today" value={fmt(activeNow("d1"))} />
+              <Stat label="7 days" value={fmt(activeNow("d7"))} />
+              <Stat label="30 days" value={fmt(activeNow("d30"))} />
+            </div>
+          </Panel>
+          <Panel title="Feature adoption" note="Share of active people who used each, in the range.">
+            <Bars rows={s.adoption} of={Math.max(m.active.total, ...s.adoption.map((a) => a.v))} />
+          </Panel>
         </div>
-        <p className="text-xs text-slate-500">Items per board covers {fmt(s.items.counted)} of {fmt(t.boards)} boards: those saved since Dec 9, 2026, or with a saved version.</p>
-        <WorkspacesTable rows={s.workspaceTable} rangeLabel={r.label} />
-      </Section>
+      </div>
 
-      <Section id="features" title="Plug-ins and AI" note={`${r.label}, except what is pinned and removed now.`}>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Bars title="Plug-ins opened" rows={s.plugins.opens} empty="No plug-in opened in this range." />
-          <Bars title="Pinned to the toolbar (people)" rows={s.plugins.pinned} />
-          <Bars title="Removed by a workspace" rows={s.plugins.removed} empty="No workspace removed a plug-in." />
-        </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Bars title="AI assist requests" rows={s.ai.assist} empty="None in this range." />
-          <Card title="AI render">
-            <SimpleTable head={["Kind", "Service", "Key", "Requests", "Images", "Est. cost", "People"]} right={[3, 4, 5, 6]} empty="No renders in this range."
-              rows={s.ai.renders.map((x) => [x.kind, x.provider, x.own ? "Their own" : "Server's", fmt(x.requests), fmt(x.images),
-                x.cents != null ? `$${(x.cents / 100).toFixed(2)}` : x.credits != null ? `${fmt(x.credits)} cr` : "–", fmt(x.people)])} />
-          </Card>
-        </div>
-      </Section>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title="Newest people" action={<PanelLink href={adminHref("people", range)}>All people</PanelLink>}>
+          <div className="space-y-0.5">
+            {newest.map((u) => <PersonLine key={u.id} {...u} sub={u.focus ? `${u.focus} · via ${u.via}` : `via ${u.via}`} right={ago(u.createdAt)} />)}
+          </div>
+        </Panel>
+        <Panel title="Most active workspaces" note="By members active in the range." action={<PanelLink href={adminHref("workspaces", range)}>All workspaces</PanelLink>}>
+          <Bars rows={busiest.map((w) => ({ label: w.name, v: w.active, extra: `of ${fmt(w.members)} · ${fmt(w.boards)} boards`, href: `/admin/workspaces/${w.id}` }))}
+            empty="No workspace was active in this range." max={Math.max(1, ...busiest.map((w) => w.members))} />
+        </Panel>
+        <Panel title="Totals">
+          <DefList rows={[
+            ["People", fmt(t.users)], ["Workspaces", fmt(t.workspaces)], ["Boards", fmt(t.boards)], ["Folders", fmt(t.folders)],
+            ["Teams", fmt(t.teams)], ["Templates saved", fmt(t.templates)], ["Invites accepted", fmt(t.invitesAccepted)],
+            ["Server errors in range", <a key="e" href={adminHref("health", range)} className={m.errors.total ? "text-rose-600 hover:underline" : ""}>{fmt(m.errors.total)}</a>],
+          ]} />
+        </Panel>
+      </div>
+      <Footnote>Schema has no paid plans yet, so there is nothing to split by plan. Active people, plug-in opens and AI assist are counted from Dec 9, 2026.</Footnote>
+    </>
+  );
+}
 
-      <Section id="connections" title="MCP and connected apps">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Tile label="AI assistants connected" value={fmt(s.mcp.grants.active)} note={`${fmt(s.mcp.grants.users)} people · ${fmt(s.mcp.grants.used)} used in range`} />
-          <Tile label="Workspace MCP servers" value={fmt(s.mcp.servers.total)} note={`${fmt(s.mcp.servers.enabled)} on · ${fmt(s.mcp.servers.failing)} failing · ${fmt(s.mcp.servers.workspaces)} workspaces`} />
-          <Tile label="Miro imports" value={fmt(m.miro.total)} now={all ? undefined : m.miro.total} prev={all ? undefined : m.miro.prevTotal} note={`in range · ${fmt(c.miro ?? 0)} people connected Miro`} />
-          <Tile label="Google Calendar" value={fmt(c.gcal ?? 0)} note="people connected" />
-          <Tile label="Keystone" value={fmt(c.keystone ?? 0)} note="people connected" />
-          <Tile label="Magnific" value={fmt(c.magnific ?? 0)} note="own keys" />
-          <Tile label="Movies (TMDB)" value={fmt(c.movies ?? 0)} note="own keys" />
-          <Tile label="SSO / domains" value={`${fmt(c.sso ?? 0)} / ${fmt(c.domains ?? 0)}`} note="SSO on · verified domains" />
+function People(c: Ctx) {
+  const { s, r, m } = c;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <MetricKpi c={c} k="signups" label="New people" />
+        <MetricKpi c={c} k="active" label="Active people" />
+        <Kpi label="People in all" value={fmt(s.totals.users)} foot={`${fmt(s.totals.verified)} verified`} />
+        <Kpi label="Not seen in 30 days" value={fmt(s.peopleTable.filter((u) => !u.lastSeenAt || Date.now() - new Date(u.lastSeenAt).getTime() > 30 * 86400_000).length)}
+          foot={`of ${fmt(s.totals.users)} people`} />
+      </div>
+      <Panel title="Who they are">
+        <div className="grid gap-6 md:grid-cols-3 md:divide-x md:divide-slate-100">
+          <div><h3 className="mb-3 text-xs font-medium text-slate-500">Sign-in method</h3><Bars rows={s.people.methods} /></div>
+          <div className="md:pl-6"><h3 className="mb-3 text-xs font-medium text-slate-500">Design focus</h3><Bars rows={s.people.focus} /></div>
+          <div className="md:pl-6"><h3 className="mb-3 text-xs font-medium text-slate-500">Onboarding step</h3><Bars rows={s.people.onboarding} /></div>
         </div>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Card title="AI assistants using Schema's MCP server">
-            <SimpleTable head={["Assistant", "Connections", "People", "Last used"]} right={[1, 2, 3]} empty="None connected."
-              rows={s.mcp.clients.map((x) => [x.name, fmt(x.grants), fmt(x.people), ago(x.last)])} />
-          </Card>
-          <Bars title="Apps connected to Schema accounts" rows={s.mcp.apps} empty="No apps connected." />
-        </div>
-      </Section>
+      </Panel>
+      <Panel title="Everyone" note={`Active days, feature uses and the filters are for ${r.label.toLowerCase()}. Click a person for their page.`} flush>
+        <PeopleTable rows={s.peopleTable} from={r.from.toISOString()} to={r.to.toISOString()} />
+      </Panel>
+      {m.active.total === 0 && <Footnote>No active days in this range yet: they are counted from Dec 9, 2026.</Footnote>}
+    </>
+  );
+}
 
-      <Section id="storage" title="Storage"
-        note={`Monthly cost at list prices: Postgres at $${DB_USD_PER_GB} per GB, R2 at $${R2_USD_PER_GB} per GB, before either free allowance. A board, its version history and its files count for whoever created it.`}>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Tile label="Database" value={bytes(s.storage.dbTotal)} note="Postgres, everything included" />
-          {s.storage.assets.map((a) => (
-            <Tile key={a.label} label={a.label === "r2" ? "Files in R2" : "Files in Postgres"} value={bytes(a.bytes)} note={`${fmt(a.count)} files`} />
-          ))}
-          <Tile label="Everyone" value={`${usd(pp.usd)} / month`} note={`average ${usd(pp.avgUsd)}, middle ${usd(pp.medianUsd)} a person`} />
+function Workspaces(c: Ctx) {
+  const { s } = c, w = s.workspaces;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <MetricKpi c={c} k="workspaces" label="New workspaces" foot={`${fmt(s.totals.workspaces)} in all`} />
+        <MetricKpi c={c} k="boards" label="New boards" foot={`${fmt(s.totals.boards)} in all`} />
+        <Kpi label="Active workspaces" value={fmt(s.workspaceTable.filter((x) => x.active > 0).length)} foot={`with a member active in the range, of ${fmt(s.totals.workspaces)}`} />
+        <Kpi label="Shared workspaces" value={fmt(s.workspaceTable.filter((x) => x.members > 1).length)} foot="with two or more members" />
+      </div>
+      <Panel title="How they are used">
+        <div className="grid gap-6 md:grid-cols-3 md:divide-x md:divide-slate-100">
+          <div><h3 className="mb-3 text-xs font-medium text-slate-500">Boards per workspace · median {dec(w.boards.median)}, max {fmt(w.boards.max)}</h3><Bars rows={w.boards.buckets} /></div>
+          <div className="md:pl-6"><h3 className="mb-3 text-xs font-medium text-slate-500">Members per workspace · median {dec(w.members.median)}, max {fmt(w.members.max)}</h3><Bars rows={w.members.buckets} /></div>
+          <div className="md:pl-6"><h3 className="mb-3 text-xs font-medium text-slate-500">Items per board · median {dec(s.items.median)}, max {fmt(s.items.max)}</h3><Bars rows={s.items.buckets} empty="Counted when a board is next saved." /></div>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          <Bars title="Largest tables (with indexes)" rows={s.storage.tables} format={bytes} />
-          <Bars title="Where Postgres bytes go" format={bytes} rows={[
+      </Panel>
+      <Panel title="Every workspace" note="Active members are for the range. Click a workspace for its members, boards and activity." flush>
+        <WorkspacesTable rows={s.workspaceTable} />
+      </Panel>
+      <Footnote>Items per board covers {fmt(s.items.counted)} of {fmt(s.totals.boards)} boards: those saved since Dec 9, 2026, or with a saved version.</Footnote>
+    </>
+  );
+}
+
+function Features(c: Ctx) {
+  const { s, m } = c, k = s.connections;
+  const integrations: { label: string; v: number; extra?: string }[] = [
+    { label: "Miro", v: k.miro ?? 0, extra: "people" }, { label: "Google Calendar", v: k.gcal ?? 0, extra: "people" },
+    { label: "Keystone", v: k.keystone ?? 0, extra: "people" }, { label: "Magnific (own key)", v: k.magnific ?? 0, extra: "people" },
+    { label: "Movies (own TMDB key)", v: k.movies ?? 0, extra: "people" }, { label: "Workspace MCP servers", v: s.mcp.servers.total, extra: `${fmt(s.mcp.servers.failing)} failing` },
+    { label: "Single sign-on", v: k.sso ?? 0, extra: "workspaces" }, { label: "Verified domains", v: k.domains ?? 0, extra: "" },
+    ...s.mcp.apps,
+  ].sort((a, b) => b.v - a.v);
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <MetricKpi c={c} k="plugins" label="Plug-in opens" />
+        <MetricKpi c={c} k="ai" label="AI assist requests" />
+        <MetricKpi c={c} k="renders" label="AI renders" />
+        <MetricKpi c={c} k="miro" label="Miro imports" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title="Plug-ins opened" note="In the range."><Bars rows={s.plugins.opens} empty="No plug-in opened in this range." /></Panel>
+        <Panel title="Pinned to the toolbar" note="People who pinned each, now."><Bars rows={s.plugins.pinned} /></Panel>
+        <Panel title="AI assist" note="Requests in the range, by action."><Bars rows={s.ai.assist} empty="None in this range." /></Panel>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="AI render" note="In the range, at estimated cost.">
+          <SimpleTable head={["Kind", "Service", "Key", "Requests", "Images", "Est. cost", "People"]} right={[3, 4, 5, 6]} empty="No renders in this range."
+            rows={s.ai.renders.map((x) => [x.kind, x.provider, x.own ? "Their own" : "Server's", fmt(x.requests), fmt(x.images),
+              x.cents != null ? `$${(x.cents / 100).toFixed(2)}` : x.credits != null ? `${fmt(x.credits)} cr` : "–", fmt(x.people)])} />
+        </Panel>
+        <Panel title="AI assistants on Schema's MCP server" note={`${fmt(s.mcp.grants.active)} connected by ${fmt(s.mcp.grants.users)} people · ${fmt(s.mcp.grants.used)} used in the range`}>
+          <SimpleTable head={["Assistant", "Connections", "People", "Last used"]} right={[1, 2, 3]} empty="None connected."
+            rows={s.mcp.clients.map((x) => [x.name, fmt(x.grants), fmt(x.people), ago(x.last)])} />
+        </Panel>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Integrations" note="Connected now.">
+          <DefList rows={integrations.map((x) => [x.label, <span key="v" className={x.v ? "" : "text-slate-400"}>{fmt(x.v)}{x.extra && <span className="ml-1 text-xs font-normal text-slate-400">{x.extra}</span>}</span>])} />
+        </Panel>
+        <Panel title="Plug-ins removed by a workspace" note="Now."><Bars rows={s.plugins.removed} empty="No workspace removed a plug-in." /></Panel>
+      </div>
+      {m.plugins.total + m.ai.total === 0 && <Footnote>Plug-in opens and AI assist are counted from Dec 9, 2026.</Footnote>}
+    </>
+  );
+}
+
+function Storage(c: Ctx) {
+  const { s } = c, pp = s.storage.perPerson;
+  const r2 = s.storage.assets.find((a) => a.label === "r2"), inDb = s.storage.assets.find((a) => a.label !== "r2");
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Kpi label="Database" value={bytes(s.storage.dbTotal)} foot="Postgres, everything included" />
+        <Kpi label="Files in R2" value={bytes(r2?.bytes ?? 0)} foot={`${fmt(r2?.count ?? 0)} files`} />
+        <Kpi label="Files in Postgres" value={bytes(inDb?.bytes ?? 0)} foot={`${fmt(inDb?.count ?? 0)} files`} />
+        <Kpi label="Storage cost" value={`${usd(pp.usd)}`} foot={<>a month · average {usd(pp.avgUsd)}, middle {usd(pp.medianUsd)} a person</>} />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Panel title="Where Postgres bytes go">
+          <Bars format={bytes} rows={[
             { label: "Version history", v: pp.parts.versions }, { label: "Boards", v: pp.parts.boards },
             { label: "Files and previews", v: pp.parts.dbFiles }, { label: "Avatars, voice notes", v: pp.parts.other },
           ].sort((a, b) => b.v - a.v)} />
-          <Bars title="Who keeps the most (a month)" format={usd} empty="Nobody keeps anything yet."
+        </Panel>
+        <Panel title="Largest tables" note="With indexes."><Bars rows={s.storage.tables} format={bytes} /></Panel>
+        <Panel title="Who keeps the most" note="A month, at list prices.">
+          <Bars format={usd} empty="Nobody keeps anything yet."
             rows={pp.top.slice(0, 8).map((u) => ({ label: u.name, v: costOf(u), extra: bytes(dbBytesOf(u) + u.r2Bytes), href: `/admin/people/${u.id}` }))} />
-        </div>
-      </Section>
+        </Panel>
+      </div>
+      <Footnote>Prices: Postgres at ${DB_USD_PER_GB} per GB, R2 at ${R2_USD_PER_GB} per GB a month, before either free allowance. A board, its version history and its files count for whoever created it.</Footnote>
+    </>
+  );
+}
 
-      <Section id="errors" title="Errors" note={`Server errors in the range, by route. Kept 30 days; Cloudflare's logs have the full details.`}>
-        <div className="grid gap-3 md:grid-cols-2">
-          <Bars title={`By route · ${fmt(m.errors.total)} in all · ${fmt(s.errors.mcpServersFailing)} MCP servers failing their check`}
-            rows={s.errors.byRoute.map((x) => ({ label: x.label, v: x.v, extra: ago(x.last) }))} empty="No errors. 🎉" />
-          <Card title="Latest">
-            {s.errors.recent.length === 0 ? <p className="text-sm text-slate-500">No errors.</p> : (
-              <ul className="space-y-2 text-sm">
-                {s.errors.recent.map((e) => (
-                  <li key={e.id}>
-                    <div className="flex justify-between gap-2 text-xs text-slate-500"><span className="font-mono">{e.method ?? ""} {e.route}</span><span title={e.at}>{ago(e.at)}</span></div>
-                    <div className="break-words font-mono text-xs">{e.message}</div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      </Section>
-
-      <p className="text-center text-xs text-slate-400"><Link href="/w" className="hover:text-slate-700">Back to my boards</Link></p>
-    </div>
+function Health(c: Ctx) {
+  const { s, m } = c;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <MetricKpi c={c} k="errors" label="Server errors" invert />
+        <Kpi label="Routes with errors" value={fmt(s.errors.byRoute.length)} foot="in the range" />
+        <Kpi label="MCP servers failing" value={fmt(s.errors.mcpServersFailing)} foot={`of ${fmt(s.mcp.servers.total)} workspace servers`} />
+        <Kpi label="Kept for" value="30 days" foot="Cloudflare's logs have the details" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="By route"><Bars rows={s.errors.byRoute.map((x) => ({ label: x.label, v: x.v, extra: ago(x.last) }))} empty="No errors in this range." /></Panel>
+        <Panel title="Latest">
+          {s.errors.recent.length === 0 ? <p className="py-2 text-sm text-slate-400">No errors in this range.</p> : (
+            <ul className="divide-y divide-slate-100">
+              {s.errors.recent.map((e) => (
+                <li key={e.id} className="py-2 first:pt-0">
+                  <div className="flex justify-between gap-2 text-xs text-slate-500"><span className="font-mono">{e.method ?? ""} {e.route}</span><span title={e.at}>{ago(e.at)}</span></div>
+                  <div className="mt-0.5 break-words font-mono text-xs text-slate-800">{e.message}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+      {m.errors.total === 0 && <Footnote>Nothing failed in this range.</Footnote>}
+    </>
   );
 }

@@ -36,7 +36,7 @@ export async function loadPerson(id: string) {
     where: { id },
     select: {
       id: true, name: true, email: true, createdAt: true, lastSeenAt: true, emailVerifiedAt: true, designFocus: true, onboarding: true,
-      pinnedPlugins: true, avatarVersion: true, avatarMime: true,
+      pinnedPlugins: true, avatarVersion: true, avatarMime: true, color: true,
       identities: { select: { provider: true, createdAt: true } },
       memberships: { select: { role: true, restricted: true, createdAt: true, workspace: { select: { id: true, name: true } } }, orderBy: { createdAt: "asc" } },
       teamMembers: { select: { id: true } },
@@ -88,7 +88,7 @@ export async function loadWorkspace(id: string) {
       sso: { select: { enabled: true, enforce: true, issuer: true } },
       domains: { select: { domain: true, verifiedAt: true, autoJoin: true } },
       members: {
-        select: { role: true, restricted: true, createdAt: true, user: { select: { id: true, name: true, email: true, lastSeenAt: true } } },
+        select: { role: true, restricted: true, createdAt: true, user: { select: { id: true, name: true, email: true, lastSeenAt: true, color: true, avatarMime: true, avatarVersion: true } } },
         orderBy: { createdAt: "asc" },
       },
       mcp: { select: { id: true, name: true, url: true, enabled: true, lastError: true, checkedAt: true, tools: true } },

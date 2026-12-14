@@ -264,7 +264,13 @@ html.dark .focus\:bg-slate-100:focus { background-color: #29323e; }
 html.dark .border-slate-50, html.dark .border-slate-100 { border-color: #2a333f; }
 html.dark .border-slate-200, html.dark .card { border-color: #323c49; }
 html.dark .border-slate-300, html.dark .input, html.dark .btn-outline { border-color: #445061; }
-html.dark .divide-slate-100 > * + * { border-color: #2a333f; }
+html.dark .divide-slate-100 > * { border-color: #2a333f; }
+/* Chart strokes and fills (the stats page's charts): gridlines, empty bars and the period before, kept quiet on the dark surface. */
+html.dark .stroke-slate-100 { stroke: #2a333f; }
+html.dark .stroke-slate-200 { stroke: #323c49; }
+html.dark .stroke-slate-300 { stroke: #445061; }
+html.dark .fill-slate-100 { fill: #232b36; }
+html.dark .fill-slate-200 { fill: #3a4554; }
 html.dark .ring-white { --tw-ring-color: #1c232d; }
 html.dark .ring-slate-200 { --tw-ring-color: #323c49; }
 html.dark .ring-amber-200 { --tw-ring-color: rgba(245, 158, 11, 0.35); }
