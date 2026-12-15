@@ -113,6 +113,7 @@ export function change(now: number, before: number): number | null {
 export const ADMIN_VIEWS = [
   { key: "overview", label: "Overview" }, { key: "people", label: "People" }, { key: "workspaces", label: "Workspaces" },
   { key: "features", label: "Features" }, { key: "storage", label: "Storage" }, { key: "health", label: "Health" },
+  { key: "admins", label: "Admins" },
 ] as const;
 export type AdminView = (typeof ADMIN_VIEWS)[number]["key"];
 

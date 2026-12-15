@@ -8,10 +8,11 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { RangePicker } from "@/components/admin/RangePicker";
 import { TimeChart } from "@/components/admin/TimeChart";
 import { PeopleTable, WorkspacesTable } from "@/components/admin/AdminTables";
+import { AdminsView } from "@/components/admin/AdminsView";
 
 /**
- * The super-admin stats page: how many people use Schema and how, for a range picked at the top, in six views picked in the
- * sidebar (?view=). Linked from nowhere, and "Not found" for everyone but the accounts in SUPER_ADMIN_EMAILS (src/lib/superAdmin.ts).
+ * The super-admin stats page: how many people use Schema and how, for a range picked at the top, in views picked in the
+ * sidebar (?view=). Linked in the app sidebar for super admins only, and "Not found" for everyone else (src/lib/superAdmin.ts).
  * Read live from the database on every visit; no outside analytics. People and workspaces open their own pages
  * (/admin/people/<id>, /admin/workspaces/<id>). English only, on purpose: it is for whoever runs the site.
  */
@@ -21,13 +22,20 @@ export const dynamic = "force-dynamic";
 type Ctx = { s: AdminStats; r: AdminRange; m: Record<Metric["key"], Metric>; range: string; cmp: boolean };
 
 const TITLES = {
-  overview: "Overview", people: "People", workspaces: "Workspaces", features: "Features", storage: "Storage", health: "Health",
+  overview: "Overview", people: "People", workspaces: "Workspaces", features: "Features", storage: "Storage", health: "Health", admins: "Admins",
 } as const;
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ range?: string; from?: string; to?: string; view?: string }> }) {
-  await requireSuperAdmin();
+  const me = await requireSuperAdmin();
   const sp = await searchParams;
   const view = parseView(sp.view);
+  if (view === "admins") {
+    return (
+      <AdminShell view={view} title={TITLES[view]} subtitle="Who can open these stats pages">
+        <AdminsView role={me.superAdminRole} />
+      </AdminShell>
+    );
+  }
   const r = parseRange(sp, new Date(), await firstAccountDay());
   const s = await loadAdminStats(r);
   const range = rangeQuery({ key: r.key, from: isoDay(r.from), to: isoDay(new Date(r.to.getTime() - 86400_000)) });

@@ -3,7 +3,7 @@ import type { WorkspaceRole } from "@prisma/client";
 import { db } from "./db";
 import { atLeast, memberScope, visibleBoardsWhere, visibleFoldersWhere } from "./permissions";
 import { avatarUrl } from "./avatar";
-import { isSuperAdmin } from "./superAdmin";
+import { loadSuperAdminRole } from "./superAdminGuard";
 
 export type SidebarData = {
   workspace: { id: string; name: string };
@@ -25,7 +25,7 @@ export async function loadSidebar(
   const isAdmin = atLeast(role, "ADMIN");
   const scope = await memberScope(user.id, wid);
   const boardsWhere = scope ? visibleBoardsWhere(scope) : { id: "" };
-  const [workspace, memberships, folders, folderStars] = await Promise.all([
+  const [workspace, memberships, folders, folderStars, superAdmin] = await Promise.all([
     db.workspace.findUnique({ where: { id: wid }, select: { id: true, name: true } }),
     db.workspaceMember.findMany({
       where: { userId: user.id },
@@ -34,6 +34,7 @@ export async function loadSidebar(
     }),
     db.folder.findMany({ where: { workspaceId: wid, ...(scope ? visibleFoldersWhere(scope) : { id: "" }) }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     db.folderStar.findMany({ where: { userId: user.id, folder: { workspaceId: wid } }, select: { folderId: true } }),
+    loadSuperAdminRole(user),
   ]);
   // Only boards the viewer can still open (a starred board may since have gone private).
   const starredBoards = await db.board.findMany({
@@ -51,7 +52,7 @@ export async function loadSidebar(
     workspaces: memberships.map((m) => m.workspace),
     user: { name: user.name, color: user.color, avatar: avatarUrl(user) ?? null, role: role.toLowerCase() },
     isAdmin,
-    isSuperAdmin: isSuperAdmin(user),
+    isSuperAdmin: superAdmin !== null,
     folders: folders.map((f) => ({ ...f, starred: starredFolders.has(f.id) })),
     starredBoards,
   };
