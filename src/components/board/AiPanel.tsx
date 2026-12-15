@@ -26,8 +26,10 @@ export function textItems(els: BoardElement[]): AiItem[] {
 }
 
 export function AiPanel({
-  enabled, boardId, q, selected, all, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onDeck, onClose,
+  enabled, boardId, q, selected, all, pdf, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onDeck, onClose,
 }: {
+  /** The PDF that is selected, if one is: Summarize reads it (and Create a presentation uses it). */
+  pdf?: { name: string; busy: boolean; onSummarize: () => void };
   /** Opens "Create a presentation with AI". */
   onDeck: () => void;
   enabled: boolean; boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
@@ -85,7 +87,15 @@ export function AiPanel({
             <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
               {trn(sel.length, "Selection · {n} item with text", "Selection · {n} items with text")}
             </div>
-            {sel.length === 0 && <p className="text-slate-500">{tr("Select sticky notes or other items on the board to group or summarize them.")}</p>}
+            {pdf && (
+              <div className="space-y-2 rounded-lg bg-violet-50 p-2">
+                <p className="text-slate-700">{tr("“{name}” is selected. Claude can read the PDF and write a summary next to it.", { name: pdf.name })}</p>
+                <button className="btn-outline w-full bg-white" disabled={!!busy || pdf.busy} onClick={pdf.onSummarize}>
+                  <FileText size={15} /> {pdf.busy ? tr("Reading the PDF…") : tr("Summarize the PDF")}
+                </button>
+              </div>
+            )}
+            {sel.length === 0 && !pdf && <p className="text-slate-500">{tr("Select sticky notes or other items on the board to group or summarize them.")}</p>}
             <div className="grid grid-cols-2 gap-2">
               <button className="btn-outline justify-start" disabled={!!busy || sel.length < 2}
                 title={tr("Sort the selected notes into themes, each in its own frame")}
@@ -102,7 +112,7 @@ export function AiPanel({
 
           <section className="space-y-2 border-t border-slate-100 pt-3">
             <div className="text-xs font-medium uppercase tracking-wide text-slate-400">{tr("Presentation")}</div>
-            <p className="text-slate-500">{tr("Summarize the board, or what you selected, into slides you can edit and present.")}</p>
+            <p className="text-slate-500">{pdf ? tr("Turn the selected PDF into slides you can edit and present.") : tr("Summarize the board, or what you selected, into slides you can edit and present.")}</p>
             <button className="btn-outline w-full" disabled={!!busy} onClick={onDeck}><Presentation size={15} /> {tr("Create a presentation…")}</button>
           </section>
 

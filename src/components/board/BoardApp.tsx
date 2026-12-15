@@ -92,6 +92,8 @@ import { PropertiesBar } from "./PropertiesBar";
 import { downloadsFor, hasPictures, runDownloads, saveZip } from "./downloads";
 import type { ImageExport } from "@/lib/board/imageExport";
 import { PdfViewer } from "./PdfViewer";
+import { askAboutPdf, pdfReadNote, readPdfForAi, PdfAiStopped } from "./pdfAi";
+import type { PdfSummary } from "@/lib/board/pdfText";
 import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
 import { FolderPanel } from "./FolderPanel";
 import { CalendarPanel, calendarActions } from "./CalendarPanel";
@@ -112,7 +114,7 @@ import { onboardingCopy } from "@/lib/onboarding/copy";
 import { START_FRAME_PREFIX } from "@/lib/onboarding/welcomeBoard";
 import { finishTips } from "@/app/actions/onboarding";
 import { localizeElements } from "@/lib/i18n/content";
-import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
+import { layoutClusters, summaryElement, pdfSummaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 import { tr, trn } from "@/lib/i18n";
 import { HoldLoading } from "@/components/LoadingScreen";
 
@@ -2009,6 +2011,51 @@ export function BoardApp(p: BoardAppProps) {
     revealEls([...selected, el]);
     setToast(tr("Added a summary next to the selection."));
   };
+  // ── A PDF on the board, read by the AI: a summary next to it, or slides made from it ──
+  /** The PDF the selection stands for: a PDF item (or some of its laid-out pages), or one page of a PDF added page by page. */
+  const aiPdf = (() => {
+    if (!canEdit || !p.ai || !p.user || !selected.length) return undefined;
+    const doc = pdfDocOf(selected[0], (id) => elements.find((e) => e.id === id));
+    if (doc && selected.every((e) => e.id === doc.id || isPdfPageOf(e, doc.id))) {
+      return doc.plan!.source ? { id: doc.id, name: doc.plan!.name || "PDF", source: doc.plan!.source, pages: doc.plan!.totalPages ?? doc.plan!.pages!.length } : undefined;
+    }
+    const plan = selected.length === 1 && selected[0].type === "image" ? (selected[0] as ImageElement).plan : undefined;
+    if (!plan?.source || !plan.page) return undefined;
+    const pages = elements.filter((e) => e.type === "image" && (e as ImageElement).plan?.source === plan.source).length;
+    return { id: selected[0].id, name: plan.name || "PDF", source: plan.source, pages };
+  })();
+  /** Opens the PDF's own file and reads its text (or, when it has none, takes pictures of its first pages). */
+  const loadPdfForAi = async (pdf: { name: string; source: string }, onProgress: (msg: string) => void, stopped: () => boolean) =>
+    readPdfForAi(await openStoredPdf(pdf.source, pdf.name), pdf.name, onProgress, stopped);
+  const [pdfAiBusy, setPdfAiBusy] = useState(false);
+  /** Writes a summary of the selected PDF next to it. */
+  const summarizePdf = async () => {
+    const pdf = aiPdf;
+    if (!pdf || pdfAiBusy) return;
+    let stop = false;
+    const work = (msg: string) => setPdfWork({ id: pdf.id, msg, cancel: () => { stop = true; setPdfAiBusy(false); } });
+    setPdfAiBusy(true);
+    work(tr("Reading the PDF…"));
+    try {
+      const input = await loadPdfForAi(pdf, work, () => stop);
+      work(tr("Summarizing “{name}”…", { name: pdf.name }));
+      const r = await askAboutPdf<PdfSummary>(p.boardId, q, "pdf-summary", input);
+      if (stop) return;
+      // Next to the PDF as it is now: it may have been moved, or laid out into its pages, while Claude was reading.
+      const now = elementsRef.current.filter((e) => e.id === pdf.id || isPdfPageOf(e, pdf.id));
+      const b = unionRect(now.map(elBounds));
+      const at = b ? { x: b.x + b.width + 80, y: b.y } : canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+      const [el] = placeClear([pdfSummaryElement(r, at, pdfReadNote(input))]);
+      api.add([el]);
+      setSelection([el.id]);
+      revealEls([...now, el]);
+      setToast(tr("Added a summary next to the PDF. Undo takes it away."));
+    } catch (e) {
+      if (!(e instanceof PdfAiStopped) && !stop) setError(e instanceof Error ? e.message : tr("Something went wrong"));
+    } finally {
+      if (!stop) { setPdfWork(null); setPdfAiBusy(false); }
+    }
+  };
   const aiAnswer = (r: AiResults["ask"]) => {
     const [el] = placeClear([answerElement(r, besideSelection())]);
     api.add([el]);
@@ -2077,7 +2124,7 @@ export function BoardApp(p: BoardAppProps) {
     setToast(tr("Slide deleted. Undo brings it back."));
   };
   /** The AI's slides: laid out under everything on the board, added to the presentation, and shown in the Slides panel. */
-  const aiDeck = (r: AiDeck, themeId: SlideThemeId) => {
+  const aiDeck = (r: AiDeck, themeId: SlideThemeId, note = "") => {
     setAiDeckOpen(false);
     const box = unionRect(elements.filter((e) => e.type !== "connector").map(elBounds));
     const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
@@ -2088,7 +2135,7 @@ export function BoardApp(p: BoardAppProps) {
     setSelection([]);
     const b = unionRect(made.map(elBounds));
     if (b) showBesidePanel(b, true);
-    setToast(trn(made.length, "Added {n} slide. Edit it like anything else on the board; Undo takes it away.", "Added {n} slides. Edit them like anything else on the board; Undo takes them away."));
+    setToast(trn(made.length, "Added {n} slide. Edit it like anything else on the board; Undo takes it away.", "Added {n} slides. Edit them like anything else on the board; Undo takes them away.") + (note ? ` ${note}` : ""));
   };
   /** Adds a built-in template in the middle of the view (or to the right of what's there), as ordinary board items. */
   const insertTemplate = (t: TemplateInfo) => {
@@ -2670,6 +2717,7 @@ export function BoardApp(p: BoardAppProps) {
         onDownload={selectedDownloads.length ? (as) => downloadSelection(selected, as) : undefined}
         downloadPictures={hasPictures(selectedDownloads)}
         pdf={selectedPdf}
+        pdfAi={aiPdf && !presenting ? { busy: pdfAiBusy, onSummarize: () => void summarizePdf(), onDeck: () => setAiDeckOpen(true) } : undefined}
         embed={selectedRunEmbed ? {
           running: embedRuns.isRunning(selectedRunEmbed),
           onRun: () => embedRuns.run(selectedRunEmbed), onStop: () => embedRuns.stop(selectedRunEmbed.id),
@@ -2784,6 +2832,7 @@ export function BoardApp(p: BoardAppProps) {
       )}
       {aiOpen && canEdit && !presenting && (
         <AiPanel enabled={!!p.ai} boardId={p.boardId} q={q} selected={selected} all={elements}
+          pdf={aiPdf && { name: aiPdf.name, busy: pdfAiBusy, onSummarize: () => void summarizePdf() }}
           mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
           onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
       )}
@@ -2797,7 +2846,8 @@ export function BoardApp(p: BoardAppProps) {
           onPresent={(fromId) => startPresenting(false, fromId)} onAi={() => setAiDeckOpen(true)} onClose={() => setSlidesOpen(false)} />
       )}
       {aiDeckOpen && canEdit && !presenting && (
-        <AiDeckDialog boardId={p.boardId} q={q} selected={selected} all={elements} onDeck={aiDeck} onClose={() => setAiDeckOpen(false)} />
+        <AiDeckDialog boardId={p.boardId} q={q} selected={selected} all={elements} onDeck={aiDeck}
+          pdf={aiPdf && { name: aiPdf.name, pages: aiPdf.pages, load: (onProgress, stopped) => loadPdfForAi(aiPdf, onProgress, stopped) }} onClose={() => setAiDeckOpen(false)} />
       )}
       {plugin === "trace" && !genNode && canEdit && !presenting && (
         <TracePanel selected={selected} api={api} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }}

@@ -1,5 +1,7 @@
 "use client";
 
+import { pageText, type PdfTextRun } from "@/lib/board/pdfText";
+
 export type RenderedPage = { blob: Blob; page: number; widthPt: number; heightPt: number };
 
 const MAX_PAGES = 30;
@@ -50,6 +52,10 @@ export type OpenPdf = {
   render: (page: number, side: number) => Promise<Blob>;
   /** Renders one page to a picture address for showing right away (not uploaded). */
   preview: (page: number, side: number) => Promise<string>;
+  /** One page's text in reading order ("" for a page that is only a picture). Nothing is drawn. */
+  text: (page: number) => Promise<string>;
+  /** One page as a small JPEG in base64, for the AI to read a page that has no text. */
+  jpeg: (page: number, side: number) => Promise<string>;
   destroy: () => void;
 };
 
@@ -103,6 +109,20 @@ export async function openPdf(data: ArrayBuffer | Uint8Array, maxPages = Infinit
       canvas.width = canvas.height = 0;
       if (!blob) throw new Error(`Could not render page ${n}`);
       return URL.createObjectURL(blob);
+    },
+    async text(n) {
+      const page = await doc.getPage(n);
+      const content = await page.getTextContent();
+      page.cleanup();
+      return pageText(content.items as PdfTextRun[]);
+    },
+    async jpeg(n, side) {
+      const canvas = await draw(n, side);
+      const url = canvas.toDataURL("image/jpeg", 0.72);
+      canvas.width = canvas.height = 0;
+      const data = url.slice(url.indexOf(",") + 1);
+      if (!data) throw new Error(`Could not render page ${n}`);
+      return data;
     },
     destroy: () => void task.destroy(),
   };
