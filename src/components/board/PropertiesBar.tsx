@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, FilePenLine, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
   AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2 } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
@@ -24,7 +24,7 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, embed, calendar, google, boardLink, onCopyFrameLink, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, onCopyFrameLink, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -39,8 +39,10 @@ export function PropertiesBar({
   downloadPictures?: boolean;
   /** A 3D model is selected: open it to turn it. */
   onOpenModel?: () => void;
-  /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
-  pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
+  /** A PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages; no toggle for a single sheet), and open it in the editor. */
+  pdf?: { pages: number; expanded: boolean; onToggle?: () => void; onRead?: () => void };
+  /** A PDF is selected and AI is set up: summarize it next to itself, or turn it into slides. */
+  pdfAi?: { busy: boolean; onSummarize: () => void; onDeck: () => void };
   /** An HTML embed or a live page is selected: start or stop it here, and open its code (HTML embeds). */
   embed?: { running: boolean; onRun: () => void; onStop: () => void; onFull?: () => void; onCode?: () => void };
   /** A Google file is selected (open it, read a Sheets range as a table), or a table read from Google Sheets (open its spreadsheet, read it again). */
@@ -635,12 +637,25 @@ export function PropertiesBar({
         {sep}
       </>)}
       {pdf && (<>
-        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
-          title={pdf.expanded ? tr("Gather the pages back into one item") : pdf.pages ? tr("Lay out all {pages} pages on the board", { pages: pdf.pages }) : tr("Keep this PDF as one item that expands")}>
-          {pdf.expanded ? <Layers size={16} /> : <LayoutGrid size={16} />}
-          <span>{pdf.expanded ? tr("Collapse") : pdf.pages ? tr("Expand {pages} pages", { pages: pdf.pages }) : tr("Collapse")}</span>
+        {pdf.onToggle && (
+          <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
+            title={pdf.expanded ? tr("Gather the pages back into one item") : pdf.pages ? tr("Lay out all {pages} pages on the board", { pages: pdf.pages }) : tr("Keep this PDF as one item that expands")}>
+            {pdf.expanded ? <Layers size={16} /> : <LayoutGrid size={16} />}
+            <span>{pdf.expanded ? tr("Collapse") : pdf.pages ? tr("Expand {pages} pages", { pages: pdf.pages }) : tr("Collapse")}</span>
+          </button>
+        )}
+        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Open in the PDF editor (double-click)")} aria-label={tr("Open in the PDF editor")} onClick={pdf.onRead}><FilePenLine size={16} /></button>}
+        {sep}
+      </>)}
+      {pdfAi && (<>
+        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50" disabled={pdfAi.busy} onClick={pdfAi.onSummarize}
+          title={tr("Claude reads the PDF and writes a summary next to it")}>
+          <Sparkles size={15} className="text-violet-600" /> <span>{pdfAi.busy ? tr("Reading the PDF…") : tr("Summarize")}</span>
         </button>
-        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Read full screen (double-click)")} aria-label={tr("Read full screen")} onClick={pdf.onRead}><BookOpen size={16} /></button>}
+        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100 disabled:opacity-50" disabled={pdfAi.busy} onClick={pdfAi.onDeck}
+          title={tr("Claude reads the PDF and turns it into slides you can edit and present")}>
+          <Presentation size={15} className="text-violet-600" /> <span>{tr("Make slides")}</span>
+        </button>
         {sep}
       </>)}
       {(selected.length >= 2 || hasGroups) && (

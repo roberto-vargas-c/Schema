@@ -1,7 +1,7 @@
 // Materials and objects found in a picture (the Color swatches plug-in): what the AI names and roughly boxes, the tile of a
 // material that is cropped from the picture, the cleaned-up mask of an object cut out of it, and the items both become on the
 // board. Kept free of React and the DOM so it can be tested with node --test.
-import { makeElement, newId, type BoardElement, type ImageElement, type Material } from "./types";
+import { makeElement, newId, type BoardElement, type EmbedElement, type ImageElement, type Material } from "./types";
 import { hexOf, type RGB } from "./palette";
 
 /** A part of a picture, in fractions of its width and height (0–1), from its top left corner. */
@@ -135,6 +135,42 @@ export function centerSquare(width: number, height: number): Tile {
 /** A picture found in the stock library: its id there, a preview to show, who made it and its page. */
 export type StockPicture = { id: number; title: string; preview: string; author: string; page: string };
 
+/**
+ * The phrases to ask the stock library for, the most exact first: the AI's whole phrase, then the same with fewer describing
+ * words in front of what it is ("exposed dark rubble stone wall texture" → "rubble stone wall texture" → "stone wall texture"),
+ * since the library answers a long phrase it can't match in full with nothing at all. The ending that says which kind of
+ * photo is wanted ("texture", "isolated on white") stays on; for an object the last try is its plain name.
+ */
+export function stockSearches(term: string): string[] {
+  const words = term.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const lower = words.map((w) => w.toLowerCase());
+  const ends = (...tail: string[]) => lower.length > tail.length && tail.every((w, i) => lower[lower.length - tail.length + i] === w);
+  const tail = ends("isolated", "on", "white") ? 3 : ends("texture") ? 1 : 0;
+  const core = words.slice(0, words.length - tail), end = words.slice(words.length - tail);
+  const out = [words.join(" ")];
+  for (const keep of [3, 2]) if (core.length > keep) out.push([...core.slice(-keep), ...end].join(" "));
+  if (tail === 3 && core.length >= 2) out.push(core.slice(-2).join(" "));
+  return [...new Set(out)].filter((q) => q.length >= 2);
+}
+
+/**
+ * The pictures in the stock library's answer to a search that can be shown: each needs an id and an https preview (`anyWeb`
+ * lets http through too, for a stand-in service in tests). The answer comes from outside, so nothing about it is taken for granted.
+ */
+export function stockPictures(answer: unknown, anyWeb = false): StockPicture[] {
+  const data = (answer as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return [];
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const web = anyWeb ? /^https?:\/\// : /^https:\/\//;
+  return data.flatMap((r: { id?: unknown; title?: unknown; url?: unknown; image?: { url?: unknown; source?: { url?: unknown } }; preview?: { url?: unknown }; author?: { name?: unknown } } | null) => {
+    const id = typeof r?.id === "string" && /^\d+$/.test(r.id) ? Number(r.id) : r?.id;
+    const preview = text(r?.image?.source?.url) || text(r?.image?.url) || text(r?.preview?.url);
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !web.test(preview)) return [];
+    const page = text(r?.url);
+    return [{ id, title: text(r?.title).slice(0, 120), preview, author: text(r?.author?.name).slice(0, 80), page: /^https:\/\//.test(page) ? page : "" }];
+  });
+}
+
 /** A stock product picture shows one object and little else: the whole frame is the object's box, its middle the point on it. */
 export const wholeFrame = (name: string): FoundObject =>
   ({ name, box: { x: 0.02, y: 0.02, width: 0.96, height: 0.96 }, point: { x: 0.5, y: 0.5 }, search: "" });
@@ -223,6 +259,20 @@ export const maskUsable = (m: { box: unknown; cover: number }) => !!m.box && m.c
 /** What an item keeps of the stock picture it shows, so it can be credited and found again. */
 export const stockCredit = (p: StockPicture) => ({ id: p.id, author: p.author, page: p.page });
 
+/** Where to look a found material or object up on the web: a search for it by name. */
+export const findOnlineUrl = (query: string) => `https://www.google.com/search?q=${encodeURIComponent(query.replace(/\s+/g, " ").trim())}`;
+/** What goes under an item to find it on the web: the label of the link and what is searched for. */
+export type FindLink = { label: string; query: string };
+
+/** A link pill (see EmbedElement.chip) that opens a web search for an item, to go under it in its group. */
+function findChip(find: FindLink, box: { x: number; y: number; width: number; height: number }, groupId: string, z: number): BoardElement {
+  const el = makeElement("embed", box.x, box.y, { width: box.width, height: box.height, groupId, z }) as EmbedElement;
+  el.url = findOnlineUrl(find.query);
+  el.title = find.label;
+  el.chip = true;
+  return el;
+}
+
 /** The next free material code on a board: M01, M02… */
 export function nextMaterialCode(els: BoardElement[], taken: string[] = []) {
   const used = new Set([...els.map((e) => e.meta?.material?.code), ...taken]);
@@ -237,7 +287,7 @@ export const materialCaption = (m: Material) =>
  * A material swatch as the Material board plug-in makes them, at (0, 0): a square `side` wide showing a picture (`src`) or,
  * without one, the material's color, and a caption under it, grouped. `of` is the picture a sample was cropped from.
  */
-export function materialSwatch(mat: Material, src: string, side = 220, opts: { of?: string; groupId?: string; z?: number; stock?: StockPicture } = {}): BoardElement[] {
+export function materialSwatch(mat: Material, src: string, side = 220, opts: { of?: string; groupId?: string; z?: number; stock?: StockPicture; find?: FindLink } = {}): BoardElement[] {
   const groupId = opts.groupId ?? newId();
   const k = side / 220;
   const meta = { material: mat, ...(opts.of ? { sampleOf: opts.of } : {}), ...(opts.stock ? { stock: stockCredit(opts.stock) } : {}) };
@@ -253,28 +303,54 @@ export function materialSwatch(mat: Material, src: string, side = 220, opts: { o
   const caption = makeElement("text", 0, side + 12 * k, {
     width: side, height: lines.length * 22 * k + 8, fontSize: Math.round(15 * k), groupId, z: z + 1, text: lines.join("\n"),
   });
-  return [swatch, caption];
+  if (!opts.find) return [swatch, caption];
+  return [swatch, caption, findChip(opts.find, { x: 0, y: caption.y + caption.height + 6 * k, width: side, height: 30 * k }, groupId, z + 2)];
 }
 
 /**
  * An object cut out of a picture, at (0, 0): the cutout (a see-through PNG at `src`) `width` × `height` and its name under
  * it, grouped. It remembers its name and the picture it came from. `fontSize` is the name's, so cutouts of one picture can
- * share a size; without it the name is sized to the cutout.
+ * share a size; without it the name is sized to the cutout. `find` adds a link under the name that looks it up on the web.
+ *
+ * With `cell`, the group is one square of a grid instead: the cutout is made to fit a square `cell` wide (never cropped),
+ * standing on its bottom edge in the middle, and the name is wrapped under it within the cell's width, so squares set out
+ * side by side line up and don't run into each other.
  */
-export function cutoutItems(name: string, src: string, width: number, height: number, opts: { of?: string; groupId?: string; z?: number; fontSize?: number; stock?: StockPicture } = {}): BoardElement[] {
+export function cutoutItems(name: string, src: string, width: number, height: number, opts: { of?: string; groupId?: string; z?: number; fontSize?: number; stock?: StockPicture; find?: FindLink; cell?: number } = {}): BoardElement[] {
   const groupId = opts.groupId ?? newId();
   const z = opts.z ?? Date.now();
   const meta = { cutout: { name, ...(opts.of ? { of: opts.of } : {}) }, ...(opts.stock ? { stock: stockCredit(opts.stock) } : {}) };
-  const pic = makeElement("image", 0, 0, { width, height, fill: "transparent", stroke: "transparent", groupId, z, meta }) as ImageElement;
+  const cell = opts.cell;
+  if (cell) { const k = Math.min(cell / width, cell / height); width *= k; height *= k; }
+  const pic = makeElement("image", cell ? (cell - width) / 2 : 0, cell ? cell - height : 0, { width, height, fill: "transparent", stroke: "transparent", groupId, z, meta }) as ImageElement;
   pic.src = src;
-  const fontSize = Math.max(4, Math.round((opts.fontSize ?? Math.max(width, height) * 0.06) * 10) / 10);
-  // wide enough for the name on one line (about 0.6 of the font size a letter, and the 10 units of padding text has each side)
-  const w = Math.max(width, name.length * fontSize * 0.6 + 22);
-  const caption = makeElement("text", (width - w) / 2, height + fontSize * 0.6, {
-    width: w, height: fontSize * 1.5 + 8, fontSize, align: "center", groupId, z: z + 1, text: name, meta,
-  });
-  return [pic, caption];
+  const fontSize = Math.max(4, Math.round((opts.fontSize ?? (cell ? cell * 0.085 : Math.max(width, height) * 0.06)) * 10) / 10);
+  // about 0.6 of the font size a letter, and the 10 units of padding text has each side
+  const letter = fontSize * 0.6;
+  let caption: BoardElement;
+  if (cell) {
+    // as many lines as the name needs at this width (a long word may take a line of its own)
+    const perLine = Math.max(4, Math.floor((cell - 20) / letter));
+    let lines = 1, used = 0;
+    for (const word of name.split(" ")) {
+      if (used && used + 1 + word.length > perLine) { lines++; used = 0; }
+      used += (used ? 1 : 0) + word.length;
+      while (used > perLine) { lines++; used -= perLine; }
+    }
+    caption = makeElement("text", 0, cell + fontSize * 0.6, { width: cell, height: lines * fontSize * 1.3 + 8, fontSize, align: "center", groupId, z: z + 1, text: name, meta });
+  } else {
+    // wide enough for the name on one line
+    const w = Math.max(width, name.length * letter + 22);
+    caption = makeElement("text", (width - w) / 2, height + fontSize * 0.6, { width: w, height: fontSize * 1.5 + 8, fontSize, align: "center", groupId, z: z + 1, text: name, meta });
+  }
+  if (!opts.find) return [pic, caption];
+  // in a grid the links line up under names of one or two lines
+  const chipH = fontSize * 2, chipW = cell ?? Math.max(width, fontSize * 10);
+  return [pic, caption, findChip(opts.find, { x: cell ? 0 : (width - chipW) / 2, y: caption.y + (cell ? Math.max(caption.height, 2 * fontSize * 1.3 + 8) : caption.height) + fontSize * 0.3, width: chipW, height: chipH }, groupId, z + 2)];
 }
+
+/** How many squares across a grid of `n` cutouts under a picture is: four to six, in about two rows. */
+export const cutoutColumns = (n: number) => Math.min(6, Math.max(4, Math.ceil(n / 2)));
 
 /**
  * Groups of items (each from (0, 0), like materialSwatch's) set out in rows from (x, y), left to right, wrapping after

@@ -144,7 +144,7 @@ export async function saveZip(files: FolderFile[], name: string, boardId: string
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 
-function saveBlob(blob: Blob, name: string) {
+export function saveBlob(blob: Blob, name: string) {
   const href = URL.createObjectURL(blob);
   save(href, name);
   setTimeout(() => URL.revokeObjectURL(href), 60_000);

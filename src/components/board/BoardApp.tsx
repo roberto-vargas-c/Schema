@@ -31,6 +31,7 @@ import { ArchToolbar } from "./ArchToolbar";
 import { pinnedShown, togglePin, type PluginId } from "./plugins/registry";
 import { setPluginPinned } from "@/app/actions/pins";
 import type { ShrinkPlan } from "./videoShrink";
+import type { PdfShrinkPlan } from "./pdfShrink";
 import { TracePanel } from "./plugins/TracePanel";
 import { SitePanel } from "./plugins/SitePanel";
 import { SiteMapDialog } from "./plugins/SiteMapDialog";
@@ -91,8 +92,11 @@ import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
 import { downloadsFor, hasPictures, runDownloads, saveZip } from "./downloads";
 import type { ImageExport } from "@/lib/board/imageExport";
-import { PdfViewer } from "./PdfViewer";
-import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
+import { PdfEditor, type PdfEditApi } from "./PdfEditor";
+import { askAboutPdf, pdfReadNote, readPdfForAi, PdfAiStopped } from "./pdfAi";
+import type { PdfSummary } from "@/lib/board/pdfText";
+import { expandLayout, isPdfDoc, isPdfPageOf, isPdfSheet, legacyPdfPages, pagesFromLegacy, pdfDocOf, pdfFileKey, pdfPageShown, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
+import { NO_PDF_EDITS, hasPdfEdits, markKey, orderKey, readPdfEdits, turnKey, type PdfEdits } from "@/lib/board/pdfEdit";
 import { FolderPanel } from "./FolderPanel";
 import { CalendarPanel, calendarActions } from "./CalendarPanel";
 import { useGoogleAutoSync, useGoogleEvents } from "./googleCalendarClient";
@@ -112,7 +116,7 @@ import { onboardingCopy } from "@/lib/onboarding/copy";
 import { START_FRAME_PREFIX } from "@/lib/onboarding/welcomeBoard";
 import { finishTips } from "@/app/actions/onboarding";
 import { localizeElements } from "@/lib/i18n/content";
-import { layoutClusters, summaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
+import { layoutClusters, summaryElement, pdfSummaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 import { tr, trn } from "@/lib/i18n";
 import { HoldLoading } from "@/components/LoadingScreen";
 
@@ -582,8 +586,13 @@ export function BoardApp(p: BoardAppProps) {
   /** Saves the files behind the given elements (images, videos, PDFs, uploaded files), pictures in the format `as` names. Editors only; the server checks too. */
   const downloadSelection = async (els: BoardElement[], as?: ImageExport) => {
     if (!canEdit) return;
-    const items = downloadsFor(els, elements);
+    let items = downloadsFor(els, elements);
     if (!items.length) { setToast(tr("Nothing to download in the selection.")); return; }
+    // A PDF changed in its editor is saved with those changes.
+    const edited = items.filter((d): d is { url: string; name: string } => "url" in d && !d.picture && /\.pdf$/i.test(d.name) && hasPdfEdits(pdfEditsOf(d.url)));
+    for (const d of edited) await downloadPdf(d.url, d.name.replace(/\.pdf$/i, ""));
+    items = items.filter((d) => !edited.includes(d as { url: string; name: string }));
+    if (!items.length) return;
     try {
       setToast(items.length > 1 ? tr("Downloading {length} files…", { length: items.length }) : tr("Downloading…"));
       await runDownloads(items, p.boardId, p.shareToken, setToast, as);
@@ -616,7 +625,7 @@ export function BoardApp(p: BoardAppProps) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [shrinkJobs.length]);
   /** Videos over the limit, waiting for the person to say whether to lower their quality. */
-  const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
+  const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan | PdfShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
   const [scaleDialog, setScaleDialog] = useState<{ lengthPx: number | null; plan: ImageElement | null } | null>(null);
   const planInputRef = useRef<HTMLInputElement>(null);
   const planAt = (pt: { x: number; y: number }) => {
@@ -1011,15 +1020,99 @@ export function BoardApp(p: BoardAppProps) {
         onRead: () => setReadingPdf({ id: doc.id, page: selected.length === 1 ? ((selected[0] as ImageElement).plan?.page ?? 1) : 1 }) };
     }
     const group = selected.length === 1 ? legacyPdfPages(selected[0], elements) : null;
-    return group ? { pages: group.length, expanded: true, onToggle: () => collapseLegacyPdf(selected[0] as ImageElement) } : undefined;
+    const sheet = selected.length === 1 && isPdfSheet(selected[0]) ? selected[0] : null;
+    const onRead = sheet ? () => setReadingPdf({ id: sheet.id, page: sheet.plan!.page! }) : undefined;
+    if (group) return { pages: group.length, expanded: true, onToggle: () => collapseLegacyPdf(selected[0] as ImageElement), onRead };
+    return sheet ? { pages: 1, expanded: false, onRead } : undefined;
   })();
-  const [readingPdf, setReadingPdf] = useState<{ id: string; page: number } | null>(null);
-  const readingDoc = readingPdf ? pdfDocOf(elements.find((e) => e.id === readingPdf.id), (id) => elements.find((e) => e.id === id)) : undefined;
-  /** Opens a PDF item (or one of its laid-out pages) full screen; false when the element isn't one. */
+  // ── The PDF editor: markup and page changes are kept beside the file (the "pdfEdits" map), shared live, and written into the
+  // PDF when it is downloaded. The stored file itself never changes. ──
+  const pdfEditsMap = useMemo(() => ydoc.getMap<unknown>("pdfEdits"), [ydoc]);
+  const [pdfEdits, setPdfEdits] = useState<Map<string, PdfEdits>>(() => new Map());
+  useEffect(() => {
+    const read = () => setPdfEdits((before) => readPdfEdits(pdfEditsMap.entries(), before));
+    read();
+    pdfEditsMap.observe(read);
+    return () => pdfEditsMap.unobserve(read);
+  }, [pdfEditsMap]);
+  // Undo in the editor takes back only what this person did there, since it was opened.
+  const pdfUndo = useRef<Y.UndoManager | null>(null);
+  const [pdfUndoState, setPdfUndoState] = useState({ undo: false, redo: false });
+  useEffect(() => {
+    const um = new Y.UndoManager(pdfEditsMap, { trackedOrigins: new Set(["pdf-editor"]), captureTimeout: 0 });
+    pdfUndo.current = um;
+    const read = () => setPdfUndoState({ undo: um.undoStack.length > 0, redo: um.redoStack.length > 0 });
+    for (const ev of ["stack-item-added", "stack-item-popped", "stack-cleared"] as const) um.on(ev, read);
+    return () => { um.destroy(); pdfUndo.current = null; };
+  }, [pdfEditsMap]);
+  const pdfEditApi = (source: string): PdfEditApi => {
+    const file = pdfFileKey(source);
+    const change = (fn: () => void) => ydoc.transact(fn, "pdf-editor");
+    return {
+      setMark: (page, mark) => change(() => pdfEditsMap.set(markKey(file, page, mark.id), mark)),
+      removeMarks: (page, ids) => change(() => ids.forEach((id) => pdfEditsMap.delete(markKey(file, page, id)))),
+      setOrder: (order) => change(() => { if (order) pdfEditsMap.set(orderKey(file), order); else pdfEditsMap.delete(orderKey(file)); }),
+      setTurn: (page, turn) => change(() => { if (turn) pdfEditsMap.set(turnKey(file, page), turn); else pdfEditsMap.delete(turnKey(file, page)); }),
+      undo: () => { pdfUndo.current?.undo(); },
+      redo: () => { pdfUndo.current?.redo(); },
+      canUndo: pdfUndoState.undo,
+      canRedo: pdfUndoState.redo,
+    };
+  };
+  const pdfEditsOf = (source: string | undefined) => (source && pdfEdits.get(pdfFileKey(source))) || NO_PDF_EDITS;
+  /** The markup drawn on the PDF page an image shows, so the board shows it too. */
+  const pdfMarksCache = useRef(new WeakMap<object, Map<number, { marks: import("@/lib/board/pdfEdit").PdfMark[]; widthPt: number }>>());
+  const pdfMarksOf = useCallback((el: ImageElement) => {
+    const shown = pdfPageShown(el);
+    const marks = shown && pdfEdits.get(shown.file)?.marks[shown.page];
+    if (!marks?.length) return undefined;
+    // The same answer for the same markup, so an item is only drawn again when its markup changes.
+    let byWidth = pdfMarksCache.current.get(marks);
+    if (!byWidth) pdfMarksCache.current.set(marks, (byWidth = new Map()));
+    let out = byWidth.get(shown!.widthPt);
+    if (!out) byWidth.set(shown!.widthPt, (out = { marks, widthPt: shown!.widthPt }));
+    return out;
+  }, [pdfEdits]);
+  /** Saves a PDF with what was changed in the editor written into it, or the file as it is when nothing was. */
+  const downloadPdf = async (source: string, name: string) => {
+    const edits = pdfEditsOf(source);
+    const fileName = `${name || "document"}.pdf`;
+    try {
+      const { downloadUrl, saveBlob, runDownloads } = await import("./downloads");
+      if (!hasPdfEdits(edits)) { await runDownloads([{ url: source, name: fileName }], p.boardId, p.shareToken, setToast); return; }
+      setToast(tr("Preparing the PDF…"));
+      const res = await fetch(downloadUrl(source, fileName, p.boardId, p.shareToken));
+      if (res.status === 403) throw new Error(tr("Only editors can download files from this board."));
+      if (!res.ok) throw new Error(tr("Couldn't read the PDF."));
+      const { writePdfEdits, PdfNotEditable } = await import("@/lib/board/pdfExport");
+      const { textPicture } = await import("./pdfText");
+      try {
+        const bytes = await writePdfEdits(await res.arrayBuffer(), edits, textPicture);
+        saveBlob(new Blob([bytes as BlobPart], { type: "application/pdf" }), fileName);
+        setToast(tr("Downloaded with your changes."));
+      } catch (e) {
+        if (!(e instanceof PdfNotEditable)) throw e;
+        throw new Error(tr("This PDF is protected, so it can't be saved with changes. The markup stays on the board."));
+      }
+    } catch (e) {
+      setToast(null);
+      setError(e instanceof Error ? e.message : tr("Download failed"));
+    }
+  };
+
+  const [readingPdf, setReadingPdfState] = useState<{ id: string; page: number } | null>(null);
+  const setReadingPdf = (r: { id: string; page: number } | null) => { if (r) pdfUndo.current?.clear(); setReadingPdfState(r); };
+  const readingEl = readingPdf ? elements.find((e) => e.id === readingPdf.id) : undefined;
+  const readingDoc = readingEl ? pdfDocOf(readingEl, (id) => elements.find((e) => e.id === id)) : undefined;
+  /** A one-page PDF (or one sheet of a PDF added page by page) open in the editor. */
+  const readingSheet = !readingDoc && isPdfSheet(readingEl) ? readingEl : undefined;
+  /** Opens a PDF (an item, one of its laid-out pages, or a single sheet) in the editor; false when the element isn't one. */
   const openPdfReader = (el: BoardElement) => {
     const doc = pdfDocOf(el, (id) => elements.find((e) => e.id === id));
-    if (!doc) return false;
-    setReadingPdf({ id: doc.id, page: el.id === doc.id ? 1 : ((el as ImageElement).plan?.page ?? 1) });
+    if (doc) { setReadingPdf({ id: doc.id, page: el.id === doc.id ? 1 : ((el as ImageElement).plan?.page ?? 1) }); return true; }
+    // A single sheet has nothing more to read: it opens for editors, to mark it up.
+    if (!canEdit || !isPdfSheet(el)) return false;
+    setReadingPdf({ id: el.id, page: el.plan!.page! });
     return true;
   };
   /** A PDF kept in a folder, read full screen (editors: the file is a download). */
@@ -1031,6 +1124,7 @@ export function BoardApp(p: BoardAppProps) {
       const pdf = await openStoredPdf(file.url, file.name.replace(/\.pdf$/i, ""));
       Object.values(filePreviews.current).forEach((u) => URL.revokeObjectURL(u));
       filePreviews.current = {};
+      pdfUndo.current?.clear();
       setReadingFile({ file, pdf });
     } catch (e) {
       setError(e instanceof Error ? e.message : tr("Couldn't open the PDF"));
@@ -1402,25 +1496,62 @@ export function BoardApp(p: BoardAppProps) {
     };
   };
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
-  const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
-    // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
+  const addFiles = useCallback(async (given: File[], at?: { x: number; y: number }) => {
+    let list = given;
+    // Videos and PDFs over the limit can be saved at a lower quality to fit, if the person agrees.
     const heavy = list.filter((f) => f.size > FILE_MAX_BYTES && kindOf(f) === "video");
+    const heavyPdfs = list.filter((f) => f.size > FILE_MAX_BYTES && kindOf(f) === "pdf");
     const shrink = new Map<File, { w: number; h: number }>();
+    // PDFs made smaller here, with the file they came from: this session still draws their pages from the original.
+    const pdfOriginals = new Map<File, File>();
+    const shrinkFailed: string[] = [];
     let declined = 0;
-    if (heavy.length) {
-      setImporting(trn(heavy.length, "Checking the video…", "Checking the videos…"));
-      const items: { file: File; plan: ShrinkPlan }[] = [];
+    if (heavy.length || heavyPdfs.length) {
+      const count = heavy.length + heavyPdfs.length;
+      setImporting(!heavyPdfs.length ? trn(count, "Checking the video…", "Checking the videos…") : !heavy.length ? trn(count, "Checking the PDF…", "Checking the PDFs…") : tr("Checking the files…"));
+      const items: { file: File; plan: ShrinkPlan | PdfShrinkPlan }[] = [];
       try {
-        const { planShrink } = await import("./videoShrink");
-        for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
-      } catch {
-        for (const file of heavy) items.push({ file, plan: { ok: false, reason: tr("the video tools didn't load") } });
+        if (heavy.length) try {
+          const { planShrink } = await import("./videoShrink");
+          for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
+        } catch {
+          for (const file of heavy) items.push({ file, plan: { ok: false, reason: tr("the video tools didn't load") } });
+        }
+        if (heavyPdfs.length) try {
+          const { planPdfShrink } = await import("./pdfShrink");
+          for (const file of heavyPdfs) items.push({ file, plan: await planPdfShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
+        } catch {
+          for (const file of heavyPdfs) items.push({ file, plan: { ok: false, reason: tr("the PDF tools didn't load") } });
+        }
       } finally {
         setImporting(null);
       }
       const yes = await new Promise<boolean>((resolve) => setShrinkAsk({ items, resolve }));
       setShrinkAsk(null);
-      for (const it of items) if (it.plan.ok) { if (yes) shrink.set(it.file, { w: it.plan.outWidth, h: it.plan.outHeight }); else declined++; }
+      const pdfs: File[] = [];
+      for (const it of items) if (it.plan.ok) {
+        if (!yes) declined++;
+        else if ("pages" in it.plan) pdfs.push(it.file);
+        else shrink.set(it.file, { w: it.plan.outWidth, h: it.plan.outHeight });
+      }
+      // PDFs are redrawn right away (seconds, not the minutes a video takes) and then go on the board like any other.
+      if (pdfs.length) {
+        try {
+          const { shrinkPdf } = await import("./pdfShrink");
+          for (const [i, file] of pdfs.entries()) {
+            const tag = pdfs.length > 1 ? ` ${i + 1}/${pdfs.length}` : "";
+            try {
+              const small = await shrinkPdf(file, FILE_MAX_BYTES, (n, total) => setImporting(tr("Making the PDF smaller{tag}: page {n} of {total}…", { tag, n: Math.max(1, n), total })));
+              pdfOriginals.set(small, file);
+              list = list.map((f) => (f === file ? small : f));
+            } catch (e) {
+              shrinkFailed.push(`${file.name}: ${e instanceof Error ? e.message : tr("it failed")}`);
+            }
+          }
+        } finally {
+          setImporting(null);
+        }
+      }
     }
     // Those run in the background: the person keeps working and is told when each one is on the board.
     const shrinkAt = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
@@ -1430,13 +1561,13 @@ export function BoardApp(p: BoardAppProps) {
     const bigModels = list.filter((f) => kindOf(f) === "model" && f.size > MODEL_MAX);
     const tooBig = bigModels.length ? tr("“{name}” is {size}. 3D models can be up to {limit} MB here: export only the layers the board needs, or save the model as .glb, which is much smaller.",
       { name: bigModels[0].name, size: formatBytes(bigModels[0].size), limit: Math.round(MODEL_MAX / 1024 / 1024) }) : null;
-    const skipped = list.length - files.length - declined - shrink.size - bigModels.length;
-    if (!files.length) { if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
+    const skipped = list.length - files.length - declined - shrink.size - bigModels.length - shrinkFailed.length;
+    if (!files.length) { if (shrinkFailed.length) setError(tr("Couldn't add {files}", { files: shrinkFailed.join("; ") })); else if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
     // 3D and CAD files no browser can read still go on the board as a file to download, with a word on what to export instead.
     const unreadable = files.map((f) => unreadableModel(f.name)).find(Boolean) ?? null;
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const created: BoardElement[] = [];
-    const failed: string[] = [];
+    const failed: string[] = [...shrinkFailed];
     // Upload quality: the person's choice, lowered on a board with many pictures unless they turned that off. The pictures
     // being added count too (a PDF counts its pages once they're known).
     const pictures = picturesRef.current + files.filter((f) => /^image\//.test(f.type || "") || kindOf(f) === "pdf").length;
@@ -1475,7 +1606,7 @@ export function BoardApp(p: BoardAppProps) {
           } else if (kind === "pdf") {
             setImporting(tr("Reading PDF{tag}…", { tag }));
             const { openPdf } = await import("./pdfImport");
-            const pdf = await openPdf(await f.arrayBuffer(), PDF_MAX_PAGES);
+            const pdf = await openPdf(await (pdfOriginals.get(f) ?? f).arrayBuffer(), PDF_MAX_PAGES);
             const name = f.name.replace(/\.[^.]+$/, "");
             const side = pdfSideFor(qualityFor());
             // The original file too, so editors can download the PDF itself and not only its pages.
@@ -2009,6 +2140,51 @@ export function BoardApp(p: BoardAppProps) {
     revealEls([...selected, el]);
     setToast(tr("Added a summary next to the selection."));
   };
+  // ── A PDF on the board, read by the AI: a summary next to it, or slides made from it ──
+  /** The PDF the selection stands for: a PDF item (or some of its laid-out pages), or one page of a PDF added page by page. */
+  const aiPdf = (() => {
+    if (!canEdit || !p.ai || !p.user || !selected.length) return undefined;
+    const doc = pdfDocOf(selected[0], (id) => elements.find((e) => e.id === id));
+    if (doc && selected.every((e) => e.id === doc.id || isPdfPageOf(e, doc.id))) {
+      return doc.plan!.source ? { id: doc.id, name: doc.plan!.name || "PDF", source: doc.plan!.source, pages: doc.plan!.totalPages ?? doc.plan!.pages!.length } : undefined;
+    }
+    const plan = selected.length === 1 && selected[0].type === "image" ? (selected[0] as ImageElement).plan : undefined;
+    if (!plan?.source || !plan.page) return undefined;
+    const pages = elements.filter((e) => e.type === "image" && (e as ImageElement).plan?.source === plan.source).length;
+    return { id: selected[0].id, name: plan.name || "PDF", source: plan.source, pages };
+  })();
+  /** Opens the PDF's own file and reads its text (or, when it has none, takes pictures of its first pages). */
+  const loadPdfForAi = async (pdf: { name: string; source: string }, onProgress: (msg: string) => void, stopped: () => boolean) =>
+    readPdfForAi(await openStoredPdf(pdf.source, pdf.name), pdf.name, onProgress, stopped);
+  const [pdfAiBusy, setPdfAiBusy] = useState(false);
+  /** Writes a summary of the selected PDF next to it. */
+  const summarizePdf = async () => {
+    const pdf = aiPdf;
+    if (!pdf || pdfAiBusy) return;
+    let stop = false;
+    const work = (msg: string) => setPdfWork({ id: pdf.id, msg, cancel: () => { stop = true; setPdfAiBusy(false); } });
+    setPdfAiBusy(true);
+    work(tr("Reading the PDF…"));
+    try {
+      const input = await loadPdfForAi(pdf, work, () => stop);
+      work(tr("Summarizing “{name}”…", { name: pdf.name }));
+      const r = await askAboutPdf<PdfSummary>(p.boardId, q, "pdf-summary", input);
+      if (stop) return;
+      // Next to the PDF as it is now: it may have been moved, or laid out into its pages, while Claude was reading.
+      const now = elementsRef.current.filter((e) => e.id === pdf.id || isPdfPageOf(e, pdf.id));
+      const b = unionRect(now.map(elBounds));
+      const at = b ? { x: b.x + b.width + 80, y: b.y } : canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+      const [el] = placeClear([pdfSummaryElement(r, at, pdfReadNote(input))]);
+      api.add([el]);
+      setSelection([el.id]);
+      revealEls([...now, el]);
+      setToast(tr("Added a summary next to the PDF. Undo takes it away."));
+    } catch (e) {
+      if (!(e instanceof PdfAiStopped) && !stop) setError(e instanceof Error ? e.message : tr("Something went wrong"));
+    } finally {
+      if (!stop) { setPdfWork(null); setPdfAiBusy(false); }
+    }
+  };
   const aiAnswer = (r: AiResults["ask"]) => {
     const [el] = placeClear([answerElement(r, besideSelection())]);
     api.add([el]);
@@ -2077,7 +2253,7 @@ export function BoardApp(p: BoardAppProps) {
     setToast(tr("Slide deleted. Undo brings it back."));
   };
   /** The AI's slides: laid out under everything on the board, added to the presentation, and shown in the Slides panel. */
-  const aiDeck = (r: AiDeck, themeId: SlideThemeId) => {
+  const aiDeck = (r: AiDeck, themeId: SlideThemeId, note = "") => {
     setAiDeckOpen(false);
     const box = unionRect(elements.filter((e) => e.type !== "connector").map(elBounds));
     const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
@@ -2088,7 +2264,7 @@ export function BoardApp(p: BoardAppProps) {
     setSelection([]);
     const b = unionRect(made.map(elBounds));
     if (b) showBesidePanel(b, true);
-    setToast(trn(made.length, "Added {n} slide. Edit it like anything else on the board; Undo takes it away.", "Added {n} slides. Edit them like anything else on the board; Undo takes them away."));
+    setToast(trn(made.length, "Added {n} slide. Edit it like anything else on the board; Undo takes it away.", "Added {n} slides. Edit them like anything else on the board; Undo takes them away.") + (note ? ` ${note}` : ""));
   };
   /** Adds a built-in template in the middle of the view (or to the right of what's there), as ordinary board items. */
   const insertTemplate = (t: TemplateInfo) => {
@@ -2305,6 +2481,7 @@ export function BoardApp(p: BoardAppProps) {
         tableSize={tableSize}
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
+        pdfMarksOf={pdfMarksOf}
         onOpenEmbed={(el) => {
           if (el.board) openBoardLink(el.board);
           else if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
@@ -2670,6 +2847,7 @@ export function BoardApp(p: BoardAppProps) {
         onDownload={selectedDownloads.length ? (as) => downloadSelection(selected, as) : undefined}
         downloadPictures={hasPictures(selectedDownloads)}
         pdf={selectedPdf}
+        pdfAi={aiPdf && !presenting ? { busy: pdfAiBusy, onSummarize: () => void summarizePdf(), onDeck: () => setAiDeckOpen(true) } : undefined}
         embed={selectedRunEmbed ? {
           running: embedRuns.isRunning(selectedRunEmbed),
           onRun: () => embedRuns.run(selectedRunEmbed), onStop: () => embedRuns.stop(selectedRunEmbed.id),
@@ -2784,6 +2962,7 @@ export function BoardApp(p: BoardAppProps) {
       )}
       {aiOpen && canEdit && !presenting && (
         <AiPanel enabled={!!p.ai} boardId={p.boardId} q={q} selected={selected} all={elements}
+          pdf={aiPdf && { name: aiPdf.name, busy: pdfAiBusy, onSummarize: () => void summarizePdf() }}
           mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
           onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
       )}
@@ -2797,7 +2976,8 @@ export function BoardApp(p: BoardAppProps) {
           onPresent={(fromId) => startPresenting(false, fromId)} onAi={() => setAiDeckOpen(true)} onClose={() => setSlidesOpen(false)} />
       )}
       {aiDeckOpen && canEdit && !presenting && (
-        <AiDeckDialog boardId={p.boardId} q={q} selected={selected} all={elements} onDeck={aiDeck} onClose={() => setAiDeckOpen(false)} />
+        <AiDeckDialog boardId={p.boardId} q={q} selected={selected} all={elements} onDeck={aiDeck}
+          pdf={aiPdf && { name: aiPdf.name, pages: aiPdf.pages, load: (onProgress, stopped) => loadPdfForAi(aiPdf, onProgress, stopped) }} onClose={() => setAiDeckOpen(false)} />
       )}
       {plugin === "trace" && !genNode && canEdit && !presenting && (
         <TracePanel selected={selected} api={api} center={() => canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 }}
@@ -2891,18 +3071,25 @@ export function BoardApp(p: BoardAppProps) {
         const can = shrinkAsk.items.filter((it) => it.plan.ok);
         const one = shrinkAsk.items.length === 1;
         const limit = `${FILE_MAX_BYTES / 1024 / 1024} MB`;
+        const isPdf = (f: File) => kindOf(f) === "pdf";
+        const allPdf = shrinkAsk.items.every((it) => isPdf(it.file)), anyPdf = shrinkAsk.items.some((it) => isPdf(it.file));
+        const canVideos = can.filter((it) => !isPdf(it.file)).length, canPdfs = can.length - canVideos;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
             <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
-              <h2 className="text-lg font-semibold">{one ? tr("This video is too large") : tr("Some videos are too large")}</h2>
-              <p className="text-sm text-slate-600">{tr("Boards take videos up to {limit}.", { limit })}{can.length > 0 && " " + trn(can.length, "Lower its quality so it fits? It happens on your device while you keep working, and you'll be told when it's on the board. Keep this board open until then.", "Lower their quality so they fit? It happens on your device while you keep working, and you'll be told when they're on the board. Keep this board open until then.")}</p>
+              <h2 className="text-lg font-semibold">{allPdf ? (one ? tr("This PDF is too large") : tr("Some PDFs are too large")) : anyPdf ? tr("Some files are too large") : one ? tr("This video is too large") : tr("Some videos are too large")}</h2>
+              <p className="text-sm text-slate-600">{allPdf ? tr("Boards take PDFs up to {limit}.", { limit }) : anyPdf ? tr("Boards take files up to {limit}.", { limit }) : tr("Boards take videos up to {limit}.", { limit })}{canVideos > 0 && " " + trn(canVideos, "Lower its quality so it fits? It happens on your device while you keep working, and you'll be told when it's on the board. Keep this board open until then.", "Lower their quality so they fit? It happens on your device while you keep working, and you'll be told when they're on the board. Keep this board open until then.")}
+                {canPdfs > 0 && " " + (anyPdf && !allPdf
+                  ? tr("PDFs are made smaller on your device first: their pages are saved as pictures at a lower quality, so the text in them can no longer be selected or searched. Your own files stay as they are.")
+                  : trn(canPdfs, "Make it smaller so it fits? Its pages are saved as pictures at a lower quality, so the text in it can no longer be selected or searched. It happens on your device, and your own file stays as it is.", "Make them smaller so they fit? Their pages are saved as pictures at a lower quality, so the text in them can no longer be selected or searched. It happens on your device, and your own files stay as they are."))}</p>
               <ul className="space-y-1.5 text-sm">
                 {shrinkAsk.items.map(({ file, plan }, i) => (
                   <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
-                    <div className="truncate font-medium">{file.name || tr("Video")}</div>
+                    <div className="truncate font-medium">{file.name || (isPdf(file) ? "PDF" : tr("Video"))}</div>
                     <div className="text-xs text-slate-500">
                       {formatBytes(file.size)}
-                      {plan.ok ? " " + tr("· {v0} · {v1}, under {limit}", { v0: formatDuration(plan.duration), v1: plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`, limit })
+                      {plan.ok && "pages" in plan ? " " + trn(plan.pages, "· {n} page, under {limit}", "· {n} pages, under {limit}", { limit })
+                        : plan.ok ? " " + tr("· {v0} · {v1}, under {limit}", { v0: formatDuration(plan.duration), v1: plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`, limit })
                         : " " + tr("· can't be made smaller: {reason}", { reason: plan.reason })}
                     </div>
                   </li>
@@ -2965,22 +3152,38 @@ export function BoardApp(p: BoardAppProps) {
           onOpenPdf={canEdit ? (f) => void openFolderPdf(f) : undefined} />
       )}
       {readingDoc && (
-        <PdfViewer key={readingDoc.id} title={readingDoc.plan!.name || "PDF"} sizes={readingDoc.plan!.pages!} start={readingPdf!.page}
+        <PdfEditor key={readingDoc.id} title={readingDoc.plan!.name || "PDF"} pages={readingDoc.plan!.pages!.map((s, i) => ({ n: i + 1, w: s.w, h: s.h }))} start={readingPdf!.page}
           pageSrc={(n) => pdfPageSrc(readingDoc, n)}
           render={canEdit && readingDoc.plan!.source ? (n) => renderPdfPage(readingDoc, n) : undefined}
           note={readingDoc.plan!.totalPages ? tr("the first {length} of {totalPages} pages", { length: readingDoc.plan!.pages!.length, totalPages: readingDoc.plan!.totalPages }) : undefined}
           onClose={() => setReadingPdf(null)}
-          onDownload={canEdit ? () => downloadSelection([readingDoc]) : undefined}
+          edits={pdfEditsOf(readingDoc.plan!.source)}
+          // A longer file than the board keeps can't have its pages rearranged: the rest of it would be lost.
+          whole={!readingDoc.plan!.totalPages}
+          edit={canEdit && readingDoc.plan!.source ? pdfEditApi(readingDoc.plan!.source) : undefined}
+          onDownload={canEdit ? () => (readingDoc.plan!.source ? void downloadPdf(readingDoc.plan!.source, readingDoc.plan!.name) : void downloadSelection([readingDoc])) : undefined}
           onExpand={canEdit ? () => { setReadingPdf(null); if (readingDoc.plan!.expanded) collapsePdf(readingDoc.id); else void expandPdf(readingDoc.id); } : undefined}
           expandLabel={readingDoc.plan!.expanded ? tr("Collapse on the board") : tr("Expand on the board")} />
       )}
+      {readingSheet && (
+        <PdfEditor key={readingSheet.id} title={readingSheet.plan!.name || "PDF"} whole={false} start={readingSheet.plan!.page}
+          pages={[{ n: readingSheet.plan!.page!, w: readingSheet.plan!.paperWidthPt!, h: (readingSheet.plan!.paperWidthPt! * readingSheet.height) / Math.max(1, readingSheet.width) }]}
+          pageSrc={() => readingSheet.src}
+          onClose={() => setReadingPdf(null)}
+          edits={pdfEditsOf(readingSheet.plan!.source)}
+          edit={canEdit ? pdfEditApi(readingSheet.plan!.source!) : undefined}
+          onDownload={canEdit ? () => void downloadPdf(readingSheet.plan!.source!, readingSheet.plan!.name) : undefined} />
+      )}
       {readingFile && (
-        <PdfViewer key={readingFile.file.id} title={readingFile.file.name} sizes={readingFile.pdf.sizes}
+        <PdfEditor key={readingFile.file.id} title={readingFile.file.name} pages={readingFile.pdf.sizes.map((s, i) => ({ n: i + 1, w: s.w, h: s.h }))}
           pageSrc={(n) => filePreviews.current[n]}
           render={async (n) => (filePreviews.current[n] ??= await readingFile.pdf.preview(n, 2400))}
           note={readingFile.pdf.numPages > readingFile.pdf.sizes.length ? tr("the first {length} of {numPages} pages", { length: readingFile.pdf.sizes.length, numPages: readingFile.pdf.numPages }) : undefined}
           onClose={() => setReadingFile(null)}
-          onDownload={() => downloadFolderFiles([readingFile.file], readingFile.file.name)}
+          edits={pdfEditsOf(readingFile.file.url)}
+          whole={readingFile.pdf.numPages <= readingFile.pdf.sizes.length}
+          edit={canEdit ? pdfEditApi(readingFile.file.url) : undefined}
+          onDownload={() => void downloadPdf(readingFile.file.url, readingFile.file.name.replace(/\.pdf$/i, ""))}
           onExpand={() => void placeFolderPdf(readingFile.file)} expandLabel={tr("Put on the board")} />
       )}
       {insideMapEl?.siteMap && (

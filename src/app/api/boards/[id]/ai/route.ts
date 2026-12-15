@@ -1,15 +1,25 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, generateDeck, generateDiagram, generateIdeas, generateWidget, summarizeItems } from "@/lib/ai";
+import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, generateDeck, generateDiagram, generateIdeas, generateDeckFromDocument, generateWidget, summarizeDocument, summarizeItems } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { open } from "@/lib/auth/secretBox";
 import { connectorName } from "@/lib/mcp";
 import { recordUse } from "@/lib/usage";
 import { PER_HOUR, allowAi } from "@/lib/aiLimit";
+import { PDF_AI_MAX_PICTURES, PDF_AI_PAGE_CHARS } from "@/lib/board/pdfText";
 
 const item = z.object({ id: z.string().max(64), text: z.string().max(4000) });
+/** A PDF from the board, read in the browser: its text page by page, or pictures of its first pages when it has no text. */
+const pdf = z.object({
+  name: z.string().max(300),
+  totalPages: z.number().int().min(1).max(100_000),
+  pages: z.array(z.object({ page: z.number().int().min(1).max(100_000), text: z.string().max(PDF_AI_PAGE_CHARS) })).max(400),
+  pictures: z.array(z.object({ page: z.number().int().min(1).max(100_000), data: z.string().min(100).max(1_400_000).regex(/^[A-Za-z0-9+/]+=*$/) })).max(PDF_AI_MAX_PICTURES),
+});
 const body = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("pdf-summary"), pdf }),
+  z.object({ action: z.literal("pdf-deck"), pdf, slides: z.number().int().min(3).max(15), brief: z.string().trim().max(1000) }),
   z.object({ action: z.literal("cluster"), items: z.array(item).min(2).max(300) }),
   z.object({ action: z.literal("summarize"), items: z.array(item).min(1).max(300) }),
   z.object({ action: z.literal("ideas"), topic: z.string().trim().min(1).max(2000), items: z.array(item).max(300) }),
@@ -54,6 +64,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (items.reduce((n, i) => n + i.text.length, 0) > MAX_CHARS) {
     return NextResponse.json({ error: "The selected items have too much text for one request. Select fewer." }, { status: 413 });
   }
+  if (b.action === "pdf-summary" || b.action === "pdf-deck") {
+    b.pdf.pages = b.pdf.pages.filter((p) => p.text.trim());
+    // Text when there is any; pictures only stand in for a PDF without text.
+    if (b.pdf.pages.length) b.pdf.pictures = [];
+    if (!b.pdf.pages.length && !b.pdf.pictures.length) return NextResponse.json({ error: "This PDF has nothing to read." }, { status: 400 });
+    if (b.pdf.pages.reduce((n, p) => n + p.text.length, 0) > MAX_CHARS) {
+      return NextResponse.json({ error: "This PDF has too much text for one request." }, { status: 413 });
+    }
+  }
   if (b.action === "chat") {
     const t = b.turns;
     const alternating = t.every((x, i) => x.role === (i % 2 === 0 ? "user" : "assistant"));
@@ -76,6 +95,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "ideas": return NextResponse.json(await generateIdeas(b.topic, items));
       case "diagram": return NextResponse.json(await generateDiagram(b.description, b.kind));
       case "deck": return NextResponse.json(await generateDeck(items, { slides: b.slides, brief: b.brief, boardTitle: r.board.title }));
+      case "pdf-summary": return NextResponse.json(await summarizeDocument(b.pdf));
+      case "pdf-deck": return NextResponse.json(await generateDeckFromDocument(b.pdf, { slides: b.slides, brief: b.brief }));
       case "widget": return NextResponse.json(await generateWidget(b.prompt, b.html));
       case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
       case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId)));

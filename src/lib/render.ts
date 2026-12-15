@@ -1,7 +1,7 @@
 import "server-only";
 import { FIDELITY, MAX_REFS, modelFor, styleById, type Fidelity } from "@/lib/board/render";
 import { fetchPublic, readLimited } from "@/lib/safeFetch";
-import type { StockPicture } from "@/lib/board/extract";
+import { stockPictures, stockSearches, type StockPicture } from "@/lib/board/extract";
 
 // AI renders go through one of two image services, with the key kept on the server:
 //
@@ -349,34 +349,41 @@ export async function magnificKeyWorks(key: string): Promise<boolean> {
 
 // ── Stock pictures ──────────────────────────────────────────────────────────
 
-// Previews are shown by the browser straight from Freepik's picture host: https only (http too for a stand-in service in tests).
-const WEB = process.env.MAGNIFIC_API_URL ? /^https?:\/\// : /^https:\/\//;
-type Resource = { id?: number; title?: string; url?: string; image?: { source?: { url?: string } }; author?: { name?: string } };
-
 /**
  * Photos from Magnific's stock library (Freepik's) for a search phrase, best match first: for the Color swatches plug-in, which
  * offers them as the picture of a material or an object found in a board's picture. Only photos anyone on a free license may
- * use, without people, and nothing AI-generated is asked for by name. Searching uses no credits. Magnific only.
+ * use, without people. A phrase the library has nothing for is asked again with fewer words (see stockSearches), so a material
+ * the AI described at length still gets a picture. Searching uses no credits. Magnific only.
  */
 export async function searchStock(term: string, c: Creds, limit = 8): Promise<StockPicture[]> {
   if (c.provider !== "magnific") throw new RenderError("Stock pictures need Magnific. Connect your Magnific account in the AI render panel.", 503);
-  const q = new URLSearchParams({ term, limit: String(limit), order: "relevance" });
-  q.set("filters[content_type][photo]", "1");
-  q.set("filters[license][freemium]", "1");
-  q.set("filters[people][exclude]", "1");
-  let res: Response;
-  try {
-    res = await fetch(magnificUrl(`/v1/resources?${q}`), { headers: magnificHeaders(c.key), signal: AbortSignal.timeout(20_000) });
-  } catch {
-    throw new RenderError("Couldn't reach Magnific.");
+  for (const phrase of stockSearches(term)) {
+    const q = new URLSearchParams({ term: phrase, limit: String(limit), order: "relevance" });
+    q.set("filters[content_type][photo]", "1");
+    q.set("filters[license][freemium]", "1");
+    q.set("filters[people][exclude]", "1");
+    let res: Response;
+    try {
+      res = await fetch(magnificUrl(`/v1/resources?${q}`), { headers: magnificHeaders(c.key), signal: AbortSignal.timeout(20_000) });
+    } catch {
+      throw new RenderError("Couldn't reach Magnific.");
+    }
+    if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
+    const body = await res.text().catch(() => "");
+    let out: { data?: unknown } | null = null;
+    try { out = JSON.parse(body); } catch { /* not JSON: said below */ }
+    if (!Array.isArray(out?.data)) {
+      // an answer that isn't a list of pictures is a fault, not "nothing found": say so, and leave what it was in the log
+      console.error("[stock] unexpected answer", res.status, body.slice(0, 500));
+      throw new RenderError("Magnific's stock library gave an answer that couldn't be read. Try again.");
+    }
+    // http previews too when a stand-in service is used in tests
+    const pictures = stockPictures(out, !!process.env.MAGNIFIC_API_URL);
+    if (pictures.length) return pictures;
+    if (out.data.length) console.error("[stock] no usable picture among", out.data.length, JSON.stringify(out.data[0]).slice(0, 500));
+    else console.warn("[stock] nothing for", JSON.stringify(phrase));
   }
-  if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
-  const out = (await res.json().catch(() => null)) as { data?: Resource[] } | null;
-  return (out?.data ?? []).flatMap((r) => {
-    const preview = r.image?.source?.url;
-    if (typeof r.id !== "number" || !preview || !WEB.test(preview)) return [];
-    return [{ id: r.id, title: (r.title ?? "").slice(0, 120), preview, author: (r.author?.name ?? "").slice(0, 80), page: /^https:\/\//.test(r.url ?? "") ? r.url! : "" }];
-  });
+  return [];
 }
 
 /** A stock photo downloaded through Magnific (which counts it as a download of the account's), at most 1200 px, as a data URI. */

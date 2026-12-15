@@ -78,3 +78,24 @@ export function pagesFromLegacy(group: ImageElement[]): PdfPage[] {
     return { w, h: (w * e.height) / Math.max(1, e.width), src: e.src };
   });
 }
+
+/** A PDF page that stands on its own on the board (a one-page PDF, or one sheet of a PDF added page by page), with its file kept. */
+export function isPdfSheet(el: BoardElement | undefined): el is ImageElement {
+  if (!el || el.type !== "image" || el.locked) return false;
+  const plan = (el as ImageElement).plan;
+  return !!plan?.source && !!plan.page && !plan.pages && !plan.of && !!plan.paperWidthPt;
+}
+
+/** The name a PDF's changes are kept under: its stored file, so copies of the item and its laid-out pages share them. */
+export function pdfFileKey(source: string) {
+  return /^\/api\/assets\/([0-9a-f]+)/.exec(source)?.[1] ?? source;
+}
+
+/** For an image that shows a PDF page: which file and page, and how wide that page is in points. Undefined for other pictures. */
+export function pdfPageShown(el: ImageElement): { file: string; page: number; widthPt: number } | undefined {
+  const plan = el.plan;
+  if (!plan?.source) return undefined;
+  if (plan.pages && plan.pages.length > 1) return { file: pdfFileKey(plan.source), page: 1, widthPt: plan.pages[0].w };
+  if (plan.page && plan.paperWidthPt) return { file: pdfFileKey(plan.source), page: plan.page, widthPt: plan.paperWidthPt };
+  return undefined;
+}

@@ -10,6 +10,7 @@ import { isKeystoneEmbed } from "./embeds";
 import { GOOGLE_HEADER, GOOGLE_ICONS, GOOGLE_KINDS, googlePreviewUrl } from "@/lib/board/googleFiles";
 import { PenStroke } from "./PenStroke";
 import { stickerUrl } from "@/lib/board/stickers";
+import { HIGHLIGHT_OPACITY, TEXT_BASELINE, TEXT_LINE, markSegs, segsPath, type PdfMark } from "@/lib/board/pdfEdit";
 import { Group, Rect, Text, Ellipse, Line, Image as KImage, Path, Label as KLabel, Tag } from "react-konva";
 import type {
   BoardElement, CalendarElement, CardElement, EmbedElement, FolderElement, GenElement, GenPicture, FolderFile, ImageElement, VideoElement, ModelElement, StickerElement, DocElement, WallElement, MeasureElement, PenElement, ShapeElement, SymbolElement, TableElement, TopicElement,
@@ -147,6 +148,35 @@ function ImageShape({ el, small }: { el: ImageElement; small: boolean }) {
   return (
     <KImage ref={ref} image={source} crop={crop} width={el.width} height={el.height} filters={filters}
       scaleX={el.flipX ? -1 : 1} scaleY={el.flipY ? -1 : 1} x={el.flipX ? el.width : 0} y={el.flipY ? el.height : 0} />
+  );
+}
+
+/** What was drawn on a PDF page in the PDF editor, over the page's picture: it follows the picture's size, crop and mirroring. */
+function PdfMarks({ el, marks, widthPt }: { el: ImageElement; marks: PdfMark[]; widthPt: number }) {
+  const c = el.crop ?? { x: 0, y: 0, width: 1, height: 1 };
+  // Board units per point, for the whole page (of which a crop shows a part).
+  const k = el.width / c.width / Math.max(1, widthPt);
+  const heightPt = el.height / c.height / k;
+  return (
+    <Group listening={false} clipX={0} clipY={0} clipWidth={el.width} clipHeight={el.height}>
+      <Group x={el.flipX ? el.width : 0} y={el.flipY ? el.height : 0} scaleX={el.flipX ? -1 : 1} scaleY={el.flipY ? -1 : 1}>
+        <Group x={-c.x * widthPt * k} y={-c.y * heightPt * k} scaleX={k} scaleY={k}>
+          {marks.map((m) => {
+            if (m.kind === "text") {
+              return <Text key={m.id} x={m.x} y={m.y + m.size * (TEXT_BASELINE - 0.86)} text={m.text} fontSize={m.size} lineHeight={TEXT_LINE} fill={m.color}
+                fontFamily="Helvetica, Arial, sans-serif" wrap="none" perfectDrawEnabled={false} />;
+            }
+            const segs = markSegs(m), hl = m.kind === "pen" && m.hl;
+            return (
+              <Group key={m.id} globalCompositeOperation={hl ? "multiply" : undefined} opacity={hl ? HIGHLIGHT_OPACITY : 1}>
+                <Path data={segsPath(segs.stroke)} stroke={m.color} strokeWidth={m.size} lineJoin="round" lineCap={hl ? "butt" : "round"} perfectDrawEnabled={false} />
+                {segs.fill && <Path data={segsPath(segs.fill)} fill={m.color} />}
+              </Group>
+            );
+          })}
+        </Group>
+      </Group>
+    </Group>
   );
 }
 
@@ -554,6 +584,8 @@ export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
 
 type Props = {
   el: BoardElement;
+  /** Markup drawn on this PDF page in the PDF editor, in points, and the page's width in points. */
+  pdfMarks?: { marks: PdfMark[]; widthPt: number };
   /** Show who created sticky notes. */
   showAuthor?: boolean;
   dark?: boolean;
@@ -641,7 +673,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.clear();
 }
 
-export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, ghost, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents }: Props) {
+export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, ghost, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const textHitHeight = useMemo(
     () => (el.type === "text" ? Math.max(el.height, labelHeight(el)) : el.height),
@@ -761,6 +793,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
               shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.1} shadowBlur={6} listening={false} />
           ))}
           <ImageShape el={el as ImageElement} small={!!small} />
+          {pdfMarks && <PdfMarks el={el as ImageElement} marks={pdfMarks.marks} widthPt={pdfMarks.widthPt} />}
           {doc && (() => {
             const label = `${doc.expanded ? "1 / " : ""}${pages!.length}${doc.totalPages ? "+" : ""} pages`;
             // Tucked into the bottom-right corner (its width estimated from the text, which is short).
@@ -1277,6 +1310,16 @@ function MovieCard({ el: e, movie: m, P }: { el: EmbedElement; movie: Movie; P: 
 }
 
 function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  if (e.chip) {
+    // A pill under another item: one line, as tall as the box allows.
+    return (
+      <>
+        <Rect width={e.width} height={e.height} fill={P.paper} stroke={P.rule} strokeWidth={Math.max(0.5, e.height / 30)} cornerRadius={e.height / 2} />
+        <Text width={e.width} height={e.height} padding={e.height * 0.25} align="center" verticalAlign="middle" text={`↗ ${e.title || hostOf(e.url)}`}
+          fontSize={e.height * 0.46} fontStyle="600" fill={LINK_ACCENT} wrap="none" ellipsis listening={false} />
+      </>
+    );
+  }
   const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
   const file = e.url.startsWith("/api/assets/");
   const keystone = isKeystoneEmbed(e.url);
