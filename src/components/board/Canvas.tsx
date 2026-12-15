@@ -49,7 +49,7 @@ import {
 } from "@/lib/board/types";
 import { changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
 import { CELLS_CLIP, cellStyle, cellsToText, clearCells, copyCells, movePick, pasteCells, pickRange, readCellsClip, textToCells, toggleCellStyle, withCellStyles, type TablePick } from "@/lib/board/tableCells";
-import { ElementNode, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
+import { ElementNode, GHOST_OPACITY, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
@@ -2617,6 +2617,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       );
     }
     const el = tableLive(shown(raw));
+    // The copy an Alt-drag is pulling along is faint until it is dropped; the still one left behind looks like the original.
+    const ghost = !!dupGhost?.has(raw.id);
     if (el.type === "connector") {
       if (props.showConnectors === false) return null;
       const c = el as ConnectorElement;
@@ -2626,14 +2628,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
           dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
           strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
-          pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" />
+          pointerAtBeginning={c.arrowStart} pointerAtEnding={c.arrowEnd} lineCap="round" opacity={ghost ? GHOST_OPACITY : 1} />
       );
       if (!c.text) return arrow;
       // A caption (from Miro, say) sits on the middle of the line, on a patch of the board's color.
       const mid = pathMiddle(pts, bezier), fs = c.fontSize ?? 14;
       return [
         arrow,
-        <KLabel key={`${c.id}-caption`} x={mid.x} y={mid.y} offsetY={fs * 0.75} listening={false}
+        <KLabel key={`${c.id}-caption`} x={mid.x} y={mid.y} offsetY={fs * 0.75} listening={false} opacity={ghost ? GHOST_OPACITY : 1}
           ref={(l) => { if (l) l.offsetX(l.getText().width() / 2); }}>
           <Tag fill={dark ? DARK_BOARD : props.background ?? "#f8fafc"} cornerRadius={3} />
           <KText text={c.text} fontSize={fs} padding={3} fill={c.textColor ?? (dark ? "#e2e8f0" : "#1a1a1a")} align="center" />
@@ -2642,7 +2644,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return (
       <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
-        zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id}
+        zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id} ghost={ghost}
         draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting && pickedCells?.t.id !== el.id}
         hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
         onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />

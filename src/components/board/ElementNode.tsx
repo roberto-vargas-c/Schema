@@ -568,6 +568,8 @@ type Props = {
   /** Table cell being edited (hidden so the editor overlay shows instead). */
   editingCell?: [number, number] | null;
   draggable: boolean;
+  /** The copy an Alt-drag is pulling off the original: drawn faint until it is dropped. */
+  ghost?: boolean;
   editing: boolean;
   selected: boolean;
   onDragStart: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => void;
@@ -580,6 +582,9 @@ type Props = {
   /** Calendars: events from the Google calendar it shows, by day. */
   gevents?: Map<string, GoogleEvent[]>;
 };
+
+/** How faint the copy being dragged with Alt is drawn until it is placed. */
+export const GHOST_OPACITY = 0.45;
 
 type TextBase = { x: number; y: number; width?: number; height?: number; fontSize: number };
 
@@ -636,7 +641,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.clear();
 }
 
-export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents }: Props) {
+export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, ghost, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const textHitHeight = useMemo(
     () => (el.type === "text" ? Math.max(el.height, labelHeight(el)) : el.height),
@@ -651,7 +656,7 @@ export const ElementNode = memo(function ElementNode({ el, showAuthor, dark, hid
     y: el.y,
     rotation: el.rotation,
     // Pen strokes apply their own opacity to the line (the highlighter is translucent).
-    opacity: el.type === "pen" ? 1 : el.opacity ?? 1,
+    opacity: (el.type === "pen" ? 1 : el.opacity ?? 1) * (ghost ? GHOST_OPACITY : 1),
     draggable,
     onDragStart: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragStart(el.id, e.evt),
     onDragMove: (e: { evt?: MouseEvent | PointerEvent | TouchEvent }) => onDragMove(el.id, e.evt),
