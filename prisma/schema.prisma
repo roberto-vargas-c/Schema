@@ -697,3 +697,11 @@ model ErrorEvent {
 
   @@index([createdAt])
 }
+
+/// A super admin added from the stats page (/admin?view=admins) by an owner, i.e. an account in SUPER_ADMIN_EMAILS. Kept by
+/// email so someone can be added before they sign up; it counts only once an account with that email has verified it.
+model SuperAdminGrant {
+  email     String   @id
+  addedById String?
+  createdAt DateTime @default(now())
+}

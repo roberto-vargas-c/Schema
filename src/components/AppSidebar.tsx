@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Home, Star, FolderOpen, Folder, Search, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen,
-  Users, UserCog, Settings, ScrollText, LogOut, LayoutDashboard, Menu, Puzzle, Cable,
+  Users, UserCog, Settings, ScrollText, LogOut, LayoutDashboard, Menu, Puzzle, Cable, ChartNoAxesColumn,
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/Logo";
 import { WorkspaceSwitcher } from "@/components/WorkspaceSwitcher";
@@ -156,6 +156,7 @@ export function AppSidebar({ data, currentBoardId, onCollapse, onNavigate }: {
           {navLink(`/w/${wid}/mcp`, tr("MCP connections"), Cable, pathname === `/w/${wid}/mcp`)}
           {navLink(`/w/${wid}/settings`, tr("Settings"), Settings, pathname === `/w/${wid}/settings`)}
           {data.isAdmin && navLink(`/w/${wid}/audit`, tr("Audit log"), ScrollText, pathname === `/w/${wid}/audit`)}
+          {data.isSuperAdmin && navLink("/admin", tr("Schema stats"), ChartNoAxesColumn, false)}
           <InstallButton className="w-full" />
           <ThemeToggle />
           <LanguagePicker className="px-3 py-1" />

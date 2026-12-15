@@ -56,6 +56,7 @@ export const APP: Catalog = {
   "Comment on boards as you": ["In Ihrem Namen auf Boards kommentieren", "Comentar en los tableros en tu nombre"],
   "It acts as {name} ({email}). Only allow assistants you started connecting yourself. You can disconnect it any time on {page} in your workspace.": ["Er handelt als {name} ({email}). Lassen Sie nur Assistenten zu, deren Verbindung Sie selbst gestartet haben. Sie können ihn jederzeit unter {page} in Ihrem Workspace trennen.", "Actúa como {name} ({email}). Permite solo asistentes cuya conexión hayas iniciado tú. Puedes desconectarlo cuando quieras en {page} de tu espacio de trabajo."],
   "MCP connections": ["MCP-Verbindungen", "Conexiones MCP"],
+  "Schema stats": ["Schema-Statistiken", "Estadísticas de Schema"],
   "Members & invites": ["Mitglieder & Einladungen", "Miembros e invitaciones"],
   "Teams": ["Teams", "Equipos"],
   "Boards": ["Boards", "Tableros"],

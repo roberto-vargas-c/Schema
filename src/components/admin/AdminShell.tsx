@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { Activity, ArrowLeft, Building2, HardDrive, LayoutDashboard, Sparkles, Users, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeft, Building2, HardDrive, LayoutDashboard, ShieldCheck, Sparkles, Users, type LucideIcon } from "lucide-react";
 import { LogoMark } from "@/components/Logo";
 import { ADMIN_VIEWS, adminHref, type AdminView } from "@/lib/adminRange";
 
 const ICONS: Record<AdminView, LucideIcon> = {
-  overview: LayoutDashboard, people: Users, workspaces: Building2, features: Sparkles, storage: HardDrive, health: Activity,
+  overview: LayoutDashboard, people: Users, workspaces: Building2, features: Sparkles, storage: HardDrive, health: Activity, admins: ShieldCheck,
 };
 
 /**
