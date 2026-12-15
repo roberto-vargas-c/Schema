@@ -135,6 +135,42 @@ export function centerSquare(width: number, height: number): Tile {
 /** A picture found in the stock library: its id there, a preview to show, who made it and its page. */
 export type StockPicture = { id: number; title: string; preview: string; author: string; page: string };
 
+/**
+ * The phrases to ask the stock library for, the most exact first: the AI's whole phrase, then the same with fewer describing
+ * words in front of what it is ("exposed dark rubble stone wall texture" → "rubble stone wall texture" → "stone wall texture"),
+ * since the library answers a long phrase it can't match in full with nothing at all. The ending that says which kind of
+ * photo is wanted ("texture", "isolated on white") stays on; for an object the last try is its plain name.
+ */
+export function stockSearches(term: string): string[] {
+  const words = term.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const lower = words.map((w) => w.toLowerCase());
+  const ends = (...tail: string[]) => lower.length > tail.length && tail.every((w, i) => lower[lower.length - tail.length + i] === w);
+  const tail = ends("isolated", "on", "white") ? 3 : ends("texture") ? 1 : 0;
+  const core = words.slice(0, words.length - tail), end = words.slice(words.length - tail);
+  const out = [words.join(" ")];
+  for (const keep of [3, 2]) if (core.length > keep) out.push([...core.slice(-keep), ...end].join(" "));
+  if (tail === 3 && core.length >= 2) out.push(core.slice(-2).join(" "));
+  return [...new Set(out)].filter((q) => q.length >= 2);
+}
+
+/**
+ * The pictures in the stock library's answer to a search that can be shown: each needs an id and an https preview (`anyWeb`
+ * lets http through too, for a stand-in service in tests). The answer comes from outside, so nothing about it is taken for granted.
+ */
+export function stockPictures(answer: unknown, anyWeb = false): StockPicture[] {
+  const data = (answer as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return [];
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const web = anyWeb ? /^https?:\/\// : /^https:\/\//;
+  return data.flatMap((r: { id?: unknown; title?: unknown; url?: unknown; image?: { url?: unknown; source?: { url?: unknown } }; preview?: { url?: unknown }; author?: { name?: unknown } } | null) => {
+    const id = typeof r?.id === "string" && /^\d+$/.test(r.id) ? Number(r.id) : r?.id;
+    const preview = text(r?.image?.source?.url) || text(r?.image?.url) || text(r?.preview?.url);
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !web.test(preview)) return [];
+    const page = text(r?.url);
+    return [{ id, title: text(r?.title).slice(0, 120), preview, author: text(r?.author?.name).slice(0, 80), page: /^https:\/\//.test(page) ? page : "" }];
+  });
+}
+
 /** A stock product picture shows one object and little else: the whole frame is the object's box, its middle the point on it. */
 export const wholeFrame = (name: string): FoundObject =>
   ({ name, box: { x: 0.02, y: 0.02, width: 0.96, height: 0.96 }, point: { x: 0.5, y: 0.5 }, search: "" });
