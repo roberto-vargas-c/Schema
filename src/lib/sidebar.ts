@@ -3,12 +3,15 @@ import type { WorkspaceRole } from "@prisma/client";
 import { db } from "./db";
 import { atLeast, memberScope, visibleBoardsWhere, visibleFoldersWhere } from "./permissions";
 import { avatarUrl } from "./avatar";
+import { isSuperAdmin } from "./superAdmin";
 
 export type SidebarData = {
   workspace: { id: string; name: string };
   workspaces: { id: string; name: string }[];
   user: { name: string; color: string; avatar: string | null; role: string };
   isAdmin: boolean;
+  /** Runs Schema itself: the sidebar links to the hidden stats page at /admin. */
+  isSuperAdmin: boolean;
   folders: { id: string; name: string; starred: boolean }[];
   starredBoards: { id: string; title: string }[];
 };
@@ -16,7 +19,7 @@ export type SidebarData = {
 /** Everything the app sidebar shows: workspaces, projects (folders) and the viewer's starred boards and projects. */
 export async function loadSidebar(
   wid: string,
-  user: { id: string; name: string; color: string; avatarVersion: number },
+  user: { id: string; name: string; color: string; avatarVersion: number; email: string; emailVerifiedAt: Date | null },
   role: WorkspaceRole,
 ): Promise<SidebarData> {
   const isAdmin = atLeast(role, "ADMIN");
@@ -48,6 +51,7 @@ export async function loadSidebar(
     workspaces: memberships.map((m) => m.workspace),
     user: { name: user.name, color: user.color, avatar: avatarUrl(user) ?? null, role: role.toLowerCase() },
     isAdmin,
+    isSuperAdmin: isSuperAdmin(user),
     folders: folders.map((f) => ({ ...f, starred: starredFolders.has(f.id) })),
     starredBoards,
   };
