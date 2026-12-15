@@ -1984,6 +1984,7 @@ export const APP: Catalog = {
   "Stock pictures need Magnific. Connect your Magnific account in the AI render panel.": ["Stockfotos benötigen Magnific. Verbinden Sie Ihr Magnific-Konto im Bereich „KI-Rendering“.", "Las fotos de stock necesitan Magnific. Conecta tu cuenta de Magnific en el panel de Render con IA."],
   "This stock picture needs a Magnific plan the account doesn't have. Try another one.": ["Dieses Stockfoto erfordert einen Magnific-Tarif, den das Konto nicht hat. Versuchen Sie ein anderes.", "Esta foto de stock requiere un plan de Magnific que la cuenta no tiene. Prueba con otra."],
   "The Magnific account has reached its stock download limit. Try again later.": ["Das Magnific-Konto hat sein Download-Limit für Stockfotos erreicht. Versuchen Sie es später erneut.", "La cuenta de Magnific ha alcanzado su límite de descargas de stock. Inténtalo más tarde."],
+  "Magnific's stock library gave an answer that couldn't be read. Try again.": ["Die Antwort der Stockbibliothek von Magnific war nicht lesbar. Versuchen Sie es erneut.", "No se ha podido leer la respuesta de la biblioteca de stock de Magnific. Inténtalo de nuevo."],
   "Magnific didn't hand over that stock picture. Try another one.": ["Magnific hat dieses Stockfoto nicht geliefert. Versuchen Sie ein anderes.", "Magnific no ha entregado esa foto de stock. Prueba con otra."],
   // HTML embeds
   "Claude artifact": ["Claude-Artefakt", "Artefacto de Claude"],
