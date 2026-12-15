@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Copy, CornerUpLeft, ImageIcon, Pipette, Plus, X } from "lucide-react";
-import { extractPalette, hexText, rgbOf, rgbText, swatchStrip, type PaletteColor } from "@/lib/board/palette";
+import { extractPalette, hexText, PALETTE_STYLES, rgbOf, rgbText, swatchStrip, type PaletteColor, type PaletteStyle } from "@/lib/board/palette";
 import { sourcePicture } from "@/lib/board/extract";
 import { newId, type BoardElement, type ImageElement } from "@/lib/board/types";
 import { loadImage } from "../imageCache";
@@ -37,13 +37,36 @@ async function picturePixels(el: ImageElement, ctx: PluginContext): Promise<Uint
   try { return draw(bmp, 0, 0, bmp.width, bmp.height); } finally { bmp.close(); }
 }
 
-/** A color chip: a click copies its HEX; its RGB line copies the RGB. */
-function Chip({ hex, onCopy, onRemove, small }: { hex: string; onCopy: (text: string) => void; onRemove?: () => void; small?: boolean }) {
+/** The ways a palette can be drawn from a picture, as the panel names them, and what each gives. */
+const STYLE_NAME: Record<PaletteStyle, () => string> = { main: () => tr("Main colors"), accents: () => tr("With accents"), vibrant: () => tr("Vibrant") };
+const STYLE_HINT: Record<PaletteStyle, () => string> = {
+  main: () => tr("The picture's main colors, most used first. Tap a color to copy its HEX."),
+  accents: () => tr("The main colors, then the accents they miss, such as green cabinets in a beige kitchen. Tap a color to copy its HEX."),
+  vibrant: () => tr("The picture's most colorful colors, the strongest first. Tap a color to copy its HEX."),
+};
+const STYLE_KEY = "schema:palette-style";
+
+/** How palettes are drawn from pictures, as last picked in this browser; with accents until then. */
+function usePaletteStyle() {
+  const [style, setStyle] = useState<PaletteStyle>("accents");
+  useEffect(() => {
+    try { const v = localStorage.getItem(STYLE_KEY); if (v && (PALETTE_STYLES as string[]).includes(v)) setStyle(v as PaletteStyle); } catch { /* private mode */ }
+  }, []);
+  return [style, (v: PaletteStyle) => { setStyle(v); try { localStorage.setItem(STYLE_KEY, v); } catch { /* private mode */ } }] as const;
+}
+
+/** A color chip: a click copies its HEX; its RGB line copies the RGB. An accent is marked with a small dot. */
+function Chip({ hex, onCopy, onRemove, small, accent }: { hex: string; onCopy: (text: string) => void; onRemove?: () => void; small?: boolean; accent?: boolean }) {
   const rgb = rgbOf(hex) ?? [0, 0, 0];
   return (
     <div className="group relative min-w-0">
       <button className={`block w-full rounded-md border border-slate-200 ${small ? "h-8" : "h-12"}`} style={{ background: hex }}
         title={tr("Copy {v0}", { v0: hexText(hex) })} aria-label={tr("Copy {v0}", { v0: hexText(hex) })} onClick={() => onCopy(hexText(hex))} />
+      {accent && (
+        <span className="pointer-events-none absolute left-1 top-1 rounded bg-white/85 px-1 text-[9px] font-medium uppercase leading-[14px] tracking-wide text-slate-600 shadow-sm">
+          {tr("Accent")}
+        </span>
+      )}
       {!small && (<>
         <button className="mt-0.5 block w-full truncate text-left font-mono text-[10.5px] leading-tight text-slate-700 hover:text-brand-700"
           title={tr("Copy {v0}", { v0: hexText(hex) })} onClick={() => onCopy(hexText(hex))}>{hexText(hex)}</button>
@@ -92,6 +115,7 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
   const last = !ctx.selected.length && lastId ? ctx.elements.find((e) => e.id === lastId && e.type === "image") : null;
   const found = current ?? ((last as ImageElement | undefined) ?? null);
   const [count, setCount] = useState(6);
+  const [style, setStyle] = usePaletteStyle();
   const [palette, setPalette] = useState<{ of: string; colors: PaletteColor[] } | null>(null);
   const [reading, setReading] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -101,7 +125,7 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
 
   const copy = async (text: string, what = text) => { ctx.toast(await copyText(text) ? tr("Copied {what}", { what }) : tr("Couldn't copy: the browser refused")); };
 
-  // Read the selected picture's colors when it is selected, and again when the count changes.
+  // Read the selected picture's colors when it is selected, and again when the count or the style changes.
   const src = image?.src, crop = JSON.stringify(image?.crop ?? null);
   useEffect(() => {
     if (!image) return;
@@ -109,13 +133,13 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
     setReading(true);
     picturePixels(image, ctx).then((px) => {
       if (!live) return;
-      setPalette(px ? { of: image.id, colors: extractPalette(px, count) } : null);
+      setPalette(px ? { of: image.id, colors: extractPalette(px, count, style) } : null);
       if (!px) ctx.toast(tr("Couldn't read that picture's colors"));
     }).catch(() => { if (live) { setPalette(null); ctx.toast(tr("Couldn't read that picture's colors")); } })
       .finally(() => { if (live) setReading(false); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [image?.id, src, crop, count]);
+  }, [image?.id, src, crop, count, style]);
   const shown = image && palette?.of === image.id ? palette.colors : null;
 
   // The palette goes right under its picture, as wide as the picture, in the board's own size; a strip, selected.
@@ -161,9 +185,15 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
       )}
       {tab !== "colors" && <PictureFinds ctx={ctx} image={found} tab={tab} status={ai} />}
       {tab === "colors" && (<>
-      <Section title={tr("From a picture")} hint={image ? tr("The picture's main colors, most used first. Tap a color to copy its HEX.") : tr("Select a picture on the board to see its main colors.")}>
+      <Section title={tr("From a picture")} hint={image ? STYLE_HINT[style]() : tr("Select a picture on the board to see its main colors.")}>
         {image ? (
           <>
+            <div className="flex rounded-lg bg-slate-100 p-0.5" role="radiogroup" aria-label={tr("Which colors to take")}>
+              {PALETTE_STYLES.map((id) => (
+                <button key={id} role="radio" aria-checked={style === id} onClick={() => setStyle(id)}
+                  className={`flex-1 rounded-md px-1.5 py-1 text-[11px] font-medium ${style === id ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{STYLE_NAME[id]()}</button>
+              ))}
+            </div>
             <label className="flex items-center gap-2 text-xs text-slate-500">
               <span className="shrink-0">{tr("Colors")}</span>
               <input type="range" min={5} max={8} step={1} value={count} className="flex-1" aria-label={tr("How many colors")}
@@ -173,12 +203,15 @@ export function SwatchesPanel({ ctx, onClose }: { ctx: PluginContext; onClose: (
             {shown ? (
               <>
                 <div className="flex h-3 overflow-hidden rounded-full border border-slate-200" aria-hidden>
-                  {shown.map((c) => <span key={c.hex} style={{ background: c.hex, flex: c.share }} />)}
+                  {shown.map((c) => <span key={c.hex} style={{ background: c.hex, flex: c.share / shown.reduce((s, x) => s + x.share, 0) }} />)}
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {shown.map((c) => <Chip key={c.hex} hex={c.hex} onCopy={copy} />)}
+                  {shown.map((c) => <Chip key={c.hex} hex={c.hex} accent={c.accent} onCopy={copy} />)}
                 </div>
-                {shown.length < count && <p className="text-[11px] text-slate-400">{tr("This picture has only {length} clearly different colors.", { length: shown.length })}</p>}
+                {style === "accents" && !shown.some((c) => c.accent) && <p className="text-[11px] text-slate-400">{tr("No accents stand out from the main colors in this picture.")}</p>}
+                {shown.length < count && <p className="text-[11px] text-slate-400">{style === "vibrant"
+                  ? tr("This picture has only {length} vivid colors.", { length: shown.length })
+                  : tr("This picture has only {length} clearly different colors.", { length: shown.length })}</p>}
                 <button className="btn-primary w-full" disabled={reading} onClick={addPalette}><Plus size={15} />{" "}{tr("Add palette under the picture")}</button>
               </>
             ) : <p className="text-xs text-slate-400">{reading ? tr("Reading the colors…") : tr("No colors found.")}</p>}
