@@ -17,16 +17,19 @@ export const EMBED_PREVIEW_KEY = "preview";
 export const MAX_RUNNING_EMBEDS = 6;
 /** Height of the title strip drawn over an embed on the board. */
 export const EMBED_HEADER = 34;
-/** Room kept at the right of the title strip for the Stop button of a running embed. */
-export const EMBED_STOP_ROOM = 60;
+/** Room kept at the right of the title strip for a running embed's buttons: take a picture, full screen, stop. */
+export const EMBED_STOP_ROOM = 116;
 
-/** What our own pages may do in their frame: run scripts and handle their own forms. Nothing else. */
-export const HTML_SANDBOX = "allow-scripts allow-forms";
+/**
+ * What our own pages may do in their frame: run scripts, handle their own forms, and hold the pointer after a click (how
+ * a 3D scene is walked through; Esc always gives it back). Nothing else.
+ */
+export const HTML_SANDBOX = "allow-scripts allow-forms allow-pointer-lock";
 /**
  * Another site's page (a Claude artifact, a prototype…) keeps its own origin, or most pages would break; that origin is
  * theirs, not ours. It still can't navigate the board away or open dialogs.
  */
-export const PAGE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-presentation";
+export const PAGE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-presentation allow-pointer-lock";
 
 /** CDNs a page may load scripts, styles and fonts from. Everything else on the network is closed, `fetch` included. */
 const SCRIPT_CDNS = "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh";
@@ -128,11 +131,22 @@ function unstamped(html: string): string {
  */
 export const THEME_HOOK = `<script>(function(){function t(v){if(v==="dark"||v==="light")document.documentElement.style.colorScheme=v}t((location.hash.match(/theme=(dark|light)/)||[])[1]);addEventListener("message",function(e){if(e.data&&e.data.type==="schema:theme")t(e.data.theme)})})()</script>\n`;
 
-/** The page as it runs: a whole page (see asPage) with the theme hook after its doctype. */
+/**
+ * A few more lines for pages that draw on a canvas (a 3D scene, a chart), so the board can put a picture of what the page
+ * shows next to it. The page tells the board when it starts drawing (and whether in 3D), and answers a request from the
+ * board with a JPEG of its largest canvas. A 3D canvas is asked to keep its last frame, or the picture would be empty.
+ * Nothing but the page's own drawing goes out, and only to the board that frames it.
+ */
+export const VIEW_HOOK = `<script>(function(){var P=HTMLCanvasElement.prototype,g=P.getContext,told=0;function tell(gl){var v=gl?2:1;if(v>told){told=v;try{parent.postMessage({type:"schema:view",gl:gl},"*")}catch(e){}}}P.getContext=function(t,a){var gl=/webgl/.test(t);if(gl)a=Object.assign({},a,{preserveDrawingBuffer:true});var c=g.call(this,t,a);if(c)tell(gl);return c};function paper(el){for(;el&&el.nodeType===1;el=el.parentNode){var b=getComputedStyle(el).backgroundColor;if(b&&b!=="transparent"&&!/,\\s*0\\)$/.test(b))return b}return "#ffffff"}addEventListener("message",function(e){if(e.source!==parent||!e.data||e.data.type!=="schema:shot")return;var out={type:"schema:shot-result",n:e.data.n,url:null};try{var best=null,area=0,all=document.querySelectorAll("canvas");for(var i=0;i<all.length;i++){var r=all[i].getBoundingClientRect(),s=r.width*r.height;if(s>area&&all[i].width&&all[i].height){area=s;best=all[i]}}if(best){var k=Math.min(1,2400/Math.max(best.width,best.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(best.width*k));c.height=Math.max(1,Math.round(best.height*k));var x=g.call(c,"2d");x.fillStyle=paper(best);x.fillRect(0,0,c.width,c.height);x.drawImage(best,0,0,c.width,c.height);out.url=c.toDataURL("image/jpeg",0.92)}}catch(err){}parent.postMessage(out,"*")})})()</script>\n`;
+
+/** The lines the server puts in: stripped before the code is shown, and before they are put in again. */
+const withoutHooks = (page: string) => page.replace(THEME_HOOK, "").replace(VIEW_HOOK, "");
+
+/** The page as it runs: a whole page (see asPage) with the hooks after its doctype. */
 export function runnable(html: string): string {
-  const page = asPage(html).replace(THEME_HOOK, "");
+  const page = withoutHooks(asPage(html));
   const doctype = page.match(/^<!doctype[^>]*>\s*/i)?.[0] ?? "";
-  return `${doctype || "<!doctype html>\n"}${THEME_HOOK}${page.slice(doctype.length)}`;
+  return `${doctype || "<!doctype html>\n"}${THEME_HOOK}${VIEW_HOOK}${page.slice(doctype.length)}`;
 }
 
 /** The file to store: the stamp, then the page. */
@@ -151,7 +165,7 @@ export function readStamp(file: string): { stamp: EmbedStamp | null; html: strin
     const j = JSON.parse(m[1]) as { by?: { id?: unknown; name?: unknown }; at?: unknown };
     if (typeof j.by?.name !== "string" || typeof j.at !== "string") return { stamp: null, html: file };
     // The code as the person wrote it: without the hook the server put in.
-    return { stamp: { by: { id: typeof j.by.id === "string" ? j.by.id : null, name: j.by.name }, at: j.at }, html: file.slice(m[0].length).replace(THEME_HOOK, "") };
+    return { stamp: { by: { id: typeof j.by.id === "string" ? j.by.id : null, name: j.by.name }, at: j.at }, html: withoutHooks(file.slice(m[0].length)) };
   } catch {
     return { stamp: null, html: file };
   }

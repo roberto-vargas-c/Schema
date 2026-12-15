@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Code2, Play, ShieldCheck, Square } from "lucide-react";
+import { Camera, Check, Code2, Maximize2, Minimize2, Play, ShieldCheck, Square, X } from "lucide-react";
 import type { BoardElement, EmbedElement } from "@/lib/board/types";
 import { EMBED_HEADER, EMBED_STOP_ROOM, HTML_SANDBOX, PAGE_SANDBOX, embedSrc, safeFrameUrl } from "@/lib/board/htmlEmbed";
 import { cssNum } from "./geometry";
@@ -42,7 +42,7 @@ export function EmbedFrame({ el, origin, dark, className }: { el: EmbedElement; 
  * panning, zooming and dragging over it keep working.
  */
 export function HtmlEmbeds({
-  embeds, runs, origin, dark, meId, selection, interactive, onCode,
+  embeds, runs, origin, dark, meId, selection, interactive, onCode, onShot,
 }: {
   embeds: EmbedElement[]; runs: EmbedRuns; origin: string; dark: boolean; meId: string | null;
   /** Selected item ids, and every item (for frames): what is being dragged hides its frame until it is put down. */
@@ -50,9 +50,88 @@ export function HtmlEmbeds({
   /** False while a drawing tool is picked: clicks then draw, and don't reach into embeds. */
   interactive: boolean;
   onCode: (el: EmbedElement) => void;
+  /** Puts a picture of what an embed shows on the board, next to it (editors). Without it there is no camera button. */
+  onShot?: (el: EmbedElement, picture: Blob, size: { width: number; height: number }) => Promise<void>;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  // Which running pages draw on a canvas, as they told us themselves (by run token): those can have their picture taken.
+  const [views, setViews] = useState<Map<string, { gl: boolean }>>(new Map());
+  const [shooting, setShooting] = useState<{ id: string; state: "busy" | "done" } | null>(null);
+  const shotN = useRef(0);
+  const frameOf = (id: string) => rootRef.current?.querySelector<HTMLIFrameElement>(`[data-embed="${CSS.escape(id)}"] iframe`) ?? null;
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; gl?: unknown } | null;
+      if (!d || d.type !== "schema:view" || !e.source) return;
+      for (const frame of rootRef.current?.querySelectorAll<HTMLIFrameElement>("[data-embed] iframe") ?? []) {
+        if (frame.contentWindow !== e.source) continue;
+        const id = frame.closest<HTMLElement>("[data-embed]")?.dataset.embed;
+        const el = live.current.embeds.find((x) => x.id === id);
+        const token = el?.html?.key ? runToken(el) : null;
+        if (token) setViews((cur) => (cur.get(token)?.gl || (cur.has(token) && !d.gl) ? cur : new Map(cur).set(token, { gl: d.gl === true })));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  /** Asks the page for a picture of its canvas (see VIEW_HOOK) and hands it on as an ordinary JPEG. */
+  const shoot = async (el: EmbedElement) => {
+    const win = frameOf(el.id)?.contentWindow;
+    if (!win || !onShot || shooting?.state === "busy") return;
+    setShooting({ id: el.id, state: "busy" });
+    try {
+      const n = ++shotN.current;
+      const url = await new Promise<string | null>((resolve) => {
+        const done = (v: string | null) => { window.removeEventListener("message", onMessage); clearTimeout(timer); resolve(v); };
+        const onMessage = (e: MessageEvent) => {
+          const d = e.data as { type?: unknown; n?: unknown; url?: unknown } | null;
+          if (e.source !== win || !d || d.type !== "schema:shot-result" || d.n !== n) return;
+          done(typeof d.url === "string" && d.url.startsWith("data:image/jpeg;base64,") && d.url.length < 24e6 ? d.url : null);
+        };
+        const timer = setTimeout(() => done(null), 5000);
+        window.addEventListener("message", onMessage);
+        win.postMessage({ type: "schema:shot", n }, "*");
+      });
+      if (!url) throw new Error("no picture");
+      // What came from the page is drawn again here, so what goes on the board is a picture and nothing else.
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext("2d")!.drawImage(img, 0, 0);
+      const blob = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.92));
+      if (!blob) throw new Error("no picture");
+      await onShot(el, blob, { width: c.width, height: c.height });
+      setShooting({ id: el.id, state: "done" });
+      setTimeout(() => setShooting((s) => (s?.id === el.id && s.state === "done" ? null : s)), 1600);
+    } catch {
+      setShooting(null);
+    }
+  };
+
+  // Full screen: what happens there stays there (the board must not pan, zoom or pick items behind it), and Esc leaves.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const inFull = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-embed-full]");
+    const stop = (e: Event) => { if (inFull(e)) e.stopPropagation(); };
+    const wheel = (e: WheelEvent) => { if (inFull(e)) { e.stopPropagation(); if (e.ctrlKey) e.preventDefault(); } };
+    const types = ["pointermove", "mousedown", "touchstart", "touchmove", "dblclick", "gesturestart", "gesturechange", "contextmenu"];
+    types.forEach((t) => root.addEventListener(t, stop));
+    root.addEventListener("wheel", wheel, { passive: false });
+    return () => { types.forEach((t) => root.removeEventListener(t, stop)); root.removeEventListener("wheel", wheel); };
+  }, []);
+  const fullId = runs.full, setFull = runs.setFull;
+  useEffect(() => {
+    if (!fullId) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setFull(null); } };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [fullId, setFull]);
   const live = useRef({ embeds, runs, interactive });
   live.current = { embeds, runs, interactive };
 
@@ -120,26 +199,70 @@ export function HtmlEmbeds({
         if (el.privateOwner && el.privateOwner !== meId) return null;
         if (!runToken(el)) return null;
         const w = Math.max(0, el.width - 2), h = Math.max(0, el.height - EMBED_HEADER - 1);
-        if (w < 80 || h < 24) return null;
         const running = runs.isRunning(el), active = running && runs.active === el.id;
+        const full = running && runs.full === el.id;
+        if (!full && (w < 80 || h < 24)) return null;
+        const view = running && el.html?.key ? views.get(runToken(el)!) : undefined;
+        const shot = shooting?.id === el.id ? shooting.state : null;
+        const camera = !!view && !!onShot;
+        const tools = el.width >= 200;
+        const tool = "pointer-events-auto absolute flex h-[22px] w-[24px] items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50";
+        const bar = "flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50 max-sm:h-9";
+        const shotTitle = tr("Put a picture of this view on the board, next to the embed");
+        // In place the box sits on its item and follows the board; full screen it takes the window. The frame stays the
+        // same element either way, so the page isn't loaded again and a 3D scene keeps the view it had.
         return (
-          <div key={el.id} className="pointer-events-none absolute left-0 top-0 z-[3]" data-embed={el.id}
-            style={{
+          <div key={el.id} data-embed={el.id} {...(full ? { "data-embed-full": "", "data-own-gestures": "" } : {})}
+            className={full ? "pointer-events-auto fixed inset-0 z-50 flex flex-col items-center bg-slate-900/70 sm:p-6" : "pointer-events-none absolute left-0 top-0 z-[3]"}
+            onClick={full ? (e) => { if (e.target === e.currentTarget) runs.setFull(null); } : undefined}
+            style={full ? { colorScheme: dark ? "dark" : "light" } : {
               transformOrigin: "0 0", opacity: el.opacity ?? 1, visibility: moving(el) ? "hidden" : undefined,
               transform: `translate(calc(${cssNum(el.x)}px * var(--cam-s) + var(--cam-x)), calc(${cssNum(el.y)}px * var(--cam-s) + var(--cam-y))) scale(var(--cam-s)) rotate(${cssNum(el.rotation || 0)}deg)`,
             }}>
-            <div className={`absolute overflow-hidden rounded-b-[9px] ${active ? "pointer-events-auto ring-2 ring-brand-500" : ""}`}
-              style={{ left: 1, top: EMBED_HEADER, width: w, height: h }}>
+            {full && (
+              <div key="bar" className="flex h-12 w-full max-w-7xl shrink-0 items-center gap-1 border-b border-slate-200 bg-white pl-3 pr-1.5 pt-[env(safe-area-inset-top)] max-sm:h-[calc(3rem+env(safe-area-inset-top))] sm:rounded-t-xl">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-slate-800">{el.title || (el.html ? tr("HTML embed") : hostOf(el.url))}</div>
+                  <div className="truncate text-[11px] leading-tight text-slate-500">{view?.gl ? tr("3D scene") : el.html ? tr("Interactive embed") : tr("Live page from {site}", { site: hostOf(el.url) })}</div>
+                </div>
+                {camera && (
+                  <button className={bar} disabled={shot === "busy"} data-embed-shot title={shotTitle} aria-label={tr("Take picture")} onClick={() => { void shoot(el); }}>
+                    {shot === "done" ? <Check size={16} /> : <Camera size={16} />}
+                    <span className="max-sm:hidden">{shot === "done" ? tr("Added") : tr("Take picture")}</span>
+                  </button>
+                )}
+                <button className={`${bar} w-8 px-0 max-sm:w-9`} title={tr("Back to the board")} aria-label={tr("Back to the board")} onClick={() => runs.setFull(null)}><Minimize2 size={16} /></button>
+                <button className={`${bar} w-8 px-0 max-sm:w-9`} title={tr("Close")} aria-label={tr("Close")} onClick={() => runs.setFull(null)}><X size={16} /></button>
+              </div>
+            )}
+            <div key="body" className={full
+              ? "min-h-0 w-full max-w-7xl flex-1 overflow-hidden bg-white sm:max-h-[53rem] sm:rounded-b-xl sm:shadow-2xl"
+              : `absolute overflow-hidden rounded-b-[9px] ${active ? "pointer-events-auto ring-2 ring-brand-500" : ""}`}
+              style={full ? undefined : { left: 1, top: EMBED_HEADER, width: w, height: h }}>
               {running
                 ? <EmbedFrame el={el} origin={origin} dark={dark} className="h-full w-full" />
                 : <RunPrompt el={el} origin={origin} small={h < 150 || w < 240} onRun={() => runs.run(el)} onCode={el.html ? () => onCode(el) : undefined} />}
             </div>
-            {running && (
-              <button className="pointer-events-auto absolute flex h-[22px] w-[52px] items-center justify-center gap-1 rounded-md text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                style={{ left: el.width - EMBED_STOP_ROOM, top: (EMBED_HEADER - 22) / 2 }} title={tr("Stop this embed")} aria-label={tr("Stop this embed")}
-                onClick={() => runs.stop(el.id)}>
-                <Square size={10} fill="currentColor" /> {tr("Stop")}
-              </button>
+            {running && !full && (
+              <div key="tools">
+                {tools && camera && (
+                  <button className={tool} disabled={shot === "busy"} data-embed-shot style={{ left: el.width - EMBED_STOP_ROOM, top: (EMBED_HEADER - 22) / 2 }}
+                    title={shotTitle} aria-label={tr("Take picture")} onClick={() => { void shoot(el); }}>
+                    {shot === "done" ? <Check size={13} /> : <Camera size={13} />}
+                  </button>
+                )}
+                {tools && (
+                  <button className={tool} data-embed-expand style={{ left: el.width - EMBED_STOP_ROOM + 28, top: (EMBED_HEADER - 22) / 2 }}
+                    title={tr("Full screen")} aria-label={tr("Full screen")} onClick={() => runs.setFull(el.id)}>
+                    <Maximize2 size={13} />
+                  </button>
+                )}
+                <button className="pointer-events-auto absolute flex h-[22px] w-[52px] items-center justify-center gap-1 rounded-md text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  style={{ left: el.width - 60, top: (EMBED_HEADER - 22) / 2 }} title={tr("Stop this embed")} aria-label={tr("Stop this embed")}
+                  onClick={() => runs.stop(el.id)}>
+                  <Square size={10} fill="currentColor" /> {tr("Stop")}
+                </button>
+              </div>
             )}
           </div>
         );

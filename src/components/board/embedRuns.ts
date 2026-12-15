@@ -45,6 +45,9 @@ export type EmbedRuns = {
   run: (el: EmbedElement) => void;
   stop: (id: string) => void;
   setActive: (id: string | null) => void;
+  /** The running embed that takes the whole screen, to explore it (a 3D scene, a big page); the board waits behind it. */
+  full: string | null;
+  setFull: (id: string | null) => void;
   /** Lets it run from now on without starting it here (what the person just added or changed). */
   allow: (el: EmbedElement) => void;
 };
@@ -54,6 +57,7 @@ export function useEmbedRuns(embeds: EmbedElement[]): EmbedRuns {
   // Item id → the token it was started as, oldest first.
   const [running, setRunning] = useState<Map<string, string>>(new Map());
   const [active, setActive] = useState<string | null>(null);
+  const [full, setFullId] = useState<string | null>(null);
   const stopped = useRef(new Set<string>());
   const allowed = useRef<Set<string> | null>(null);
 
@@ -84,11 +88,14 @@ export function useEmbedRuns(embeds: EmbedElement[]): EmbedRuns {
   }, [tokens]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (active && !running.has(active)) setActive(null); }, [active, running]);
+  useEffect(() => { if (full && !running.has(full)) setFullId(null); }, [full, running]);
 
   return useMemo(() => ({
     isRunning: (el) => { const t = runToken(el); return !!t && running.get(el.id) === t; },
     active,
     setActive,
+    full,
+    setFull: (id) => { setFullId(id); if (id) setActive(id); },
     allow: (el) => {
       const token = runToken(el);
       if (!token) return;
@@ -117,7 +124,7 @@ export function useEmbedRuns(embeds: EmbedElement[]): EmbedRuns {
       });
       setActive((a) => (a === id ? null : a));
     },
-  }), [running, active, start]);
+  }), [running, active, full, start]);
 }
 
 // ── The stored page: its code, and who saved it ─────────────────────────────

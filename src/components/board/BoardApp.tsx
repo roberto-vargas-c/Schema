@@ -12,6 +12,7 @@ import { HtmlEmbedDialog, type EmbedDialogTab, type EmbedDraft } from "./HtmlEmb
 import { HtmlEmbeds } from "./HtmlEmbeds";
 import { loadEmbedFile, useEmbedRuns } from "./embedRuns";
 import { EMBED_HEADER, liveUrlFor, looksLikeHtmlPage } from "@/lib/board/htmlEmbed";
+import { looksLikeReactArtifact } from "@/lib/board/claudeArtifact";
 import { runsOnBoard } from "@/lib/board/types";
 import { GoogleEmbeds } from "./GoogleEmbeds";
 import { BOARD_LINK_SIZE, boardLinkPath, boardRefFromUrl, boardRefOf, isBoardId, type BoardRef } from "@/lib/board/boardLinks";
@@ -1086,11 +1087,14 @@ export function BoardApp(p: BoardAppProps) {
     }
   };
   /** Puts a picture taken inside a model's viewer on the board: right of the model, as tall as it, and selected. */
-  const addModelShot = async (model: ModelElement, picture: Blob, size: { width: number; height: number }) => {
+  const addModelShot = async (model: ModelElement | EmbedElement, picture: Blob, size: { width: number; height: number }) => {
     try {
-      const src = await uploadBlob(picture, `${(model.name || "model").replace(/\.[^.]+$/, "")}-view.jpg`);
-      const cur = (api.get(model.id) as ModelElement | undefined) ?? model;
-      const height = cur.height, width = height * (size.width / Math.max(1, size.height));
+      const embed = model.type === "embed";
+      const name = (embed ? (model as EmbedElement).title : (model as ModelElement).name) || (embed ? "embed" : "model");
+      const src = await uploadBlob(picture, `${name.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]+/g, " ").trim() || "view"}-view.jpg`);
+      const cur = (api.get(model.id) as ModelElement | EmbedElement | undefined) ?? model;
+      // An embed's picture is as tall as the page under its title strip.
+      const height = embed ? Math.max(40, cur.height - EMBED_HEADER) : cur.height, width = height * (size.width / Math.max(1, size.height));
       // Right of the model, in the first free spot: past the pictures already taken of it and anything else in that row.
       const others = elementsRef.current.filter((e) => e.id !== cur.id && e.type !== "frame" && e.type !== "connector");
       let x = cur.x + cur.width + 32;
@@ -1100,11 +1104,11 @@ export function BoardApp(p: BoardAppProps) {
           if (e.x < x + width && e.x + e.width > x && e.y < cur.y + height && e.y + e.height > cur.y) { x = e.x + e.width + 32; moved = true; }
         }
       }
-      const el = makeElement("image", x, cur.y, { width, height, fill: "transparent", stroke: "transparent", meta: { shot: true, shotOf: cur.id } }) as ImageElement;
+      const el = makeElement("image", x, embed ? cur.y + EMBED_HEADER : cur.y, { width, height, fill: "transparent", stroke: "transparent", meta: { shot: true, shotOf: cur.id } }) as ImageElement;
       el.src = src;
       api.add([el]);
       setSelection([el.id]);
-      setToast(tr("Picture added next to the model"));
+      setToast(model.type === "embed" ? tr("Picture added next to the embed") : tr("Picture added next to the model"));
     } catch (e) {
       setError(tr("Couldn't add the picture: {reason}", { reason: e instanceof Error ? e.message : tr("it failed") }));
       throw e;
@@ -1919,6 +1923,8 @@ export function BoardApp(p: BoardAppProps) {
       if (looksLikeUrl(text) || liveUrlFor(text)) { e.preventDefault(); addEmbed(text); return; }
       // A whole page of HTML: it opens in the embed dialog, next to its preview, rather than landing as a wall of notes.
       if (looksLikeHtmlPage(text)) { e.preventDefault(); setEmbedDialog({ tab: "html", draft: { title: "", html: text } }); return; }
+      // The code of a Claude artifact written as a React component (often a 3D scene): the dialog puts a page around it.
+      if (looksLikeReactArtifact(text)) { e.preventDefault(); setEmbedDialog({ tab: "html", draft: { title: "", html: text } }); return; }
       const imgs = clip ? [] : htmlImageSources(html);
       const notes = pastedNotes(text, html);
       if (!imgs.length && !notes.length) return;
@@ -2315,7 +2321,8 @@ export function BoardApp(p: BoardAppProps) {
         onSnip={(rect) => { void genFlow.snip(rect); }}
         overlay={<>
           <HtmlEmbeds embeds={runEmbeds} runs={embedRuns} origin={embedOrigin} dark={dark} meId={p.user?.id ?? null}
-            selection={{ ids: selection, all: elements }} interactive={tool === "select"} onCode={openEmbedCode} />
+            selection={{ ids: selection, all: elements }} interactive={tool === "select"} onCode={openEmbedCode}
+            onShot={canEdit && !preview ? (el, picture, size) => addModelShot(el, picture, size) : undefined} />
           {dropFolder && (
             // The folder the files would go into.
             <div className="drop-folder pointer-events-none absolute z-[4]"
@@ -2666,6 +2673,7 @@ export function BoardApp(p: BoardAppProps) {
         embed={selectedRunEmbed ? {
           running: embedRuns.isRunning(selectedRunEmbed),
           onRun: () => embedRuns.run(selectedRunEmbed), onStop: () => embedRuns.stop(selectedRunEmbed.id),
+          onFull: () => embedRuns.setFull(selectedRunEmbed.id),
           onCode: selectedRunEmbed.html ? () => { void openEmbedCode(selectedRunEmbed); } : undefined,
         } : undefined}
         google={selectedGoogle}

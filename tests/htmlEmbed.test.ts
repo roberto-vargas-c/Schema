@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  THEME_HOOK, asPage, embedCsp, embedHeaders, embedKeyOf, htmlTitle, liveUrlFor, looksLikeHtmlPage, onEmbedHost, readStamp,
+  THEME_HOOK, VIEW_HOOK, asPage, embedCsp, embedHeaders, embedKeyOf, htmlTitle, liveUrlFor, looksLikeHtmlPage, onEmbedHost, readStamp,
   runnable, safeFrameUrl, stampEmbed,
 } from "../src/lib/board/htmlEmbed";
 
@@ -14,7 +14,7 @@ test("the policy shuts the page in", () => {
   assert.match(csp, /connect-src 'none'/);
   assert.match(csp, /form-action 'none'/);
   assert.match(csp, /frame-ancestors https:\/\/schematrace\.app(;|$)/);
-  assert.match(csp, /sandbox allow-scripts allow-forms$/);
+  assert.match(csp, /sandbox allow-scripts allow-forms allow-pointer-lock$/);
   assert.doesNotMatch(csp, /allow-same-origin|allow-top-navigation|allow-popups/);
   assert.match(embedCsp([undefined, "not a url"]), /frame-ancestors 'self'/);
   assert.equal(embedHeaders(["https://schematrace.app"])["x-content-type-options"], "nosniff");
@@ -76,4 +76,18 @@ test("telling a page from a note, and naming it", () => {
   assert.equal(htmlTitle("<title> Sun &amp; shade </title>"), "Sun & shade");
   assert.equal(htmlTitle("<h1>Stairs <em>v2</em></h1>"), "Stairs v2");
   assert.equal(htmlTitle("<p>x</p>"), null);
+});
+
+test("a saved page can hand the board a picture of its canvas, and the code view shows neither hook", () => {
+  const file = stampEmbed("<!doctype html><canvas></canvas>", stamp);
+  assert.ok(file.endsWith(`<!doctype html>${THEME_HOOK}${VIEW_HOOK}<canvas></canvas>`));
+  assert.match(VIEW_HOOK, /preserveDrawingBuffer:true/);
+  // Only the board that frames the page is answered.
+  assert.match(VIEW_HOOK, /e\.source!==parent/);
+  assert.equal(readStamp(file).html, "<!doctype html><canvas></canvas>");
+  // Saving what was read gives the same file: the hooks are not stacked.
+  assert.equal(stampEmbed(readStamp(file).html, stamp), file);
+  assert.equal(runnable(runnable("<p>x</p>")), runnable("<p>x</p>"));
+  // A page saved before there was a view hook still reads clean.
+  assert.equal(readStamp(file.replace(VIEW_HOOK, "")).html, "<!doctype html><canvas></canvas>");
 });
