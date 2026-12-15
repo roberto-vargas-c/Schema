@@ -45,20 +45,15 @@ function edgePoint(r: Rect, toward: { x: number; y: number }, gap = 6) {
   return { x: c.x + dx * Math.min(t, 1), y: c.y + dy * Math.min(t, 1) };
 }
 
-/** Where an end sits on its own: the connection point it was dropped on, or the element's center, or its free point. */
-function endAnchor(end: ConnectorEnd, el: BoardElement | undefined) {
+/** Where an end sits on its own: the connection point it uses, or the element's center, or its free point. */
+function endAnchor(end: ConnectorEnd, el: BoardElement | undefined, side: ConnectorSide | undefined = end.side) {
   if (!el) return { x: end.x, y: end.y };
-  return end.side ? sidePoint(bounds(el), end.side) : center(bounds(el));
+  return side ? sidePoint(bounds(el), side) : center(bounds(el));
 }
 
 /** Resolve a connector's endpoints, following the elements it's attached to. */
 export function connectorPoints(c: ConnectorElement, byId: Map<string, BoardElement>) {
-  const a = c.from.id ? byId.get(c.from.id) : undefined;
-  const b = c.to.id ? byId.get(c.to.id) : undefined;
-  const pa = endAnchor(c.from, a), pb = endAnchor(c.to, b);
-  const start = a && !c.from.side ? edgePoint(bounds(a), pb) : pa;
-  const end = b && !c.to.side ? edgePoint(bounds(b), pa) : pb;
-  return [start.x, start.y, end.x, end.y];
+  return connectorPath({ ...c, style: "straight" }, byId).points;
 }
 
 /** How close, in screen pixels, the pointer must come to a connection point to take it. */
@@ -142,21 +137,22 @@ function sidePoint(r: Rect, side: Side, gap = 6) {
 }
 const OUT: Record<Side, [number, number]> = { l: [-1, 0], r: [1, 0], t: [0, -1], b: [0, 1] };
 
-/**
- * Points to draw a connector with. Curved and elbow connectors leave and enter elements through
- * the middle of a side; curved ones are a cubic Bézier (draw with `bezier`), elbows are orthogonal.
- */
-export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElement>): { points: number[]; bezier: boolean } {
+const SIDES: Side[] = ["l", "r", "t", "b"];
+type Route = { points: number[]; bezier: boolean };
+
+/** A connector's line when its attached ends use the sides given (none: the side or edge facing the other end). */
+function routeWith(c: ConnectorElement, a: BoardElement | undefined, b: BoardElement | undefined, fa?: Side, fb?: Side): Route {
   const style = c.style ?? "straight";
-  if (style === "straight") return { points: connectorPoints(c, byId), bezier: false };
-  const a = c.from.id ? byId.get(c.from.id) : undefined;
-  const b = c.to.id ? byId.get(c.to.id) : undefined;
-  const pa = endAnchor(c.from, a), pb = endAnchor(c.to, b);
+  const pa = endAnchor(c.from, a, fa), pb = endAnchor(c.to, b, fb);
+  if (style === "straight") {
+    const start = a && !fa ? edgePoint(bounds(a), pb) : pa;
+    const end = b && !fb ? edgePoint(bounds(b), pa) : pb;
+    return { points: [start.x, start.y, end.x, end.y], bezier: false };
+  }
   const dx = pb.x - pa.x, dy = pb.y - pa.y;
   const horiz = Math.abs(dx) >= Math.abs(dy);
-  // An end dropped on a connection point keeps that side; otherwise the side facing the other end is used.
-  const sa: Side = (a && c.from.side) || (horiz ? (dx >= 0 ? "r" : "l") : (dy >= 0 ? "b" : "t"));
-  const sb: Side = (b && c.to.side) || (horiz ? (dx >= 0 ? "l" : "r") : (dy >= 0 ? "t" : "b"));
+  const sa: Side = (a && fa) || (horiz ? (dx >= 0 ? "r" : "l") : (dy >= 0 ? "b" : "t"));
+  const sb: Side = (b && fb) || (horiz ? (dx >= 0 ? "l" : "r") : (dy >= 0 ? "t" : "b"));
   const s = a ? sidePoint(bounds(a), sa) : pa;
   const e = b ? sidePoint(bounds(b), sb) : pb;
   if (style === "curved") {
@@ -175,6 +171,94 @@ export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElemen
   }
   // One side across, one up or down: a single corner.
   return { points: hA ? [s.x, s.y, e.x, s.y, e.x, e.y] : [s.x, s.y, s.x, e.y, e.x, e.y], bezier: false };
+}
+
+/** The line as corners (straight, elbow) or as points along it (curved). */
+function routeSamples({ points: p, bezier }: Route): { x: number; y: number }[] {
+  const out = [];
+  if (!bezier || p.length < 8) {
+    for (let i = 0; i + 1 < p.length; i += 2) out.push({ x: p[i], y: p[i + 1] });
+    return out;
+  }
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24, u = 1 - t;
+    const a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+    out.push({ x: a * p[0] + b * p[2] + d * p[4] + e * p[6], y: a * p[1] + b * p[3] + d * p[5] + e * p[7] });
+  }
+  return out;
+}
+
+/** Whether the segment p–q passes through the inside of a rect (touching its outline doesn't count). */
+function segmentCrosses(p: { x: number; y: number }, q: { x: number; y: number }, r: Rect) {
+  const x1 = r.x + 1, y1 = r.y + 1, x2 = r.x + r.width - 1, y2 = r.y + r.height - 1;
+  if (x2 <= x1 || y2 <= y1) return false;
+  let t0 = 0, t1 = 1;
+  const dx = q.x - p.x, dy = q.y - p.y;
+  for (const [d, lo, hi] of [[dx, x1 - p.x, x2 - p.x], [dy, y1 - p.y, y2 - p.y]]) {
+    if (d === 0) { if (lo > 0 || hi < 0) return false; continue; }
+    const ta = lo / d, tb = hi / d;
+    t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb));
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/** How long a line through these points is. */
+const lengthOf = (pts: { x: number; y: number }[]) =>
+  pts.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0);
+
+/**
+ * Whether a line reads well: it stays out of the elements it joins, and an elbow or a curve leaves and arrives
+ * heading away from its element, not back across the side it's on.
+ */
+function cleanRoute(route: Route, c: ConnectorElement, a: BoardElement | undefined, b: BoardElement | undefined, pts = routeSamples(route)) {
+  for (const el of [a, b]) {
+    if (!el) continue;
+    const r = bounds(el);
+    for (let i = 1; i < pts.length; i++) if (segmentCrosses(pts[i - 1], pts[i], r)) return false;
+  }
+  if ((c.style === "elbow" || c.style === "curved") && pts.length >= 3) {
+    const n = pts.length - 1;
+    // An elbow is judged by its first and last stretch, a curve by where its other end lies.
+    const [second, beforeLast] = route.bezier ? [pts[n], pts[0]] : [pts[1], pts[n - 1]];
+    const away = (el: BoardElement | undefined, at: { x: number; y: number }, next: { x: number; y: number }) => {
+      if (!el) return true;
+      const r = bounds(el);
+      // The side this end is on, from where it sits around its element.
+      const ox = at.x <= r.x ? -1 : at.x >= r.x + r.width ? 1 : 0, oy = at.y <= r.y ? -1 : at.y >= r.y + r.height ? 1 : 0;
+      return (next.x - at.x) * ox + (next.y - at.y) * oy >= 0;
+    };
+    if (!away(a, pts[0], second) || !away(b, pts[n], beforeLast)) return false;
+  }
+  return true;
+}
+
+/**
+ * Points to draw a connector with. Curved and elbow connectors leave and enter elements through
+ * the middle of a side; curved ones are a cubic Bézier (draw with `bezier`), elbows are orthogonal.
+ *
+ * An end dropped on a connection point keeps that side for as long as the line reads well from there. Once the
+ * elements have moved so that the line would cut through one of them or double back across its own side, the end
+ * is drawn from another side: the shortest clean line that keeps as many of the chosen sides as it can. The side
+ * the end was given stays stored, so the line returns to it when the elements move back.
+ */
+export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElement>): Route {
+  const a = c.from.id ? byId.get(c.from.id) : undefined;
+  const b = c.to.id ? byId.get(c.to.id) : undefined;
+  const fa = a ? c.from.side : undefined, fb = b ? c.to.side : undefined;
+  const asGiven = routeWith(c, a, b, fa, fb);
+  if ((!fa && !fb) || cleanRoute(asGiven, c, a, b)) return asGiven;
+  let best: { route: Route; kept: number; length: number } | undefined;
+  for (const sa of fa ? SIDES : [undefined]) {
+    for (const sb of fb ? SIDES : [undefined]) {
+      if (sa === fa && sb === fb) continue;
+      const route = routeWith(c, a, b, sa, sb), pts = routeSamples(route);
+      if (!cleanRoute(route, c, a, b, pts)) continue;
+      const kept = (fa && sa === fa ? 1 : 0) + (fb && sb === fb ? 1 : 0), length = lengthOf(pts);
+      if (!best || kept > best.kept || (kept === best.kept && length < best.length - 0.5)) best = { route, kept, length };
+    }
+  }
+  return best?.route ?? asGiven;
 }
 
 /** The middle of a connector's drawn line (by length along a straight or elbow line; t = ½ on a curve), where its caption sits. */
@@ -201,19 +285,7 @@ export function pathMiddle(points: number[], bezier: boolean): { x: number; y: n
  * and samples along a curved one (its control points can sit well off the curve).
  */
 export function connectorSamples(c: ConnectorElement, byId: Map<string, BoardElement>): { x: number; y: number }[] {
-  const { points: p, bezier } = connectorPath(c, byId);
-  if (!bezier || p.length < 8) {
-    const out = [];
-    for (let i = 0; i + 1 < p.length; i += 2) out.push({ x: p[i], y: p[i + 1] });
-    return out;
-  }
-  const out = [];
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24, u = 1 - t;
-    const a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
-    out.push({ x: a * p[0] + b * p[2] + d * p[4] + e * p[6], y: a * p[1] + b * p[3] + d * p[5] + e * p[7] });
-  }
-  return out;
+  return routeSamples(connectorPath(c, byId));
 }
 
 /**
