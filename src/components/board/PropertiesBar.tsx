@@ -5,7 +5,7 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
-  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2 } from "lucide-react";
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2 } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
 import { useDarkMode } from "@/components/ThemeToggle";
@@ -42,7 +42,7 @@ export function PropertiesBar({
   /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
   pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
   /** An HTML embed or a live page is selected: start or stop it here, and open its code (HTML embeds). */
-  embed?: { running: boolean; onRun: () => void; onStop: () => void; onCode?: () => void };
+  embed?: { running: boolean; onRun: () => void; onStop: () => void; onFull?: () => void; onCode?: () => void };
   /** A Google file is selected (open it, read a Sheets range as a table), or a table read from Google Sheets (open its spreadsheet, read it again). */
   google?: { onOpen: () => void; onTable?: () => void; onRefresh?: () => void; from?: string };
   /** A board link is selected: open its board, or change which board (or frame) it opens. */
@@ -621,6 +621,12 @@ export function PropertiesBar({
           {embed.running ? <Square size={14} /> : <Play size={14} />}
           <span>{embed.running ? tr("Stop") : tr("Run")}</span>
         </button>
+        {embed.running && embed.onFull && (
+          <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={embed.onFull} title={tr("Open it full screen, to explore it")}>
+            <Maximize2 size={14} />
+            <span>{tr("Full screen")}</span>
+          </button>
+        )}
         {embed.onCode && (
           <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={embed.onCode} title={tr("Edit the embed's code")}>
             <Code2 size={16} /> <span>{tr("Edit code")}</span>

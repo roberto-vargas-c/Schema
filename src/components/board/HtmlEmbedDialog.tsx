@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Code2, Link2, Sparkles, Upload, X, ShieldCheck } from "lucide-react";
 import { EMBED_PREVIEW_KEY, HTML_EMBED_MAX_BYTES, HTML_SANDBOX, embedSrc, htmlTitle, runnable, utf8Bytes } from "@/lib/board/htmlEmbed";
+import { looksLikeReactArtifact, reactArtifactPage } from "@/lib/board/claudeArtifact";
 import { KeystonePicker } from "./KeystonePicker";
 import { tr } from "@/lib/i18n";
 
@@ -62,7 +63,17 @@ export function HtmlEmbedDialog({
   const [tab, setTab] = useState<EmbedDialogTab>(firstTab);
   const [link, setLink] = useState("");
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [html, setHtml] = useState(initial?.html ?? "");
+  // A Claude artifact written as a React component (.jsx, .tsx) is no page: it gets one around it, and says so.
+  const [wrapped, setWrapped] = useState(() => !!initial?.html && looksLikeReactArtifact(initial.html));
+  const [html, setHtml] = useState(() => (initial?.html && looksLikeReactArtifact(initial.html) ? reactArtifactPage(initial.html) : initial?.html ?? ""));
+  /** Takes pasted, typed or uploaded code; a component becomes a page. Returns what is kept. */
+  const takeCode = (text: string): string => {
+    const component = looksLikeReactArtifact(text);
+    const page = component ? reactArtifactPage(text) : text;
+    setHtml(page);
+    if (component) setWrapped(true);
+    return page;
+  };
   const [prompt, setPrompt] = useState("");
   const [asked, setAsked] = useState(initial?.prompt);
   const [busy, setBusy] = useState<"ai" | "save" | null>(null);
@@ -75,8 +86,10 @@ export function HtmlEmbedDialog({
     if (!file) return;
     if (file.size > HTML_EMBED_MAX_BYTES) { setError(tr("The code must be under {v0} KB", { v0: HTML_EMBED_MAX_BYTES / 1024 })); return; }
     const text = await file.text();
-    setHtml(text); setError(null); setAsked(undefined);
-    if (!title.trim()) setTitle(htmlTitle(text) ?? file.name.replace(/\.[a-z0-9]+$/i, ""));
+    const page = takeCode(text);
+    setError(null); setAsked(undefined);
+    const fromFile = file.name.replace(/\.[a-z0-9]+$/i, "");
+    if (!title.trim()) setTitle(page === text ? htmlTitle(text) ?? fromFile : htmlTitle(page) && htmlTitle(page) !== "Claude artifact" ? htmlTitle(page)! : fromFile);
   };
 
   const askAi = async () => {
@@ -176,13 +189,16 @@ export function HtmlEmbedDialog({
                 {!readOnly && (
                   <div className="flex gap-2">
                     <input className="input min-w-0 flex-1 py-1.5" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder={tr("Name")} aria-label={tr("Name")} />
-                    <button className="btn-outline shrink-0 py-1.5" onClick={() => fileRef.current?.click()} title={tr("Upload an .html file")}><Upload size={14} /> {tr("Upload")}</button>
-                    <input ref={fileRef} type="file" accept=".html,.htm,text/html" className="hidden" onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = ""; }} />
+                    <button className="btn-outline shrink-0 py-1.5" onClick={() => fileRef.current?.click()} title={tr("Upload an .html file, or a Claude artifact's .jsx or .tsx file")}><Upload size={14} /> {tr("Upload")}</button>
+                    <input ref={fileRef} type="file" accept=".html,.htm,.jsx,.tsx,text/html" className="hidden" onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = ""; }} />
                   </div>
                 )}
-                <textarea autoFocus={!readOnly} readOnly={readOnly} spellCheck={false} value={html} onChange={(e) => { setHtml(e.target.value); setError(null); }}
+                <textarea autoFocus={!readOnly} readOnly={readOnly} spellCheck={false} value={html} onChange={(e) => { takeCode(e.target.value); setError(null); }}
                   className="input min-h-40 flex-1 resize-none whitespace-pre font-mono text-xs leading-5 md:min-h-[22rem]" aria-label={tr("HTML code")}
-                  placeholder={tr("Paste HTML, CSS and JavaScript here, as one page")} />
+                  placeholder={tr("Paste HTML, CSS and JavaScript here, as one page, or the code of a Claude artifact")} />
+                {wrapped && !readOnly && (
+                  <p className="rounded-md bg-brand-50 px-3 py-2 text-xs text-slate-600">{tr("This is a Claude artifact written as a React component. A page was put around it so it can run here; React and the packages it uses load from esm.sh.")}</p>
+                )}
                 {!readOnly && ai && (
                   <div className="flex gap-2">
                     <input className="input min-w-0 flex-1 py-1.5" value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={4000}

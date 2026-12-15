@@ -1988,6 +1988,13 @@ export const APP: Catalog = {
   "Magnific didn't hand over that stock picture. Try another one.": ["Magnific hat dieses Stockfoto nicht geliefert. Versuchen Sie ein anderes.", "Magnific no ha entregado esa foto de stock. Prueba con otra."],
   // HTML embeds
   "Claude artifact": ["Claude-Artefakt", "Artefacto de Claude"],
+  "Picture added next to the embed": ["Bild neben der Einbettung hinzugefügt", "Imagen añadida junto a la inserción"],
+  "Upload an .html file, or a Claude artifact's .jsx or .tsx file": ["Eine .html-Datei oder die .jsx- oder .tsx-Datei eines Claude-Artefakts hochladen", "Subir un archivo .html, o el archivo .jsx o .tsx de un artefacto de Claude"],
+  "Paste HTML, CSS and JavaScript here, as one page, or the code of a Claude artifact": ["HTML, CSS und JavaScript hier als eine Seite einfügen, oder den Code eines Claude-Artefakts", "Pega aquí HTML, CSS y JavaScript como una sola página, o el código de un artefacto de Claude"],
+  "This is a Claude artifact written as a React component. A page was put around it so it can run here; React and the packages it uses load from esm.sh.": ["Dies ist ein Claude-Artefakt, das als React-Komponente geschrieben wurde. Es wurde in eine Seite eingebettet, damit es hier läuft; React und die verwendeten Pakete werden von esm.sh geladen.", "Este es un artefacto de Claude escrito como componente de React. Se le ha puesto una página alrededor para que funcione aquí; React y los paquetes que usa se cargan desde esm.sh."],
+  "Put a picture of this view on the board, next to the embed": ["Ein Bild dieser Ansicht neben der Einbettung auf das Board legen", "Poner una imagen de esta vista en el tablero, junto a la inserción"],
+  "3D scene": ["3D-Szene", "Escena 3D"],
+  "Open it full screen, to explore it": ["Im Vollbild öffnen, um es zu erkunden", "Abrirlo a pantalla completa para explorarlo"],
   "Couldn't save the embed. Try again": ["Die Einbettung konnte nicht gespeichert werden. Versuchen Sie es erneut", "No se pudo guardar la inserción. Inténtalo de nuevo"],
   "Couldn't load the embed's code. Try again": ["Der Code der Einbettung konnte nicht geladen werden. Versuchen Sie es erneut", "No se pudo cargar el código de la inserción. Inténtalo de nuevo"],
   "HTML embed": ["HTML-Einbettung", "Inserción HTML"],
