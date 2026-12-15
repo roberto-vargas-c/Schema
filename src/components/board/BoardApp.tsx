@@ -19,7 +19,7 @@ import { BOARD_LINK_SIZE, boardLinkPath, boardRefFromUrl, boardRefOf, isBoardId,
 import { linkedBoardInfo } from "./boardLinkCards";
 import { BoardLinkDialog, LinkedFromButton } from "./BoardLinks";
 import { GoogleDialog, SheetRangeDialog } from "./GoogleDialog";
-import { driveFileName, readSheetRange, type PickedFile, type SheetCells } from "./googleDriveClient";
+import { downloadDriveFile, driveFileName, driveSetup, isDrivePicture, readSheetRange, type DriveDownloadError, type PickedFile, type SheetCells } from "./googleDriveClient";
 import { cleanGoogleTitle, GOOGLE_KINDS, googleFileFromUrl, googleOpenUrl } from "@/lib/board/googleFiles";
 import type { TableElement } from "@/lib/board/types";
 import { rowsForLines } from "@/lib/board/table";
@@ -997,6 +997,7 @@ export function BoardApp(p: BoardAppProps) {
       return {
         onOpen: () => { window.open(googleOpenUrl(g, (el as EmbedElement).url), "_blank", "noopener,noreferrer"); },
         onTable: g.kind === "spreadsheet" && !g.published && p.user ? () => setSheetFor(el as EmbedElement) : undefined,
+        onImage: canEdit && p.user && !el.locked && isDrivePicture({ ref: g, title: (el as EmbedElement).title ?? "" }) ? () => { void drivePictureToImage(el as EmbedElement); } : undefined,
       };
     }
     if (el.type === "table" && el.meta?.sheet) {
@@ -1584,6 +1585,7 @@ export function BoardApp(p: BoardAppProps) {
     // Multi-page PDFs added as one item each: their next pages are rendered in the background once they're on the board.
     const pdfDocsAdded: string[] = [];
     const pod = startPod(files, origin);
+    let added = 0;
     try {
       for (let [i, f] of files.entries()) {
         const tag = files.length > 1 ? ` ${i + 1}/${files.length}` : "";
@@ -1704,6 +1706,7 @@ export function BoardApp(p: BoardAppProps) {
         y += row.h + gap;
       }
       if (created.length) {
+        added = created.length;
         api.add(created);
         setSelection(created.map((e) => e.id));
         const all = unionRect(created.map(elBounds));
@@ -1732,8 +1735,51 @@ export function BoardApp(p: BoardAppProps) {
       setImporting(null);
       pod.end();
     }
+    return added;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, p.boardId, q, setSelection]);
+  /** Why Google wouldn't hand over a Drive picture, in words. */
+  const driveDownloadNote = (e: unknown) => ((e as DriveDownloadError).notPicked
+    ? tr("Only someone who picked this picture from their Google Drive can turn it into an image")
+    : tr("Couldn't get the picture from Google Drive. Try again in a moment"));
+  /**
+   * Files picked in Google Drive. Pictures marked `asImage` are copied onto the board as normal images (fetched in this
+   * browser, then uploaded like a dropped file); everything else, and any picture Google wouldn't hand over, goes on live.
+   */
+  const addPickedFiles = async (files: PickedFile[]) => {
+    const pictures = files.filter((f) => f.asImage);
+    if (!pictures.length) { addGoogleFiles(files); return; }
+    const live = files.filter((f) => !f.asImage);
+    const got: File[] = [];
+    setImporting(trn(pictures.length, "Getting the picture from Google Drive…", "Getting the pictures from Google Drive…"));
+    try {
+      const setup = await driveSetup();
+      for (const f of pictures) {
+        try { got.push(await downloadDriveFile(f, setup)); } catch { live.push(f); }
+      }
+    } finally {
+      setImporting(null);
+    }
+    if (live.length) addGoogleFiles(live);
+    if (got.length) await addFiles(got);
+    if (got.length < pictures.length) setToast(trn(pictures.length - got.length, "{n} picture couldn't be copied from Google Drive, so it was added live", "{n} pictures couldn't be copied from Google Drive, so they were added live"));
+  };
+  /** Replaces a live Drive picture with a normal image of it, in the same place. */
+  const drivePictureToImage = async (el: EmbedElement) => {
+    let file: File;
+    setImporting(tr("Getting the picture from Google Drive…"));
+    try {
+      file = await downloadDriveFile({ ref: el.google!, title: el.title ?? "" });
+    } catch (e) {
+      setError(driveDownloadNote(e));
+      return;
+    } finally {
+      setImporting(null);
+    }
+    const n = await addFiles([file], { x: el.x + el.width / 2, y: el.y + el.height / 2 });
+    // The live item goes only once the image is on the board (and only if nobody changed or removed it meanwhile).
+    if (n && api.get(el.id)) api.remove([el.id]);
+  };
   // ── Stickers, emojis and GIFs ──
   const [stickersOpen, setStickersOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -3109,7 +3155,7 @@ export function BoardApp(p: BoardAppProps) {
           </div>
         );
       })()}
-      {googleDialog && <GoogleDialog signedIn={!!p.user} onAdd={(files) => addGoogleFiles(files)} onClose={() => setGoogleDialog(false)} />}
+      {googleDialog && <GoogleDialog signedIn={!!p.user} onAdd={(files) => { void addPickedFiles(files); }} onClose={() => setGoogleDialog(false)} />}
       {sheetFor && <SheetRangeDialog sheet={sheetFor.google!} title={sheetFor.title ?? ""} onCells={(c) => addSheetTable(sheetFor, c)} onClose={() => setSheetFor(null)} />}
       {boardLinkDialog && tabsOn && (
         <BoardLinkDialog workspaceId={p.workspaceId!} currentId={p.boardId} initial={boardLinkDialog.el?.board} onClose={() => setBoardLinkDialog(null)}

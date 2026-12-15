@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Table2, X } from "lucide-react";
 import { GOOGLE_ICONS, GOOGLE_KINDS, googleFileFromUrl, type GoogleKind, type GoogleRef } from "@/lib/board/googleFiles";
-import { connectGoogleInPopup, driveSetup, pickFromDrive, readSheetRange, SheetError, type DriveSetup, type PickedFile, type SheetCells } from "./googleDriveClient";
+import { connectGoogleInPopup, drivePicturesAsImages, driveSetup, isDrivePicture, pickFromDrive, readSheetRange, setDrivePicturesAsImages, SheetError, type DriveSetup, type PickedFile, type SheetCells } from "./googleDriveClient";
 import { currentLocale, tr } from "@/lib/i18n";
 
 /** A Google kind's mark: white lines on a square of its color. */
@@ -57,6 +57,9 @@ export function GoogleDialog({ signedIn, onAdd, onClose }: {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** Pictures go on the board as normal images (copied from Drive) and not live from Google. */
+  const [asImages, setAsImages] = useState(false);
+  useEffect(() => { setAsImages(drivePicturesAsImages()); }, []);
   useEffect(() => { if (signedIn) void driveSetup().then(setSetup); else setSetup({ available: false, connected: false }); }, [signedIn]);
 
   const pick = async () => {
@@ -67,7 +70,7 @@ export function GoogleDialog({ signedIn, onAdd, onClose }: {
     if (!r) return;
     if ("error" in r) { setNote(tr(r.error)); void driveSetup().then(setSetup); return; }
     setSetup(r.setup);
-    if (r.files.length) { onAdd(r.files); onClose(); }
+    if (r.files.length) { onAdd(asImages ? r.files.map((f) => (isDrivePicture(f) ? { ...f, asImage: true } : f)) : r.files); onClose(); }
   };
   const addLink = () => {
     const ref = googleFileFromUrl(link);
@@ -103,6 +106,13 @@ export function GoogleDialog({ signedIn, onAdd, onClose }: {
               {setup.connected && setup.email ? tr("Connected as {email}. Schema only sees the files you pick.", { email: setup.email })
                 : tr("Schema only sees the files you pick, never the rest of your Drive.")}
             </p>
+            <label className="flex cursor-pointer items-start gap-2 pt-1 text-sm text-slate-700">
+              <input type="checkbox" className="mt-0.5" checked={asImages} data-testid="drive-pictures-as-images"
+                onChange={(e) => { setAsImages(e.target.checked); setDrivePicturesAsImages(e.target.checked); }} />
+              <span>{tr("Add pictures as normal images")}
+                <span className="block text-xs text-slate-500">{tr("They are copied onto the board, so everyone on it sees them and you can crop and resize them. Other files stay live from Google.")}</span>
+              </span>
+            </label>
           </div>
         ) : signedIn ? (
           <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-500">{tr("Picking from Google Drive isn't set up on this server yet. Pasting a link works.")}</p>

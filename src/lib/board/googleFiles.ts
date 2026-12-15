@@ -2,6 +2,8 @@
 // A Google item is a link card (an "embed" element) that also knows which Google file it is (`google`), so the board can show
 // the file live in a frame. Google serves that frame straight to each person's browser with their own Google sign-in: nothing of
 // the file passes through Schema's servers or its database, which only keep the link, the title and the kind.
+// The one exception is a picture someone chooses to put on the board as a normal image: their browser fetches it from Drive and
+// uploads it like a dropped file (see downloadDriveFile).
 
 export type GoogleKind = "document" | "spreadsheet" | "presentation" | "form" | "drawing" | "file" | "folder" | "map";
 
@@ -117,6 +119,18 @@ export function googleFileFromMime(id: string, mimeType: string | undefined, res
   const kind = MIME_KINDS[mimeType ?? ""] ?? "file";
   if (kind === "map") return { kind, id, src: `https://www.google.com/maps/d/embed?mid=${id}` };
   return { kind, id, ...(resourceKey && /^[A-Za-z0-9_-]{1,100}$/.test(resourceKey) ? { resourceKey } : {}) };
+}
+
+const PICTURE_MIME = /^image\/(jpeg|png|gif|webp|avif|bmp|svg\+xml)$/i;
+const PICTURE_NAME = /\.(jpe?g|png|gif|webp|avif|bmp|svg)$/i;
+
+/**
+ * True for a Drive file that is a picture the board can show as a normal image: by its media type when Google gave one (the
+ * picker does), by its name otherwise (an item already on the board only keeps its title).
+ */
+export function googlePictureLike(r: GoogleRef, mimeType?: string | null, name?: string | null): boolean {
+  if (r.kind !== "file" || r.published || !r.id) return false;
+  return mimeType ? PICTURE_MIME.test(mimeType) : PICTURE_NAME.test((name ?? "").trim());
 }
 
 const rk = (r: GoogleRef, first: boolean) => (r.resourceKey ? `${first ? "?" : "&"}resourcekey=${r.resourceKey}` : "");
