@@ -31,6 +31,7 @@ import { ArchToolbar } from "./ArchToolbar";
 import { pinnedShown, togglePin, type PluginId } from "./plugins/registry";
 import { setPluginPinned } from "@/app/actions/pins";
 import type { ShrinkPlan } from "./videoShrink";
+import type { PdfShrinkPlan } from "./pdfShrink";
 import { TracePanel } from "./plugins/TracePanel";
 import { SitePanel } from "./plugins/SitePanel";
 import { SiteMapDialog } from "./plugins/SiteMapDialog";
@@ -616,7 +617,7 @@ export function BoardApp(p: BoardAppProps) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [shrinkJobs.length]);
   /** Videos over the limit, waiting for the person to say whether to lower their quality. */
-  const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
+  const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan | PdfShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
   const [scaleDialog, setScaleDialog] = useState<{ lengthPx: number | null; plan: ImageElement | null } | null>(null);
   const planInputRef = useRef<HTMLInputElement>(null);
   const planAt = (pt: { x: number; y: number }) => {
@@ -1402,25 +1403,62 @@ export function BoardApp(p: BoardAppProps) {
     };
   };
   /** Adds dropped, pasted or picked files: images (GIFs play), PDFs (one image per page) and videos. */
-  const addFiles = useCallback(async (list: File[], at?: { x: number; y: number }) => {
-    // Videos over the limit can be re-encoded at a lower quality to fit, if the person agrees.
+  const addFiles = useCallback(async (given: File[], at?: { x: number; y: number }) => {
+    let list = given;
+    // Videos and PDFs over the limit can be saved at a lower quality to fit, if the person agrees.
     const heavy = list.filter((f) => f.size > FILE_MAX_BYTES && kindOf(f) === "video");
+    const heavyPdfs = list.filter((f) => f.size > FILE_MAX_BYTES && kindOf(f) === "pdf");
     const shrink = new Map<File, { w: number; h: number }>();
+    // PDFs made smaller here, with the file they came from: this session still draws their pages from the original.
+    const pdfOriginals = new Map<File, File>();
+    const shrinkFailed: string[] = [];
     let declined = 0;
-    if (heavy.length) {
-      setImporting(trn(heavy.length, "Checking the video…", "Checking the videos…"));
-      const items: { file: File; plan: ShrinkPlan }[] = [];
+    if (heavy.length || heavyPdfs.length) {
+      const count = heavy.length + heavyPdfs.length;
+      setImporting(!heavyPdfs.length ? trn(count, "Checking the video…", "Checking the videos…") : !heavy.length ? trn(count, "Checking the PDF…", "Checking the PDFs…") : tr("Checking the files…"));
+      const items: { file: File; plan: ShrinkPlan | PdfShrinkPlan }[] = [];
       try {
-        const { planShrink } = await import("./videoShrink");
-        for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
-      } catch {
-        for (const file of heavy) items.push({ file, plan: { ok: false, reason: tr("the video tools didn't load") } });
+        if (heavy.length) try {
+          const { planShrink } = await import("./videoShrink");
+          for (const file of heavy) items.push({ file, plan: await planShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
+        } catch {
+          for (const file of heavy) items.push({ file, plan: { ok: false, reason: tr("the video tools didn't load") } });
+        }
+        if (heavyPdfs.length) try {
+          const { planPdfShrink } = await import("./pdfShrink");
+          for (const file of heavyPdfs) items.push({ file, plan: await planPdfShrink(file, FILE_MAX_BYTES).catch(() => ({ ok: false as const, reason: tr("it couldn't be read") })) });
+        } catch {
+          for (const file of heavyPdfs) items.push({ file, plan: { ok: false, reason: tr("the PDF tools didn't load") } });
+        }
       } finally {
         setImporting(null);
       }
       const yes = await new Promise<boolean>((resolve) => setShrinkAsk({ items, resolve }));
       setShrinkAsk(null);
-      for (const it of items) if (it.plan.ok) { if (yes) shrink.set(it.file, { w: it.plan.outWidth, h: it.plan.outHeight }); else declined++; }
+      const pdfs: File[] = [];
+      for (const it of items) if (it.plan.ok) {
+        if (!yes) declined++;
+        else if ("pages" in it.plan) pdfs.push(it.file);
+        else shrink.set(it.file, { w: it.plan.outWidth, h: it.plan.outHeight });
+      }
+      // PDFs are redrawn right away (seconds, not the minutes a video takes) and then go on the board like any other.
+      if (pdfs.length) {
+        try {
+          const { shrinkPdf } = await import("./pdfShrink");
+          for (const [i, file] of pdfs.entries()) {
+            const tag = pdfs.length > 1 ? ` ${i + 1}/${pdfs.length}` : "";
+            try {
+              const small = await shrinkPdf(file, FILE_MAX_BYTES, (n, total) => setImporting(tr("Making the PDF smaller{tag}: page {n} of {total}…", { tag, n: Math.max(1, n), total })));
+              pdfOriginals.set(small, file);
+              list = list.map((f) => (f === file ? small : f));
+            } catch (e) {
+              shrinkFailed.push(`${file.name}: ${e instanceof Error ? e.message : tr("it failed")}`);
+            }
+          }
+        } finally {
+          setImporting(null);
+        }
+      }
     }
     // Those run in the background: the person keeps working and is told when each one is on the board.
     const shrinkAt = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
@@ -1430,13 +1468,13 @@ export function BoardApp(p: BoardAppProps) {
     const bigModels = list.filter((f) => kindOf(f) === "model" && f.size > MODEL_MAX);
     const tooBig = bigModels.length ? tr("“{name}” is {size}. 3D models can be up to {limit} MB here: export only the layers the board needs, or save the model as .glb, which is much smaller.",
       { name: bigModels[0].name, size: formatBytes(bigModels[0].size), limit: Math.round(MODEL_MAX / 1024 / 1024) }) : null;
-    const skipped = list.length - files.length - declined - shrink.size - bigModels.length;
-    if (!files.length) { if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
+    const skipped = list.length - files.length - declined - shrink.size - bigModels.length - shrinkFailed.length;
+    if (!files.length) { if (shrinkFailed.length) setError(tr("Couldn't add {files}", { files: shrinkFailed.join("; ") })); else if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
     // 3D and CAD files no browser can read still go on the board as a file to download, with a word on what to export instead.
     const unreadable = files.map((f) => unreadableModel(f.name)).find(Boolean) ?? null;
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     const created: BoardElement[] = [];
-    const failed: string[] = [];
+    const failed: string[] = [...shrinkFailed];
     // Upload quality: the person's choice, lowered on a board with many pictures unless they turned that off. The pictures
     // being added count too (a PDF counts its pages once they're known).
     const pictures = picturesRef.current + files.filter((f) => /^image\//.test(f.type || "") || kindOf(f) === "pdf").length;
@@ -1475,7 +1513,7 @@ export function BoardApp(p: BoardAppProps) {
           } else if (kind === "pdf") {
             setImporting(tr("Reading PDF{tag}…", { tag }));
             const { openPdf } = await import("./pdfImport");
-            const pdf = await openPdf(await f.arrayBuffer(), PDF_MAX_PAGES);
+            const pdf = await openPdf(await (pdfOriginals.get(f) ?? f).arrayBuffer(), PDF_MAX_PAGES);
             const name = f.name.replace(/\.[^.]+$/, "");
             const side = pdfSideFor(qualityFor());
             // The original file too, so editors can download the PDF itself and not only its pages.
@@ -2891,18 +2929,25 @@ export function BoardApp(p: BoardAppProps) {
         const can = shrinkAsk.items.filter((it) => it.plan.ok);
         const one = shrinkAsk.items.length === 1;
         const limit = `${FILE_MAX_BYTES / 1024 / 1024} MB`;
+        const isPdf = (f: File) => kindOf(f) === "pdf";
+        const allPdf = shrinkAsk.items.every((it) => isPdf(it.file)), anyPdf = shrinkAsk.items.some((it) => isPdf(it.file));
+        const canVideos = can.filter((it) => !isPdf(it.file)).length, canPdfs = can.length - canVideos;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
             <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
-              <h2 className="text-lg font-semibold">{one ? tr("This video is too large") : tr("Some videos are too large")}</h2>
-              <p className="text-sm text-slate-600">{tr("Boards take videos up to {limit}.", { limit })}{can.length > 0 && " " + trn(can.length, "Lower its quality so it fits? It happens on your device while you keep working, and you'll be told when it's on the board. Keep this board open until then.", "Lower their quality so they fit? It happens on your device while you keep working, and you'll be told when they're on the board. Keep this board open until then.")}</p>
+              <h2 className="text-lg font-semibold">{allPdf ? (one ? tr("This PDF is too large") : tr("Some PDFs are too large")) : anyPdf ? tr("Some files are too large") : one ? tr("This video is too large") : tr("Some videos are too large")}</h2>
+              <p className="text-sm text-slate-600">{allPdf ? tr("Boards take PDFs up to {limit}.", { limit }) : anyPdf ? tr("Boards take files up to {limit}.", { limit }) : tr("Boards take videos up to {limit}.", { limit })}{canVideos > 0 && " " + trn(canVideos, "Lower its quality so it fits? It happens on your device while you keep working, and you'll be told when it's on the board. Keep this board open until then.", "Lower their quality so they fit? It happens on your device while you keep working, and you'll be told when they're on the board. Keep this board open until then.")}
+                {canPdfs > 0 && " " + (anyPdf && !allPdf
+                  ? tr("PDFs are made smaller on your device first: their pages are saved as pictures at a lower quality, so the text in them can no longer be selected or searched. Your own files stay as they are.")
+                  : trn(canPdfs, "Make it smaller so it fits? Its pages are saved as pictures at a lower quality, so the text in it can no longer be selected or searched. It happens on your device, and your own file stays as it is.", "Make them smaller so they fit? Their pages are saved as pictures at a lower quality, so the text in them can no longer be selected or searched. It happens on your device, and your own files stay as they are."))}</p>
               <ul className="space-y-1.5 text-sm">
                 {shrinkAsk.items.map(({ file, plan }, i) => (
                   <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
-                    <div className="truncate font-medium">{file.name || tr("Video")}</div>
+                    <div className="truncate font-medium">{file.name || (isPdf(file) ? "PDF" : tr("Video"))}</div>
                     <div className="text-xs text-slate-500">
                       {formatBytes(file.size)}
-                      {plan.ok ? " " + tr("· {v0} · {v1}, under {limit}", { v0: formatDuration(plan.duration), v1: plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`, limit })
+                      {plan.ok && "pages" in plan ? " " + trn(plan.pages, "· {n} page, under {limit}", "· {n} pages, under {limit}", { limit })
+                        : plan.ok ? " " + tr("· {v0} · {v1}, under {limit}", { v0: formatDuration(plan.duration), v1: plan.outWidth < plan.width ? `${plan.width}×${plan.height} → about ${plan.outWidth}×${plan.outHeight}` : `stays ${plan.width}×${plan.height}`, limit })
                         : " " + tr("· can't be made smaller: {reason}", { reason: plan.reason })}
                     </div>
                   </li>
