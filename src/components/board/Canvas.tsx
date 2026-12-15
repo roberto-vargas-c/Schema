@@ -224,6 +224,8 @@ type Props = {
   onTableCell?: (cell: TablePick) => void;
   /** Opens a PDF item (or one of its laid-out pages) to read full screen; returns false when the element isn't one. */
   onOpenPdf?: (el: ImageElement) => boolean;
+  /** The markup drawn in the PDF editor on the page an image shows, if any. */
+  pdfMarksOf?: (el: ImageElement) => { marks: import("@/lib/board/pdfEdit").PdfMark[]; widthPt: number } | undefined;
   onComment: (p: { x: number; y: number }) => void;
   /** The screenshot tool picked a part of the board (board units). */
   onSnip?: (rect: R) => void;
@@ -2643,7 +2645,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       ];
     }
     return (
-      <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)}
+      <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)} pdfMarks={el.type === "image" ? props.pdfMarksOf?.(el as ImageElement) : undefined}
         zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id} ghost={ghost}
         draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting && pickedCells?.t.id !== el.id}
         hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
