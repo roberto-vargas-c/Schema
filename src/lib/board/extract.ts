@@ -155,17 +155,24 @@ export function stockSearches(term: string): string[] {
 
 /**
  * The pictures in the stock library's answer to a search that can be shown: each needs an id and an https preview (`anyWeb`
- * lets http through too, for a stand-in service in tests). The answer comes from outside, so nothing about it is taken for granted.
+ * lets http through too, for a stand-in service in tests). Left out, when the answer says so: what isn't a photo, and what
+ * only a paid license covers (the search asks the library to leave those out, but may have had to ask without its filters).
+ * The answer comes from outside, so nothing about it is taken for granted.
  */
 export function stockPictures(answer: unknown, anyWeb = false): StockPicture[] {
   const data = (answer as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return [];
   const text = (v: unknown) => (typeof v === "string" ? v : "");
   const web = anyWeb ? /^https?:\/\// : /^https:\/\//;
-  return data.flatMap((r: { id?: unknown; title?: unknown; url?: unknown; image?: { url?: unknown; source?: { url?: unknown } }; preview?: { url?: unknown }; author?: { name?: unknown } } | null) => {
+  type Answered = { id?: unknown; title?: unknown; url?: unknown; licenses?: unknown; image?: { type?: unknown; url?: unknown; source?: { url?: unknown } }; preview?: { url?: unknown }; author?: { name?: unknown } };
+  return data.flatMap((r: Answered | null) => {
     const id = typeof r?.id === "string" && /^\d+$/.test(r.id) ? Number(r.id) : r?.id;
     const preview = text(r?.image?.source?.url) || text(r?.image?.url) || text(r?.preview?.url);
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !web.test(preview)) return [];
+    const kind = text(r?.image?.type);
+    if (kind && kind !== "photo") return [];
+    const licenses = Array.isArray(r?.licenses) ? r.licenses.map((l: { type?: unknown } | null) => text(l?.type)).filter(Boolean) : [];
+    if (licenses.length && !licenses.includes("freemium")) return [];
     const page = text(r?.url);
     return [{ id, title: text(r?.title).slice(0, 120), preview, author: text(r?.author?.name).slice(0, 80), page: /^https:\/\//.test(page) ? page : "" }];
   });

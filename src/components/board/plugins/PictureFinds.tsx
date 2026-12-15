@@ -171,8 +171,9 @@ async function loadWeb(item: { web: Web; search: string }, boardId: string, shar
   changed();
   try {
     const res = await fetch(`/api/boards/${boardId}/extract/stock${share}${share ? "&" : "?"}q=${encodeURIComponent(item.search)}`);
-    const data = (await res.json().catch(() => ({}))) as { pictures?: StockPicture[]; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { pictures?: StockPicture[]; error?: string; tried?: unknown };
     if (!res.ok) throw new Error((data.error && tr(data.error)) ?? tr("Something went wrong"));
+    if (!data.pictures?.length) console.warn("[stock] nothing found for", item.search, JSON.stringify(data.tried ?? null));
     item.web = { state: "done", pictures: data.pictures ?? [], at: 0 };
   } catch (e) {
     item.web = { state: "failed", pictures: [], at: 0, error: e instanceof Error ? e.message : tr("Something went wrong") };

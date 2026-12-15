@@ -349,28 +349,45 @@ export async function magnificKeyWorks(key: string): Promise<boolean> {
 
 // ── Stock pictures ──────────────────────────────────────────────────────────
 
+/** One request made of the stock library for a search, and what came of it: kept for the log and the browser's console. */
+export type StockTry = { term: string; filters: string; got: number; total: number | null; kept: number; keys?: string };
+/** The filters a stock search is asked with, the narrowest first: Magnific's own, then fewer of them with the rest checked here. */
+const STOCK_FILTERS: { name: string; set: [string, string][] }[] = [
+  { name: "photo, free, no people", set: [["filters[content_type][photo]", "1"], ["filters[license][freemium]", "1"], ["filters[people][exclude]", "1"]] },
+  { name: "photo", set: [["filters[content_type][photo]", "1"]] },
+  { name: "none", set: [] },
+];
+
 /**
  * Photos from Magnific's stock library (Freepik's) for a search phrase, best match first: for the Color swatches plug-in, which
  * offers them as the picture of a material or an object found in a board's picture. Only photos anyone on a free license may
- * use, without people. A phrase the library has nothing for is asked again with fewer words (see stockSearches), so a material
- * the AI described at length still gets a picture. Searching uses no credits. Magnific only.
+ * use, and without people when the library can tell. A search that comes back empty is asked again: first with fewer of
+ * Magnific's filters (what they would have left out is then left out here, see stockPictures), then with fewer words (see
+ * stockSearches). `tried` says what each request came back with, so an empty result can be explained. Searching uses no
+ * credits. Magnific only.
  */
-export async function searchStock(term: string, c: Creds, limit = 8): Promise<StockPicture[]> {
+export async function searchStock(term: string, c: Creds, limit = 8): Promise<{ pictures: StockPicture[]; tried: StockTry[] }> {
   if (c.provider !== "magnific") throw new RenderError("Stock pictures need Magnific. Connect your Magnific account in the AI render panel.", 503);
-  for (const phrase of stockSearches(term)) {
-    const q = new URLSearchParams({ term: phrase, limit: String(limit), order: "relevance" });
-    q.set("filters[content_type][photo]", "1");
-    q.set("filters[license][freemium]", "1");
-    q.set("filters[people][exclude]", "1");
+  const tried: StockTry[] = [];
+  const phrases = stockSearches(term);
+  // the whole phrase with every filter set, then each shorter phrase the same way: at most phrases × filters requests, on a search that finds nothing
+  for (const phrase of phrases) for (const filters of STOCK_FILTERS) {
+    // unfiltered answers hold vectors and paid pictures too: ask for more, to have enough left
+    const q = new URLSearchParams({ term: phrase, limit: String(filters.set.length === 3 ? limit : limit * 4), order: "relevance" });
+    for (const [k, v] of filters.set) q.set(k, v);
     let res: Response;
     try {
       res = await fetch(magnificUrl(`/v1/resources?${q}`), { headers: magnificHeaders(c.key), signal: AbortSignal.timeout(20_000) });
     } catch {
       throw new RenderError("Couldn't reach Magnific.");
     }
-    if (!res.ok) throw failure("magnific", res.status, await res.text().catch(() => ""));
+    if (!res.ok) {
+      // a filter the service doesn't take is no reason to give up: the next try asks with fewer
+      if ((res.status === 400 || res.status === 422) && filters.set.length) { tried.push({ term: phrase, filters: filters.name, got: -res.status, total: null, kept: 0 }); continue; }
+      throw failure("magnific", res.status, await res.text().catch(() => ""));
+    }
     const body = await res.text().catch(() => "");
-    let out: { data?: unknown } | null = null;
+    let out: { data?: unknown; meta?: { total?: unknown } } | null = null;
     try { out = JSON.parse(body); } catch { /* not JSON: said below */ }
     if (!Array.isArray(out?.data)) {
       // an answer that isn't a list of pictures is a fault, not "nothing found": say so, and leave what it was in the log
@@ -378,12 +395,16 @@ export async function searchStock(term: string, c: Creds, limit = 8): Promise<St
       throw new RenderError("Magnific's stock library gave an answer that couldn't be read. Try again.");
     }
     // http previews too when a stand-in service is used in tests
-    const pictures = stockPictures(out, !!process.env.MAGNIFIC_API_URL);
-    if (pictures.length) return pictures;
-    if (out.data.length) console.error("[stock] no usable picture among", out.data.length, JSON.stringify(out.data[0]).slice(0, 500));
-    else console.warn("[stock] nothing for", JSON.stringify(phrase));
+    const pictures = stockPictures(out, !!process.env.MAGNIFIC_API_URL).slice(0, limit);
+    const first = out.data[0];
+    tried.push({
+      term: phrase, filters: filters.name, got: out.data.length, total: typeof out.meta?.total === "number" ? out.meta.total : null, kept: pictures.length,
+      ...(first && !pictures.length ? { keys: JSON.stringify(first).slice(0, 300) } : {}),
+    });
+    if (pictures.length) return { pictures, tried };
   }
-  return [];
+  console.warn("[stock] nothing for", JSON.stringify(term), JSON.stringify(tried).slice(0, 1500));
+  return { pictures: [], tried };
 }
 
 /** A stock photo downloaded through Magnific (which counts it as a download of the account's), at most 1200 px, as a data URI. */

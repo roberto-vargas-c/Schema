@@ -30,7 +30,7 @@ const failed = (e: unknown) => {
   return NextResponse.json({ error: "Something went wrong." }, { status: 500 });
 };
 
-/** Stock photos for a search phrase (`q`), for the Color swatches plug-in: { pictures: [{ id, title, preview, author, page }] }. */
+/** Stock photos for a search phrase (`q`), for the Color swatches plug-in: { pictures: [{ id, title, preview, author, page }] }, and `tried` (see searchStock) when there are none. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const who = await editor(req, id);
@@ -38,7 +38,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const q = z.string().trim().min(2).max(120).safeParse(new URL(req.url).searchParams.get("q"));
   if (!q.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   try {
-    return NextResponse.json({ pictures: await searchStock(q.data, who.creds) });
+    const { pictures, tried } = await searchStock(q.data, who.creds);
+    // with nothing found, what was asked and what came back goes along, for the browser's console
+    return NextResponse.json(pictures.length ? { pictures } : { pictures, tried });
   } catch (e) { return failed(e); }
 }
 

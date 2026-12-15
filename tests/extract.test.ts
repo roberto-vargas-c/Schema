@@ -179,6 +179,14 @@ test("only the stock pictures that can be shown are kept", () => {
   ]);
   assert.deepEqual(stockPictures(answer, true).map((p) => p.id), [7, 8, 9]);
   for (const bad of [null, {}, { data: "no" }, "text"]) assert.deepEqual(stockPictures(bad), []);
+  // asked without the library's filters, what they would have left out is left out here
+  const img = { source: { url: "https://img.example/a.jpg" } };
+  assert.deepEqual(stockPictures({ data: [
+    { id: 1, image: { ...img, type: "vector" } },
+    { id: 2, image: { ...img, type: "photo" }, licenses: [{ type: "premium" }] },
+    { id: 3, image: { ...img, type: "photo" }, licenses: [{ type: "freemium", url: "https://example.com/l" }] },
+    { id: 4, image: img, licenses: [] },
+  ] }).map((p) => p.id), [3, 4]);
 });
 
 test("cutouts for a grid fit their square, stand on its bottom edge and wrap their name inside it", () => {
