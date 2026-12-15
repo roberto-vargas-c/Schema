@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, BookOpen, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, FilePenLine, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
   AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2 } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
@@ -39,8 +39,8 @@ export function PropertiesBar({
   downloadPictures?: boolean;
   /** A 3D model is selected: open it to turn it. */
   onOpenModel?: () => void;
-  /** A multi-page PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages), and read it. */
-  pdf?: { pages: number; expanded: boolean; onToggle: () => void; onRead?: () => void };
+  /** A PDF is selected: lay its pages out on the board or gather them back (`pages` 0 for one added as separate pages; no toggle for a single sheet), and open it in the editor. */
+  pdf?: { pages: number; expanded: boolean; onToggle?: () => void; onRead?: () => void };
   /** A PDF is selected and AI is set up: summarize it next to itself, or turn it into slides. */
   pdfAi?: { busy: boolean; onSummarize: () => void; onDeck: () => void };
   /** An HTML embed or a live page is selected: start or stop it here, and open its code (HTML embeds). */
@@ -637,12 +637,14 @@ export function PropertiesBar({
         {sep}
       </>)}
       {pdf && (<>
-        <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
-          title={pdf.expanded ? tr("Gather the pages back into one item") : pdf.pages ? tr("Lay out all {pages} pages on the board", { pages: pdf.pages }) : tr("Keep this PDF as one item that expands")}>
-          {pdf.expanded ? <Layers size={16} /> : <LayoutGrid size={16} />}
-          <span>{pdf.expanded ? tr("Collapse") : pdf.pages ? tr("Expand {pages} pages", { pages: pdf.pages }) : tr("Collapse")}</span>
-        </button>
-        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Read full screen (double-click)")} aria-label={tr("Read full screen")} onClick={pdf.onRead}><BookOpen size={16} /></button>}
+        {pdf.onToggle && (
+          <button className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100" onClick={pdf.onToggle}
+            title={pdf.expanded ? tr("Gather the pages back into one item") : pdf.pages ? tr("Lay out all {pages} pages on the board", { pages: pdf.pages }) : tr("Keep this PDF as one item that expands")}>
+            {pdf.expanded ? <Layers size={16} /> : <LayoutGrid size={16} />}
+            <span>{pdf.expanded ? tr("Collapse") : pdf.pages ? tr("Expand {pages} pages", { pages: pdf.pages }) : tr("Collapse")}</span>
+          </button>
+        )}
+        {pdf.onRead && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Open in the PDF editor (double-click)")} aria-label={tr("Open in the PDF editor")} onClick={pdf.onRead}><FilePenLine size={16} /></button>}
         {sep}
       </>)}
       {pdfAi && (<>

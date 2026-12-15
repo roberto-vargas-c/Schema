@@ -92,10 +92,11 @@ import type { GifPage } from "@/lib/gifSearch";
 import { PropertiesBar } from "./PropertiesBar";
 import { downloadsFor, hasPictures, runDownloads, saveZip } from "./downloads";
 import type { ImageExport } from "@/lib/board/imageExport";
-import { PdfViewer } from "./PdfViewer";
+import { PdfEditor, type PdfEditApi } from "./PdfEditor";
 import { askAboutPdf, pdfReadNote, readPdfForAi, PdfAiStopped } from "./pdfAi";
 import type { PdfSummary } from "@/lib/board/pdfText";
-import { expandLayout, isPdfDoc, isPdfPageOf, legacyPdfPages, pagesFromLegacy, pdfDocOf, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
+import { expandLayout, isPdfDoc, isPdfPageOf, isPdfSheet, legacyPdfPages, pagesFromLegacy, pdfDocOf, pdfFileKey, pdfPageShown, PDF_EAGER_PAGES, PDF_MAX_PAGES } from "@/lib/board/pdfPages";
+import { NO_PDF_EDITS, hasPdfEdits, markKey, orderKey, readPdfEdits, turnKey, type PdfEdits } from "@/lib/board/pdfEdit";
 import { FolderPanel } from "./FolderPanel";
 import { CalendarPanel, calendarActions } from "./CalendarPanel";
 import { useGoogleAutoSync, useGoogleEvents } from "./googleCalendarClient";
@@ -585,8 +586,13 @@ export function BoardApp(p: BoardAppProps) {
   /** Saves the files behind the given elements (images, videos, PDFs, uploaded files), pictures in the format `as` names. Editors only; the server checks too. */
   const downloadSelection = async (els: BoardElement[], as?: ImageExport) => {
     if (!canEdit) return;
-    const items = downloadsFor(els, elements);
+    let items = downloadsFor(els, elements);
     if (!items.length) { setToast(tr("Nothing to download in the selection.")); return; }
+    // A PDF changed in its editor is saved with those changes.
+    const edited = items.filter((d): d is { url: string; name: string } => "url" in d && !d.picture && /\.pdf$/i.test(d.name) && hasPdfEdits(pdfEditsOf(d.url)));
+    for (const d of edited) await downloadPdf(d.url, d.name.replace(/\.pdf$/i, ""));
+    items = items.filter((d) => !edited.includes(d as { url: string; name: string }));
+    if (!items.length) return;
     try {
       setToast(items.length > 1 ? tr("Downloading {length} files…", { length: items.length }) : tr("Downloading…"));
       await runDownloads(items, p.boardId, p.shareToken, setToast, as);
@@ -1014,15 +1020,99 @@ export function BoardApp(p: BoardAppProps) {
         onRead: () => setReadingPdf({ id: doc.id, page: selected.length === 1 ? ((selected[0] as ImageElement).plan?.page ?? 1) : 1 }) };
     }
     const group = selected.length === 1 ? legacyPdfPages(selected[0], elements) : null;
-    return group ? { pages: group.length, expanded: true, onToggle: () => collapseLegacyPdf(selected[0] as ImageElement) } : undefined;
+    const sheet = selected.length === 1 && isPdfSheet(selected[0]) ? selected[0] : null;
+    const onRead = sheet ? () => setReadingPdf({ id: sheet.id, page: sheet.plan!.page! }) : undefined;
+    if (group) return { pages: group.length, expanded: true, onToggle: () => collapseLegacyPdf(selected[0] as ImageElement), onRead };
+    return sheet ? { pages: 1, expanded: false, onRead } : undefined;
   })();
-  const [readingPdf, setReadingPdf] = useState<{ id: string; page: number } | null>(null);
-  const readingDoc = readingPdf ? pdfDocOf(elements.find((e) => e.id === readingPdf.id), (id) => elements.find((e) => e.id === id)) : undefined;
-  /** Opens a PDF item (or one of its laid-out pages) full screen; false when the element isn't one. */
+  // ── The PDF editor: markup and page changes are kept beside the file (the "pdfEdits" map), shared live, and written into the
+  // PDF when it is downloaded. The stored file itself never changes. ──
+  const pdfEditsMap = useMemo(() => ydoc.getMap<unknown>("pdfEdits"), [ydoc]);
+  const [pdfEdits, setPdfEdits] = useState<Map<string, PdfEdits>>(() => new Map());
+  useEffect(() => {
+    const read = () => setPdfEdits((before) => readPdfEdits(pdfEditsMap.entries(), before));
+    read();
+    pdfEditsMap.observe(read);
+    return () => pdfEditsMap.unobserve(read);
+  }, [pdfEditsMap]);
+  // Undo in the editor takes back only what this person did there, since it was opened.
+  const pdfUndo = useRef<Y.UndoManager | null>(null);
+  const [pdfUndoState, setPdfUndoState] = useState({ undo: false, redo: false });
+  useEffect(() => {
+    const um = new Y.UndoManager(pdfEditsMap, { trackedOrigins: new Set(["pdf-editor"]), captureTimeout: 0 });
+    pdfUndo.current = um;
+    const read = () => setPdfUndoState({ undo: um.undoStack.length > 0, redo: um.redoStack.length > 0 });
+    for (const ev of ["stack-item-added", "stack-item-popped", "stack-cleared"] as const) um.on(ev, read);
+    return () => { um.destroy(); pdfUndo.current = null; };
+  }, [pdfEditsMap]);
+  const pdfEditApi = (source: string): PdfEditApi => {
+    const file = pdfFileKey(source);
+    const change = (fn: () => void) => ydoc.transact(fn, "pdf-editor");
+    return {
+      setMark: (page, mark) => change(() => pdfEditsMap.set(markKey(file, page, mark.id), mark)),
+      removeMarks: (page, ids) => change(() => ids.forEach((id) => pdfEditsMap.delete(markKey(file, page, id)))),
+      setOrder: (order) => change(() => { if (order) pdfEditsMap.set(orderKey(file), order); else pdfEditsMap.delete(orderKey(file)); }),
+      setTurn: (page, turn) => change(() => { if (turn) pdfEditsMap.set(turnKey(file, page), turn); else pdfEditsMap.delete(turnKey(file, page)); }),
+      undo: () => { pdfUndo.current?.undo(); },
+      redo: () => { pdfUndo.current?.redo(); },
+      canUndo: pdfUndoState.undo,
+      canRedo: pdfUndoState.redo,
+    };
+  };
+  const pdfEditsOf = (source: string | undefined) => (source && pdfEdits.get(pdfFileKey(source))) || NO_PDF_EDITS;
+  /** The markup drawn on the PDF page an image shows, so the board shows it too. */
+  const pdfMarksCache = useRef(new WeakMap<object, Map<number, { marks: import("@/lib/board/pdfEdit").PdfMark[]; widthPt: number }>>());
+  const pdfMarksOf = useCallback((el: ImageElement) => {
+    const shown = pdfPageShown(el);
+    const marks = shown && pdfEdits.get(shown.file)?.marks[shown.page];
+    if (!marks?.length) return undefined;
+    // The same answer for the same markup, so an item is only drawn again when its markup changes.
+    let byWidth = pdfMarksCache.current.get(marks);
+    if (!byWidth) pdfMarksCache.current.set(marks, (byWidth = new Map()));
+    let out = byWidth.get(shown!.widthPt);
+    if (!out) byWidth.set(shown!.widthPt, (out = { marks, widthPt: shown!.widthPt }));
+    return out;
+  }, [pdfEdits]);
+  /** Saves a PDF with what was changed in the editor written into it, or the file as it is when nothing was. */
+  const downloadPdf = async (source: string, name: string) => {
+    const edits = pdfEditsOf(source);
+    const fileName = `${name || "document"}.pdf`;
+    try {
+      const { downloadUrl, saveBlob, runDownloads } = await import("./downloads");
+      if (!hasPdfEdits(edits)) { await runDownloads([{ url: source, name: fileName }], p.boardId, p.shareToken, setToast); return; }
+      setToast(tr("Preparing the PDF…"));
+      const res = await fetch(downloadUrl(source, fileName, p.boardId, p.shareToken));
+      if (res.status === 403) throw new Error(tr("Only editors can download files from this board."));
+      if (!res.ok) throw new Error(tr("Couldn't read the PDF."));
+      const { writePdfEdits, PdfNotEditable } = await import("@/lib/board/pdfExport");
+      const { textPicture } = await import("./pdfText");
+      try {
+        const bytes = await writePdfEdits(await res.arrayBuffer(), edits, textPicture);
+        saveBlob(new Blob([bytes as BlobPart], { type: "application/pdf" }), fileName);
+        setToast(tr("Downloaded with your changes."));
+      } catch (e) {
+        if (!(e instanceof PdfNotEditable)) throw e;
+        throw new Error(tr("This PDF is protected, so it can't be saved with changes. The markup stays on the board."));
+      }
+    } catch (e) {
+      setToast(null);
+      setError(e instanceof Error ? e.message : tr("Download failed"));
+    }
+  };
+
+  const [readingPdf, setReadingPdfState] = useState<{ id: string; page: number } | null>(null);
+  const setReadingPdf = (r: { id: string; page: number } | null) => { if (r) pdfUndo.current?.clear(); setReadingPdfState(r); };
+  const readingEl = readingPdf ? elements.find((e) => e.id === readingPdf.id) : undefined;
+  const readingDoc = readingEl ? pdfDocOf(readingEl, (id) => elements.find((e) => e.id === id)) : undefined;
+  /** A one-page PDF (or one sheet of a PDF added page by page) open in the editor. */
+  const readingSheet = !readingDoc && isPdfSheet(readingEl) ? readingEl : undefined;
+  /** Opens a PDF (an item, one of its laid-out pages, or a single sheet) in the editor; false when the element isn't one. */
   const openPdfReader = (el: BoardElement) => {
     const doc = pdfDocOf(el, (id) => elements.find((e) => e.id === id));
-    if (!doc) return false;
-    setReadingPdf({ id: doc.id, page: el.id === doc.id ? 1 : ((el as ImageElement).plan?.page ?? 1) });
+    if (doc) { setReadingPdf({ id: doc.id, page: el.id === doc.id ? 1 : ((el as ImageElement).plan?.page ?? 1) }); return true; }
+    // A single sheet has nothing more to read: it opens for editors, to mark it up.
+    if (!canEdit || !isPdfSheet(el)) return false;
+    setReadingPdf({ id: el.id, page: el.plan!.page! });
     return true;
   };
   /** A PDF kept in a folder, read full screen (editors: the file is a download). */
@@ -1034,6 +1124,7 @@ export function BoardApp(p: BoardAppProps) {
       const pdf = await openStoredPdf(file.url, file.name.replace(/\.pdf$/i, ""));
       Object.values(filePreviews.current).forEach((u) => URL.revokeObjectURL(u));
       filePreviews.current = {};
+      pdfUndo.current?.clear();
       setReadingFile({ file, pdf });
     } catch (e) {
       setError(e instanceof Error ? e.message : tr("Couldn't open the PDF"));
@@ -2390,6 +2481,7 @@ export function BoardApp(p: BoardAppProps) {
         tableSize={tableSize}
         onOpenSiteMap={(el) => setInsideMap(el.id)}
         onOpenPdf={openPdfReader}
+        pdfMarksOf={pdfMarksOf}
         onOpenEmbed={(el) => {
           if (el.board) openBoardLink(el.board);
           else if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
@@ -3060,22 +3152,38 @@ export function BoardApp(p: BoardAppProps) {
           onOpenPdf={canEdit ? (f) => void openFolderPdf(f) : undefined} />
       )}
       {readingDoc && (
-        <PdfViewer key={readingDoc.id} title={readingDoc.plan!.name || "PDF"} sizes={readingDoc.plan!.pages!} start={readingPdf!.page}
+        <PdfEditor key={readingDoc.id} title={readingDoc.plan!.name || "PDF"} pages={readingDoc.plan!.pages!.map((s, i) => ({ n: i + 1, w: s.w, h: s.h }))} start={readingPdf!.page}
           pageSrc={(n) => pdfPageSrc(readingDoc, n)}
           render={canEdit && readingDoc.plan!.source ? (n) => renderPdfPage(readingDoc, n) : undefined}
           note={readingDoc.plan!.totalPages ? tr("the first {length} of {totalPages} pages", { length: readingDoc.plan!.pages!.length, totalPages: readingDoc.plan!.totalPages }) : undefined}
           onClose={() => setReadingPdf(null)}
-          onDownload={canEdit ? () => downloadSelection([readingDoc]) : undefined}
+          edits={pdfEditsOf(readingDoc.plan!.source)}
+          // A longer file than the board keeps can't have its pages rearranged: the rest of it would be lost.
+          whole={!readingDoc.plan!.totalPages}
+          edit={canEdit && readingDoc.plan!.source ? pdfEditApi(readingDoc.plan!.source) : undefined}
+          onDownload={canEdit ? () => (readingDoc.plan!.source ? void downloadPdf(readingDoc.plan!.source, readingDoc.plan!.name) : void downloadSelection([readingDoc])) : undefined}
           onExpand={canEdit ? () => { setReadingPdf(null); if (readingDoc.plan!.expanded) collapsePdf(readingDoc.id); else void expandPdf(readingDoc.id); } : undefined}
           expandLabel={readingDoc.plan!.expanded ? tr("Collapse on the board") : tr("Expand on the board")} />
       )}
+      {readingSheet && (
+        <PdfEditor key={readingSheet.id} title={readingSheet.plan!.name || "PDF"} whole={false} start={readingSheet.plan!.page}
+          pages={[{ n: readingSheet.plan!.page!, w: readingSheet.plan!.paperWidthPt!, h: (readingSheet.plan!.paperWidthPt! * readingSheet.height) / Math.max(1, readingSheet.width) }]}
+          pageSrc={() => readingSheet.src}
+          onClose={() => setReadingPdf(null)}
+          edits={pdfEditsOf(readingSheet.plan!.source)}
+          edit={canEdit ? pdfEditApi(readingSheet.plan!.source!) : undefined}
+          onDownload={canEdit ? () => void downloadPdf(readingSheet.plan!.source!, readingSheet.plan!.name) : undefined} />
+      )}
       {readingFile && (
-        <PdfViewer key={readingFile.file.id} title={readingFile.file.name} sizes={readingFile.pdf.sizes}
+        <PdfEditor key={readingFile.file.id} title={readingFile.file.name} pages={readingFile.pdf.sizes.map((s, i) => ({ n: i + 1, w: s.w, h: s.h }))}
           pageSrc={(n) => filePreviews.current[n]}
           render={async (n) => (filePreviews.current[n] ??= await readingFile.pdf.preview(n, 2400))}
           note={readingFile.pdf.numPages > readingFile.pdf.sizes.length ? tr("the first {length} of {numPages} pages", { length: readingFile.pdf.sizes.length, numPages: readingFile.pdf.numPages }) : undefined}
           onClose={() => setReadingFile(null)}
-          onDownload={() => downloadFolderFiles([readingFile.file], readingFile.file.name)}
+          edits={pdfEditsOf(readingFile.file.url)}
+          whole={readingFile.pdf.numPages <= readingFile.pdf.sizes.length}
+          edit={canEdit ? pdfEditApi(readingFile.file.url) : undefined}
+          onDownload={() => void downloadPdf(readingFile.file.url, readingFile.file.name.replace(/\.pdf$/i, ""))}
           onExpand={() => void placeFolderPdf(readingFile.file)} expandLabel={tr("Put on the board")} />
       )}
       {insideMapEl?.siteMap && (
