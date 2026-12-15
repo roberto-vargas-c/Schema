@@ -21,7 +21,7 @@ import { fontFamily, fontStyleOf, frameTitleX, textAlignOf, textDecorationOf, te
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
-import { EMBED_HEADER, EMBED_STOP_ROOM } from "@/lib/board/htmlEmbed";
+import { EMBED_HEADER, EMBED_STOP_ROOM, isClaudeArtifactLink } from "@/lib/board/htmlEmbed";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
 import { bands, cells, dayNumberBand, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
@@ -1323,7 +1323,9 @@ function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
   const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
   const file = e.url.startsWith("/api/assets/");
   const keystone = isKeystoneEmbed(e.url);
-  const icon = file ? "📄" : video ? "▶" : keystone ? "⬢" : /figma\.com/.test(e.url) ? "✦" : /maps\.|goo\.gl\/maps/.test(e.url) ? "⌖" : "🔗";
+  // An artifact page on claude.ai can't be shown inside another site, so its card says how it opens instead.
+  const claude = isClaudeArtifactLink(e.url);
+  const icon = file ? "📄" : video ? "▶" : keystone ? "⬢" : claude ? "✳" : /figma\.com/.test(e.url) ? "✦" : /maps\.|goo\.gl\/maps/.test(e.url) ? "⌖" : "🔗";
   const pic = useImage(e.image ?? "");
   const side = Math.max(0, e.height - 24);
   // A picture gets a wider, landscape frame (most previews are 1.91:1 or 16:9), but leaves the text at least half the card.
@@ -1356,16 +1358,16 @@ function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
         </Group>
       ) : (
         <>
-          <Rect x={12} y={12} width={side} height={side} cornerRadius={8} fill={video ? "#fee2e2" : "#e0f2fe"} listening={false} />
+          <Rect x={12} y={12} width={side} height={side} cornerRadius={8} fill={video ? "#fee2e2" : claude ? "#fbeee6" : "#e0f2fe"} listening={false} />
           <Text x={12} y={12} width={side} height={side} align="center" verticalAlign="middle" text={icon}
-            fontSize={side * 0.4} fill={video ? "#dc2626" : "#0369a1"} listening={false} />
+            fontSize={side * 0.4} fill={video ? "#dc2626" : claude ? "#c2643f" : "#0369a1"} listening={false} />
         </>
       )}
       <Text x={textX} y={16} width={textW} text={e.title || e.url} fontSize={15} fontStyle="600"
         fill={P.ink} wrap="word" ellipsis height={40} listening={false} />
-      <Text x={textX} y={60} width={textW} text={e.description ?? ""} fontSize={12} fill={P.muted}
+      <Text x={textX} y={60} width={textW} text={claude ? tr("Claude doesn't let other sites show this artifact, so it can't run on the board. Double-click to open it in a new tab.") : e.description ?? ""} fontSize={12} fill={P.muted}
         ellipsis wrap="word" height={Math.max(0, e.height - 92)} listening={false} />
-      <Text x={textX} y={e.height - 26} width={textW} text={e.site || hostOf(e.url)} fontSize={11} fill={P.faint}
+      <Text x={textX} y={e.height - 26} width={textW} text={claude ? `↗ ${tr("Opens in Claude")}` : e.site || hostOf(e.url)} fontSize={11} fill={claude ? LINK_ACCENT : P.faint}
         ellipsis wrap="none" listening={false} />
     </>
   );

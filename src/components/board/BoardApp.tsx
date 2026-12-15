@@ -11,7 +11,7 @@ import { embedUrlFor, looksLikeUrl } from "./embeds";
 import { HtmlEmbedDialog, type EmbedDialogTab, type EmbedDraft } from "./HtmlEmbedDialog";
 import { HtmlEmbeds } from "./HtmlEmbeds";
 import { loadEmbedFile, useEmbedRuns } from "./embedRuns";
-import { EMBED_HEADER, liveUrlFor, looksLikeHtmlPage } from "@/lib/board/htmlEmbed";
+import { EMBED_HEADER, isClaudeArtifactLink, liveUrlFor, looksLikeHtmlPage } from "@/lib/board/htmlEmbed";
 import { looksLikeReactArtifact } from "@/lib/board/claudeArtifact";
 import { runsOnBoard } from "@/lib/board/types";
 import { GoogleEmbeds } from "./GoogleEmbeds";
@@ -1331,8 +1331,12 @@ export function BoardApp(p: BoardAppProps) {
     }
     const el = makeElement("embed", c.x - 180, c.y - 60) as EmbedElement;
     el.url = url;
+    // An artifact page on claude.ai stays a card (Claude lets no other site frame it): a little taller, for the note on it.
+    const claudePage = isClaudeArtifactLink(url);
+    if (claudePage) { el.height = 150; el.y = c.y - 75; }
     api.add([el]);
     setSelection([el.id]);
+    if (claudePage) setToast(tr("Claude doesn't let other sites show this artifact, so it was added as a link that opens in a new tab."));
     // An IMDb, Letterboxd, MUBI or TMDB movie becomes a movie card (poster, ratings, details) when movie search is set up;
     // otherwise, or when the movie can't be found, it stays an ordinary link card.
     if (movieRef(url)) {

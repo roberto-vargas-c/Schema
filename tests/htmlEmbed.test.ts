@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  THEME_HOOK, VIEW_HOOK, asPage, embedCsp, embedHeaders, embedKeyOf, htmlTitle, liveUrlFor, looksLikeHtmlPage, onEmbedHost, readStamp,
+  THEME_HOOK, VIEW_HOOK, asPage, isClaudeArtifactLink, embedCsp, embedHeaders, embedKeyOf, htmlTitle, liveUrlFor, looksLikeHtmlPage, onEmbedHost, readStamp,
   runnable, safeFrameUrl, stampEmbed,
 } from "../src/lib/board/htmlEmbed";
 
@@ -90,4 +90,16 @@ test("a saved page can hand the board a picture of its canvas, and the code view
   assert.equal(runnable(runnable("<p>x</p>")), runnable("<p>x</p>"));
   // A page saved before there was a view hook still reads clean.
   assert.equal(readStamp(file.replace(VIEW_HOOK, "")).html, "<!doctype html><canvas></canvas>");
+});
+
+test("an artifact page on claude.ai is known as one that can't be framed, and stays a card", () => {
+  for (const url of ["https://claude.ai/artifact/GcWJprvTSDRNEsG4FxX1t2", "https://claude.ai/code/artifact/5fbea6f3-1c2d-4e5f-8a9b-0c1d2e3f4a5b", "https://www.claude.ai/artifact/GcWJprvTSDRNEsG4FxX1t2/"]) {
+    assert.equal(isClaudeArtifactLink(url), true, url);
+    assert.equal(liveUrlFor(url), null, url);
+  }
+  // A published chat artifact has an embed address and still goes on the board live.
+  assert.equal(isClaudeArtifactLink("https://claude.ai/public/artifacts/0a1b2c3d-4e5f-6789-abcd-ef0123456789"), false);
+  for (const url of ["https://claude.ai/artifacts", "https://claude.ai/chat/abc", "http://claude.ai/artifact/GcWJprvTSDRNEsG4FxX1t2", "https://evil.example/artifact/GcWJprvTSDRNEsG4FxX1t2", "not a link", undefined]) {
+    assert.equal(isClaudeArtifactLink(url), false, String(url));
+  }
 });
