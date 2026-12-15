@@ -96,6 +96,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 **AI assist** (needs an Anthropic API key)
 - Group the selected sticky notes by theme: each theme gets its own frame
 - Summarize the selection into key points and next steps
+- Summarize a PDF on the board: select it and choose Summarize (selection bar or AI → Tools). Claude reads its text and writes what it is, its key points with their pages, and next steps beside it. Make slides turns the same PDF into a presentation. A PDF without text (a scan) is read from pictures of its first 20 pages
 - Add idea notes on a topic, without repeating what's already on the board
 - Chat with Claude about the board (the AI panel's Chat tab), with the tools of the workspace's MCP connections (see *MCP connections* below)
 - Turn a description into a flowchart (start/end, steps, decisions with Yes/No, documents) or a mind map

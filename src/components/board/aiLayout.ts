@@ -49,6 +49,17 @@ export function summaryElement(s: { title: string; points: string[]; next_steps:
   return makeElement("text", at.x, at.y, { width, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a" });
 }
 
+/** A text block with the summary of a PDF, placed at `at`: what it is, its key points with their pages, and what follows from it. */
+export function pdfSummaryElement(s: { title: string; overview: string; points: string[]; next_steps: string[] }, at: Pt, note = "") {
+  const lines = [
+    s.title, ...(s.overview ? ["", s.overview] : []), ...(s.points.length ? ["", ...s.points.map((p) => `• ${p}`)] : []),
+    ...(s.next_steps.length ? ["", tr("Next steps"), ...s.next_steps.map((p) => `→ ${p}`)] : []), ...(note ? ["", note] : []),
+  ];
+  const width = 520;
+  const wrapped = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 64)), 0);
+  return makeElement("text", at.x, at.y, { width, height: wrapped * 22 + 8, text: lines.join("\n"), fontSize: 16, stroke: "#0f172a" });
+}
+
 /** A text block with an answer from Ask: the question, the answer, and which MCP servers it came from. */
 export function answerElement(a: { question: string; answer: string; sources: string[] }, at: Pt) {
   const lines = [a.question, "", ...a.answer.split("\n"), ...(a.sources.length ? ["", tr("From: {v0}", { v0: a.sources.join(", ") })] : [])];

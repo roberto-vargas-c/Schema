@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { slideContents } from "@/lib/board/slides";
 import { SLIDE_THEMES, type SlideContent, type SlideLayoutId, type SlideThemeId } from "@/lib/board/slideLayouts";
@@ -8,6 +8,8 @@ import type { BoardElement } from "@/lib/board/types";
 import { textItems } from "./AiPanel";
 import { itemsToCopy } from "./clip";
 import { rememberTheme, rememberedTheme } from "./SlidesPanel";
+import { askAboutPdf, pdfReadNote, PdfAiStopped } from "./pdfAi";
+import type { PdfAiInput } from "@/lib/board/pdfText";
 import { tr, trn } from "@/lib/i18n";
 
 export type DeckItem = { id: string; text: string; frame?: string };
@@ -62,10 +64,17 @@ export function deckSlides(deck: AiDeck): SlideContent[] {
 const LENGTHS = [{ n: 5, name: "Short" }, { n: 8, name: "Medium" }, { n: 12, name: "Long" }] as const;
 
 /** Asks for a presentation made from the board: what to use, what it is for, how long and in which style. */
-export function AiDeckDialog({ boardId, q, selected, all, onDeck, onClose }: {
+export function AiDeckDialog({ boardId, q, selected, all, pdf, onDeck, onClose }: {
   boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
-  onDeck: (deck: AiDeck, theme: SlideThemeId) => void; onClose: () => void;
+  /** The PDF that is selected, if one is: the slides are made from it rather than from the board's notes. */
+  pdf?: { name: string; pages: number; load: (onProgress: (msg: string) => void, stopped: () => boolean) => Promise<PdfAiInput> };
+  /** `note` says how much of a PDF was read, when not all of it was. */
+  onDeck: (deck: AiDeck, theme: SlideThemeId, note?: string) => void; onClose: () => void;
 }) {
+  const [fromPdf, setFromPdf] = useState(!!pdf);
+  const [progress, setProgress] = useState("");
+  const closed = useRef(false);
+  useEffect(() => { closed.current = false; return () => { closed.current = true; }; }, []);
   const [brief, setBrief] = useState("");
   const [slides, setSlides] = useState<number>(8);
   const [theme, setTheme] = useState<SlideThemeId>("schema");
@@ -77,6 +86,14 @@ export function AiDeckDialog({ boardId, q, selected, all, onDeck, onClose }: {
   const create = async () => {
     setBusy(true); setError(null);
     try {
+      if (pdf && fromPdf) {
+        const input = await pdf.load(setProgress, () => closed.current);
+        setProgress("");
+        const deck = await askAboutPdf<AiDeck>(boardId, q, "pdf-deck", input, { slides, brief: brief.trim() });
+        rememberTheme(theme);
+        onDeck(deck, theme, pdfReadNote(input));
+        return;
+      }
       const res = await fetch(`/api/boards/${boardId}/ai${q}`, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "deck", items: ctx.items, slides, brief: brief.trim() }),
@@ -86,10 +103,13 @@ export function AiDeckDialog({ boardId, q, selected, all, onDeck, onClose }: {
       rememberTheme(theme);
       onDeck(data as AiDeck, theme);
     } catch (e) {
+      if (e instanceof PdfAiStopped) return;
       setError(e instanceof Error ? e.message : tr("Something went wrong"));
+      setProgress("");
       setBusy(false);
     }
   };
+  const usePdf = !!pdf && fromPdf;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={busy ? undefined : onClose}>
@@ -99,10 +119,18 @@ export function AiDeckDialog({ boardId, q, selected, all, onDeck, onClose }: {
           <button className="btn-ghost p-1" onClick={onClose} disabled={busy} aria-label={tr("Close")}><X size={16} /></button>
         </div>
         <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
-          {ctx.items.length === 0 ? tr("There is no text to make a presentation from. Add notes or text to the board first.")
+          {usePdf ? (pdf!.pages > 1
+            ? tr("Claude reads the PDF “{name}” ({pages} pages) and turns it into slides.", { name: pdf!.name, pages: pdf!.pages })
+            : tr("Claude reads the PDF “{name}” and turns it into slides.", { name: pdf!.name }))
+            : ctx.items.length === 0 ? tr("There is no text to make a presentation from. Add notes or text to the board first.")
             : ctx.scope === "selection" ? trn(ctx.items.length, "Claude reads the {n} item with text you selected and turns it into slides.", "Claude reads the {n} items with text you selected and turns them into slides.")
               : trn(ctx.items.length, "Claude reads the {n} item with text on the board and turns it into slides. Select frames or items first to use only those.", "Claude reads the {n} items with text on the board and turns them into slides. Select frames or items first to use only those.")}
-          {ctx.cut && " " + tr("That is as much as fits in one request; the rest is left out.")}
+          {!usePdf && ctx.cut && " " + tr("That is as much as fits in one request; the rest is left out.")}
+          {pdf && (
+            <button className="ml-1 text-brand-700 underline underline-offset-2 disabled:opacity-50" disabled={busy} onClick={() => setFromPdf(!fromPdf)}>
+              {fromPdf ? tr("Use the board's notes instead") : tr("Use the selected PDF instead")}
+            </button>
+          )}
         </p>
         <label className="block">
           <span className="label">{tr("What is it for? (optional)")}</span>
@@ -131,10 +159,11 @@ export function AiDeckDialog({ boardId, q, selected, all, onDeck, onClose }: {
             </div>
           </div>
         </div>
+        {busy && progress && <p className="text-sm text-slate-500" aria-live="polite">{progress}</p>}
         {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         <div className="flex items-center gap-3">
           <p className="flex-1 text-xs text-slate-400">{tr("The text is sent to Anthropic's Claude. The slides are added to the board as ordinary frames, and Undo removes them.")}</p>
-          <button className="btn-primary shrink-0" disabled={busy || !ctx.items.length} onClick={create}><Sparkles size={15} /> {busy ? tr("Writing the slides…") : tr("Create slides")}</button>
+          <button className="btn-primary shrink-0" disabled={busy || (!usePdf && !ctx.items.length)} onClick={create}><Sparkles size={15} /> {busy ? (progress ? tr("Reading the PDF…") : tr("Writing the slides…")) : tr("Create slides")}</button>
         </div>
       </div>
     </div>
