@@ -1277,6 +1277,16 @@ function MovieCard({ el: e, movie: m, P }: { el: EmbedElement; movie: Movie; P: 
 }
 
 function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+  if (e.chip) {
+    // A pill under another item: one line, as tall as the box allows.
+    return (
+      <>
+        <Rect width={e.width} height={e.height} fill={P.paper} stroke={P.rule} strokeWidth={Math.max(0.5, e.height / 30)} cornerRadius={e.height / 2} />
+        <Text width={e.width} height={e.height} padding={e.height * 0.25} align="center" verticalAlign="middle" text={`↗ ${e.title || hostOf(e.url)}`}
+          fontSize={e.height * 0.46} fontStyle="600" fill={LINK_ACCENT} wrap="none" ellipsis listening={false} />
+      </>
+    );
+  }
   const video = /youtube\.com|youtu\.be|vimeo\.com|loom\.com/.test(e.url);
   const file = e.url.startsWith("/api/assets/");
   const keystone = isKeystoneEmbed(e.url);

@@ -428,6 +428,8 @@ export interface EmbedElement extends BaseElement {
    * so everyone is asked again before it runs. `prompt` is what the AI was asked for, when it wrote the page.
    */
   html?: { key: string; bytes: number; prompt?: string };
+  /** A link drawn as a one-line pill that fills its box (its text is as tall as the box allows), for a link that goes under another item. */
+  chip?: boolean;
   /** A page from another site shown live in a frame on the board (a Claude artifact, a site's embed code), not as a link card. */
   live?: boolean;
   /** A Google file (Docs, Sheets, Slides, Forms, Drawings, a Drive file, a map): shown live in a frame under its title. See googleFiles.ts. */

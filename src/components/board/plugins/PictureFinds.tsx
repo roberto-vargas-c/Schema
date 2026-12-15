@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Armchair, ChevronRight, Globe, ImageIcon, Layers, Library, Loader2, Plus, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
 import {
-  LOOK_MAX_SIDE, averageHex, bestTile, centerSquare, cropAround, cutoutItems, flowGroups, materialSwatch, nextMaterialCode, sourcePicture, wholeFrame,
+  LOOK_MAX_SIDE, averageHex, bestTile, centerSquare, cropAround, cutoutColumns, cutoutItems, flowGroups, materialSwatch, nextMaterialCode, sourcePicture, wholeFrame,
   type Found, type FoundMaterial, type FoundObject, type StockPicture,
 } from "@/lib/board/extract";
 import { MATERIAL_LIBRARY, type LibraryMaterial } from "@/lib/board/materialLibrary";
@@ -326,7 +326,8 @@ export function PictureFinds({ ctx, image, tab, status }: {
       m.made[id] = { url: await ctx.upload(await blobOf(c, "image/jpeg", 0.9), `${m.name}.jpg`), color };
     }
     const mat: Material = { code, name: m.name, ...(m.finish ? { finish: m.finish } : {}), color: m.made[id].color };
-    return materialSwatch(mat, m.made[id].url, side, { ...opts, stock: pic });
+    // one found on the web comes with a link to look the material itself up
+    return materialSwatch(mat, m.made[id].url, side, { ...opts, stock: pic, ...(pic ? { find: { label: tr("Find online"), query: [m.name, m.finish].filter(Boolean).join(" ") } } : {}) });
   };
   const placeMaterial = (m: MaterialFind) => working(m, async () => {
     try {
@@ -361,7 +362,7 @@ export function PictureFinds({ ctx, image, tab, status }: {
   const unit = image.width / picture.width;
   const placeable = (o: ObjectFind) => (o.source === "web" ? o.web.pictures.length > 0 : o.state === "done");
   /** An object's cutout items from the source it is set to: cut out of a stock photo, or out of the picture. */
-  const cutoutOf = async (o: ObjectFind) => {
+  const cutoutOf = async (o: ObjectFind, cell?: number) => {
     const pic = o.source === "web" ? o.web.pictures[o.web.at] : undefined;
     const id = pic ? `web:${pic.id}` : "picture";
     if (!o.made[id]) {
@@ -372,7 +373,11 @@ export function PictureFinds({ ctx, image, tab, status }: {
       o.made[id] = { url: await ctx.upload(cut.blob, `${o.name}.${cut.clean ? "png" : "jpg"}`), width: cut.width * k, height: cut.height * k };
     }
     const made = o.made[id];
-    return cutoutItems(o.name, made.url, made.width, made.height, { of: image.id, groupId: newId(), fontSize: image.width * 0.022, stock: pic });
+    return cutoutItems(o.name, made.url, made.width, made.height, {
+      of: image.id, groupId: newId(), stock: pic, ...(cell ? { cell } : { fontSize: image.width * 0.022 }),
+      // one found on the web comes with a link to look the piece itself up
+      ...(pic ? { find: { label: tr("Find online"), query: o.name } } : {}),
+    });
   };
   const placeObject = (o: ObjectFind) => working(o, async () => {
     if (!placeable(o)) return;
@@ -384,14 +389,16 @@ export function PictureFinds({ ctx, image, tab, status }: {
   const addObjects = async () => {
     if (!ready.length) return;
     try {
+      // a grid of equal squares, as wide as the picture together, under it and under what was already taken from it
+      const cols = cutoutColumns(ready.length), gap = 0.14;
+      const cell = image.width / (cols + (cols - 1) * gap);
       const groups: BoardElement[][] = [];
-      for (const o of ready) await working(o, async () => { groups.push(await cutoutOf(o)); });
-      const gap = image.width * 0.05;
-      const els = flowGroups(groups, image.x + image.width + gap, image.y, Math.max(image.width, ...groups.map((g) => g[0].width)) + 1, gap);
+      for (const o of ready) await working(o, async () => { groups.push(await cutoutOf(o, cell)); });
+      const els = flowGroups(groups, image.x, bottomOf(image, ctx.elements) + cell * 0.25, image.width + 1, cell * gap);
       ctx.api.add(els);
       ctx.select(els.map((e) => e.id));
       ctx.reveal([image, ...els]);
-      ctx.toast(trn(ready.length, "Added {n} cutout next to the picture.", "Added {n} cutouts next to the picture."));
+      ctx.toast(trn(ready.length, "Added {n} cutout under the picture.", "Added {n} cutouts under the picture."));
     } catch (e) { oops(e, tr("Upload failed")); }
   };
 
@@ -498,7 +505,7 @@ export function PictureFinds({ ctx, image, tab, status }: {
         </div>
         {cuttingNow >= 0 && <p className="text-[11px] text-slate-500" role="status">{tr("Cutting out {i} of {n} in your browser…", { i: cuttingNow + 1, n: fromPicture })}</p>}
         <button className="btn-primary w-full" disabled={!ready.length} onClick={addObjects}>
-          {ready.length < f.objects.length ? <Plus size={15} /> : <Armchair size={15} />}{" "}{tr("Add all next to the picture")}
+          {ready.length < f.objects.length ? <Plus size={15} /> : <Armchair size={15} />}{" "}{tr("Add all under the picture")}
         </button>
       </>)}
       {again}

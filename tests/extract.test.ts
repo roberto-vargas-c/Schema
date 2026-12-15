@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  averageHex, bestTile, centerSquare, cleanFound, cropAround, cutoutItems, flowGroups, hintsFor, maskUsable, materialSwatch, nextMaterialCode, shapeMask, sourcePicture, stockPictures, stockSearches,
+  averageHex, bestTile, centerSquare, cleanFound, cropAround, cutoutColumns, cutoutItems, flowGroups, hintsFor, maskUsable, materialSwatch, nextMaterialCode, shapeMask, sourcePicture, stockPictures, stockSearches,
 } from "../src/lib/board/extract";
-import { makeElement, type BoardElement, type ImageElement } from "../src/lib/board/types";
+import { makeElement, type BoardElement, type EmbedElement, type ImageElement } from "../src/lib/board/types";
 
 /** A w × h picture as RGBA bytes, each pixel from `at(x, y)`. */
 function picture(w: number, h: number, at: (x: number, y: number) => [number, number, number]) {
@@ -179,4 +179,37 @@ test("only the stock pictures that can be shown are kept", () => {
   ]);
   assert.deepEqual(stockPictures(answer, true).map((p) => p.id), [7, 8, 9]);
   for (const bad of [null, {}, { data: "no" }, "text"]) assert.deepEqual(stockPictures(bad), []);
+});
+
+test("cutouts for a grid fit their square, stand on its bottom edge and wrap their name inside it", () => {
+  const [wide, name] = cutoutItems("Round travertine coffee table", "/api/assets/c1", 300, 150, { cell: 100 });
+  assert.deepEqual([wide.x, wide.y, wide.width, wide.height], [0, 50, 100, 50]);
+  assert.deepEqual([name.x, name.width], [0, 100]);
+  assert.ok(name.y >= 100);
+  assert.ok(name.height > (name.fontSize ?? 0) * 2.6, "the long name gets more than one line");
+  const [tall] = cutoutItems("Olive tree", "/api/assets/c2", 100, 400, { cell: 100 });
+  assert.deepEqual([tall.x, tall.y, tall.width, tall.height], [37.5, 0, 25, 100]);
+  // set out with flowGroups, every square starts on the grid and nothing reaches into the next one
+  const groups = ["Pool table", "Modular velvet sofa", "Brown velvet lounge chair", "Olive tree in pot", "Vase"].map((n, i) => cutoutItems(n, "/a", 200 + i * 90, 300, { cell: 100 }));
+  const els = flowGroups(groups, 0, 0, cutoutColumns(5) * 100 + 3 * 14 + 1, 14);
+  for (const e of els) assert.ok(e.x >= 0 && e.x + e.width <= 456 + 1e-6);
+  assert.deepEqual(els.filter((e) => e.type === "text").map((e) => e.x), [0, 114, 228, 342, 0]);
+  assert.deepEqual([cutoutColumns(1), cutoutColumns(5), cutoutColumns(11), cutoutColumns(12)], [4, 4, 6, 6]);
+});
+
+test("an item found on the web gets a link under it that looks it up", () => {
+  const find = { label: "Find online", query: "Red  side table" };
+  const cut = cutoutItems("Red side table", "/api/assets/c1", 120, 200, { find });
+  const link = cut[2] as EmbedElement;
+  assert.equal(cut.length, 3);
+  assert.equal(link.type, "embed");
+  assert.equal(link.chip, true);
+  assert.equal(link.url, "https://www.google.com/search?q=Red%20side%20table");
+  assert.equal(link.groupId, cut[0].groupId);
+  assert.ok(link.y >= cut[1].y + cut[1].height);
+  const sw = materialSwatch({ code: "M01", name: "Oak", color: "#b58f5c" }, "/api/assets/a2", 110, { find });
+  assert.equal(sw.length, 3);
+  assert.deepEqual([sw[2].x, sw[2].width, sw[2].height], [0, 110, 15]);
+  assert.ok(sw[2].y >= sw[1].y + sw[1].height);
+  assert.equal(materialSwatch({ code: "M01", name: "Oak", color: "#b58f5c" }, "/api/assets/a2").length, 2);
 });
