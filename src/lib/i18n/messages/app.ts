@@ -558,6 +558,7 @@ export const APP: Catalog = {
   "Rendering {d}/{t}…": ["Wird gerendert {d}/{t} …", "Renderizando {d}/{t}…"],
   "Uploading {page}/{length}…": ["Wird hochgeladen {page}/{length} …", "Subiendo {page}/{length}…"],
   "Uploading…": ["Wird hochgeladen …", "Subiendo…"],
+  "Drag to move where it lands": ["Ziehen, um festzulegen, wo es landet", "Arrastra para mover dónde se colocará"],
   "Drop to add to the board": ["Loslassen, um es aufs Board zu legen", "Suelta para añadirlo al tablero"],
   "Drop into “{folder}”": ["In „{folder}“ ablegen", "Suelta en «{folder}»"],
   "Choose a PDF or an image (PNG, JPEG, WebP)": ["Wählen Sie ein PDF oder ein Bild (PNG, JPEG, WebP)", "Elige un PDF o una imagen (PNG, JPEG, WebP)"],

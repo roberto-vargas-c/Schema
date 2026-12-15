@@ -599,7 +599,7 @@ export function BoardApp(p: BoardAppProps) {
   /** Heavy videos being made smaller in the background while the person keeps working. */
   const [shrinkJobs, setShrinkJobs] = useState<{ id: string; name: string; progress: number; retry: number; abort: AbortController;
     /** Where the video will land, drawn as a ghost on the board until it's there; `preview` shows the original's first frame. */
-    x: number; y: number; w: number; h: number; preview: string }[]>([]);
+    x: number; y: number; w: number; h: number; preview: string; dx?: number; dy?: number }[]>([]);
   /** The last background video that landed on the board, with a button to go to it. */
   const [videoReady, setVideoReady] = useState<{ id: string; name: string } | null>(null);
   useEffect(() => {
@@ -1300,6 +1300,37 @@ export function BoardApp(p: BoardAppProps) {
   }, [embedOrigin]);
 
   // ── Images ──
+  // How far each upload ghost (the faded picture or video waiting where it will land) has been dragged, in board units:
+  // the items land where the ghost is when they are ready.
+  const ghostMoves = useRef(new Map<string, { dx: number; dy: number }>());
+  const ghostMove = (id: string) => ghostMoves.current.get(id) ?? { dx: 0, dy: 0 };
+  /** Drags an upload ghost with the pointer; `onMove` gets the total shift so far. */
+  const dragGhost = (e: React.PointerEvent<HTMLElement>, id: string, onMove: (dx: number, dy: number) => void) => {
+    if (e.button !== 0 || !canEdit) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const target = e.currentTarget;
+    try { target.setPointerCapture(e.pointerId); } catch { /* already gone */ }
+    const start = { x: e.clientX, y: e.clientY, ...ghostMove(id) };
+    target.classList.add("upload-ghost-dragging");
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      const s = cameraRef.current.scale || 1;
+      const dx = start.dx + (ev.clientX - start.x) / s, dy = start.dy + (ev.clientY - start.y) / s;
+      ghostMoves.current.set(id, { dx, dy });
+      onMove(dx, dy);
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      target.classList.remove("upload-ghost-dragging");
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  };
   const q = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
   /** Makes a heavy video fit the limit on this device, uploads it and puts it on the board at `at`, while the person keeps working. */
   const shrinkInBackground = async (original: File, at: { x: number; y: number }, dims: { w: number; h: number }) => {
@@ -1321,7 +1352,9 @@ export function BoardApp(p: BoardAppProps) {
       const size = await videoSize(url);
       const k = Math.min(1, 560 / Math.max(size.w, size.h));
       const w = size.w * k, h = size.h * k;
-      const el = makeElement("video", at.x - w / 2, at.y - h / 2, { width: w, height: h, fill: "transparent", stroke: "transparent" }) as VideoElement;
+      // Where the ghost is now: the person may have dragged it while the video was on its way.
+      const { dx, dy } = ghostMove(id);
+      const el = makeElement("video", at.x + dx - w / 2, at.y + dy - h / 2, { width: w, height: h, fill: "transparent", stroke: "transparent" }) as VideoElement;
       el.src = url;
       el.name = name;
       el.mimeType = f.type;
@@ -1334,6 +1367,7 @@ export function BoardApp(p: BoardAppProps) {
       if (!(e instanceof DOMException && e.name === "AbortError")) setError(tr("Couldn't add {name}: {reason}", { name, reason: e instanceof Error ? e.message : tr("it failed") }));
     } finally {
       setShrinkJobs((js) => js.filter((x) => x.id !== id));
+      ghostMoves.current.delete(id);
       URL.revokeObjectURL(preview);
     }
   };
@@ -1345,7 +1379,7 @@ export function BoardApp(p: BoardAppProps) {
     const patch = (v: Partial<DropPod>) => setDropPods((ps) => ps.map((x) => (x.id === id ? { ...x, ...v } : x)));
     const one = files.length === 1 && /^image\/(png|jpeg|webp|gif|avif)$/.test(files[0].type) ? files[0] : null;
     const preview = one ? URL.createObjectURL(one) : undefined;
-    setDropPods((ps) => [...ps, { id, x: at.x, y: at.y, preview, total: files.length, done: 0 }]);
+    setDropPods((ps) => [...ps, { id, x: at.x, y: at.y, preview, total: files.length, done: 0, dx: 0, dy: 0 }]);
     if (preview) {
       const img = new window.Image();
       // The same size the picture gets on the board (see below).
@@ -1354,8 +1388,11 @@ export function BoardApp(p: BoardAppProps) {
     }
     return {
       step: (done: number) => patch({ done }),
+      /** Where the items should land: the drop point, or wherever the person has dragged the card since. */
+      at: () => { const { dx, dy } = ghostMove(id); return { x: at.x + dx, y: at.y + dy }; },
       end: () => {
         patch({ leaving: true });
+        ghostMoves.current.delete(id);
         setTimeout(() => { setDropPods((ps) => ps.filter((x) => x.id !== id)); if (preview) URL.revokeObjectURL(preview); }, 200);
       },
     };
@@ -1507,7 +1544,8 @@ export function BoardApp(p: BoardAppProps) {
         }
         pod.step(i + 1);
       }
-      // Rows about as wide as they are tall, centered on the drop point.
+      // Rows about as wide as they are tall, centered on the drop point (or where the waiting card was dragged to).
+      const land = pod.at();
       const gap = 32;
       const boxes = items.map((els) => unionRect(els.map(elBounds))!);
       const totalArea = boxes.reduce((a, b) => a + (b.width + gap) * (b.height + gap), 0);
@@ -1519,10 +1557,10 @@ export function BoardApp(p: BoardAppProps) {
         row.idx.push(i); row.w += b.width + gap; row.h = Math.max(row.h, b.height);
       });
       const totalH = rows.reduce((a, r) => a + r.h + gap, -gap);
-      let y = origin.y - totalH / 2;
+      let y = land.y - totalH / 2;
       const z = Date.now();
       for (const row of rows) {
-        let x = origin.x - (row.w - gap) / 2;
+        let x = land.x - (row.w - gap) / 2;
         for (const i of row.idx) {
           const b = boxes[i];
           for (const el of items[i]) created.push({ ...el, x: el.x - b.x + x, y: el.y - b.y + y, z: z + created.length });
@@ -2284,8 +2322,11 @@ export function BoardApp(p: BoardAppProps) {
               style={{ ...worldToScreenStyle(dropFolder.x, dropFolder.y), width: `calc(${dropFolder.width}px * var(--cam-s))`, height: `calc(${dropFolder.height}px * var(--cam-s))` }} />
           )}
           {dropPods.map((d) => (
-            <div key={d.id} className={`drop-pod pointer-events-none absolute z-[4] ${d.leaving ? "drop-pod-leaving" : ""}`}
-              style={{ ...worldToScreenStyle(d.x, d.y), width: d.w ? `calc(${d.w}px * var(--cam-s))` : 168, height: d.h ? `calc(${d.h}px * var(--cam-s))` : 112 }}>
+            // Editors can drag it while the files are on their way: they land where it is let go.
+            <div key={d.id} className={`drop-pod absolute z-[4] ${canEdit && !d.leaving ? "upload-ghost-draggable" : "pointer-events-none"} ${d.leaving ? "drop-pod-leaving" : ""}`}
+              title={canEdit ? tr("Drag to move where it lands") : undefined}
+              onPointerDown={(e) => dragGhost(e, d.id, (dx, dy) => setDropPods((ps) => ps.map((x) => (x.id === d.id ? { ...x, dx, dy } : x))))}
+              style={{ ...worldToScreenStyle(d.x + d.dx, d.y + d.dy), width: d.w ? `calc(${d.w}px * var(--cam-s))` : 168, height: d.h ? `calc(${d.h}px * var(--cam-s))` : 112 }}>
               {d.preview && <img src={d.preview} alt="" className="drop-pod-preview" draggable={false} />}
               <span className="drop-pod-sheen" />
               {!d.preview && (
@@ -2304,8 +2345,10 @@ export function BoardApp(p: BoardAppProps) {
           <GoogleEmbeds elements={elements} camera={camera} hiddenIds={hiddenIds} selection={selection} />
           {shrinkJobs.map((j) => (
             // A ghost of each video still on its way, where it will land, with its progress.
-            <div key={j.id} className="pointer-events-none absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40"
-              style={{ ...worldToScreenStyle(j.x, j.y), width: `calc(${j.w}px * var(--cam-s))`, height: `calc(${j.h}px * var(--cam-s))` }}>
+            <div key={j.id} className={`absolute z-[4] overflow-hidden rounded-md border-2 border-dashed border-brand-500/70 bg-slate-800/40 ${canEdit ? "upload-ghost-draggable" : "pointer-events-none"}`}
+              title={canEdit ? tr("Drag to move where it lands") : undefined}
+              onPointerDown={(e) => dragGhost(e, j.id, (dx, dy) => setShrinkJobs((js) => js.map((x) => (x.id === j.id ? { ...x, dx, dy } : x))))}
+              style={{ ...worldToScreenStyle(j.x + (j.dx ?? 0), j.y + (j.dy ?? 0)), width: `calc(${j.w}px * var(--cam-s))`, height: `calc(${j.h}px * var(--cam-s))` }}>
               <video src={`${j.preview}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover opacity-45" />
               <div className="absolute inset-0 flex items-center justify-center p-1">
                 <span className="max-w-full truncate rounded-full bg-slate-900/80 px-2.5 py-1 text-xs text-white">
@@ -2994,7 +3037,7 @@ function formatDuration(sec: number) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`;
 }
 /** Files on their way up, shown where they will land (board coordinates, centered there). `w`/`h`: a single picture's size on the board, once read. */
-type DropPod = { id: string; x: number; y: number; w?: number; h?: number; preview?: string; total: number; done: number; leaving?: boolean };
+type DropPod = { id: string; x: number; y: number; dx: number; dy: number; w?: number; h?: number; preview?: string; total: number; done: number; leaving?: boolean };
 
 /** First piece of an upload; the server says the size of the rest (see the board's assets route). */
 const UPLOAD_PIECE = 4 * 1024 * 1024;
