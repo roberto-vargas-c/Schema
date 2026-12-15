@@ -2155,6 +2155,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return keepMinSize(o, { ...n, x: b.x * scale + cx, y: b.y * scale + cy, width: b.width * scale, height: b.height * scale });
   };
 
+  // The size under a single item follows it while it is being resized (the item itself only changes when the resize ends).
+  const sizeLabelLive = useRef<((b: SizeBox | null) => void) | null>(null);
+  const onTransform = () => {
+    const nodes = trRef.current?.nodes() ?? [];
+    const node = nodes.length === 1 ? nodes[0] : undefined;
+    const el = node && byId.get(node.id());
+    if (!node || !el) return;
+    sizeLabelLive.current?.({ x: node.x(), y: node.y(), width: Math.max(20, el.width * node.scaleX()), height: Math.max(20, el.height * node.scaleY()) });
+  };
+
   const onTransformEnd = (id: string) => {
     setGuides([]);
     const node = stageRef.current?.findOne(`#${id}`);
@@ -2164,6 +2174,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       // A pinch took over: undo the resize or turn so far.
       node.setAttrs({ x: el.x, y: el.y, rotation: el.rotation ?? 0, scaleX: 1, scaleY: 1 });
       trRef.current?.forceUpdate();
+      sizeLabelLive.current?.(null);
       return;
     }
     const sx = node.scaleX(), sy = node.scaleY();
@@ -2352,15 +2363,15 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const sized = props.showDimensions && selection.length === 1 && !gesture ? byId.get(selection[0]) : undefined;
   const sizedBox = sized && sized.type !== "connector" && sized.type !== "pen" ? bounds(sized) : null;
   // In real units when the item sits on a scaled plan (or the board has a scale), otherwise in board pixels.
-  const sizeLabel = (b: { x: number; y: number; width: number; height: number }) => {
+  const sizeLabel = (b: SizeBox) => {
     const k = metersPerPxAt(elements, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, boardScale);
     return k ? `${formatLength(b.width * k, unit)} × ${formatLength(b.height * k, unit)}` : `${Math.round(b.width)} × ${Math.round(b.height)}`;
   };
   const peerSel = peers.flatMap((p) => (p.selection ?? []).map((id) => ({ id, color: p.color })));
 
   // Element nodes get the same handler functions on every render, so a pan or zoom doesn't redraw them.
-  const handlers = useRef({ onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit, resizeBound });
-  handlers.current = { onDragStart, onDragMove, onDragEnd, onTransformEnd, startEdit, resizeBound };
+  const handlers = useRef({ onDragStart, onDragMove, onDragEnd, onTransform, onTransformEnd, startEdit, resizeBound });
+  handlers.current = { onDragStart, onDragMove, onDragEnd, onTransform, onTransformEnd, startEdit, resizeBound };
   const stable = useMemo(() => ({
     onDragStart: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => handlers.current.onDragStart(id, evt),
     onDragMove: (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => handlers.current.onDragMove(id, evt),
@@ -2370,6 +2381,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     boundBox: (o: TrBox, n: TrBox) => handlers.current.resizeBound(o, n),
     // Konva hands the pointer event only to this one: note whether Alt is held to resize without snapping.
     anchorBound: (_old: Konva.Vector2d, pos: Konva.Vector2d, e: { altKey?: boolean }) => { resizeAlt.current = !!e?.altKey; return pos; },
+    transform: () => handlers.current.onTransform(),
     endTransform: () => setGuides([]),
   }), []);
   // Dark-mode copies are kept per element, so an unchanged element stays the same object.
@@ -2685,7 +2697,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
             rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
-            ignoreStroke boundBoxFunc={stable.boundBox} anchorDragBoundFunc={stable.anchorBound} onTransformEnd={stable.endTransform} />
+            ignoreStroke boundBoxFunc={stable.boundBox} anchorDragBoundFunc={stable.anchorBound} onTransform={stable.transform} onTransformEnd={stable.endTransform} />
         </Layer>
         <Layer listening={false} ref={overlayLayerRef}>
           {landings.map((l) => l.units.map((u, i) => {
@@ -2883,10 +2895,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       </div>
 
       {sizedBox && (
-        <div className="pointer-events-none absolute left-0 top-0 z-[5] whitespace-nowrap rounded bg-slate-800/85 px-1.5 py-0.5 text-[11px] tabular-nums text-white"
-          style={{ transform: `translate(${(sizedBox.x + sizedBox.width / 2) * s + camera.x}px, ${(sizedBox.y + sizedBox.height) * s + camera.y + 10}px) translateX(-50%)` }}>
-          {sizeLabel(sizedBox)}
-        </div>
+        // Keyed by the item's box, so a resize that has ended (or another item) starts from the item as it is.
+        <SizeLabel key={`${sized!.id}:${sizedBox.x}:${sizedBox.y}:${sizedBox.width}:${sizedBox.height}`} box={sizedBox} camera={camera}
+          label={sizeLabel} live={sizeLabelLive} />
       )}
       {/* Remote cursors */}
       {props.showCursors !== false && peers.map((p) =>
@@ -3064,6 +3075,24 @@ function LivePen({ register, render }: { register: (f: (() => void) | null) => v
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { register(tick); return () => register(null); }, [register]);
   return <>{render()}</>;
+}
+
+type SizeBox = { x: number; y: number; width: number; height: number };
+
+/** Width × height under the selected item. While the item is being resized, Canvas hands it the size so far through `live`
+ * (only this label redraws, not the board). */
+function SizeLabel({ box, camera, label, live }: {
+  box: SizeBox; camera: Camera; label: (b: SizeBox) => string; live: { current: ((b: SizeBox | null) => void) | null };
+}) {
+  const [now, setNow] = useState<SizeBox | null>(null);
+  useEffect(() => { live.current = setNow; return () => { if (live.current === setNow) live.current = null; }; }, [live]);
+  const b = now ?? box, s = camera.scale;
+  return (
+    <div className="pointer-events-none absolute left-0 top-0 z-[5] whitespace-nowrap rounded bg-slate-800/85 px-1.5 py-0.5 text-[11px] tabular-nums text-white"
+      style={{ transform: `translate(${(b.x + b.width / 2) * s + camera.x}px, ${(b.y + b.height) * s + camera.y + 10}px) translateX(-50%)` }}>
+      {label(b)}
+    </div>
+  );
 }
 
 const SNAPS_45 = [0, 45, 90, 135, 180, 225, 270, 315];
