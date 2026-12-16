@@ -170,15 +170,29 @@ test("only the stock pictures that can be shown are kept", () => {
   const answer = { data: [
     { id: 7, title: "Oak", url: "https://example.com/7", image: { source: { url: "https://img.example/7.jpg" } }, author: { name: "A. Maker" } },
     { id: "8", image: { source: { url: "https://img.example/8.jpg" } }, url: "javascript:alert(1)" }, // the id as text, and a page that isn't one
-    { id: 9, image: { source: { url: "http://img.example/9.jpg" } } },                              // not https
+    { id: 9, image: { source: { url: "http://img.example/9.jpg" } } },                              // http
     { id: 10, image: {} }, { title: "No id", image: { source: { url: "https://img.example/x.jpg" } } }, null,
   ] };
   assert.deepEqual(stockPictures(answer), [
     { id: 7, title: "Oak", preview: "https://img.example/7.jpg", author: "A. Maker", page: "https://example.com/7" },
     { id: 8, title: "", preview: "https://img.example/8.jpg", author: "", page: "" },
+    { id: 9, title: "", preview: "https://img.example/9.jpg", author: "", page: "" }, // read as https
   ]);
-  assert.deepEqual(stockPictures(answer, true).map((p) => p.id), [7, 8, 9]);
+  assert.deepEqual(stockPictures(answer, true).map((p) => p.preview), ["https://img.example/7.jpg", "https://img.example/8.jpg", "http://img.example/9.jpg"]);
   for (const bad of [null, {}, { data: "no" }, "text"]) assert.deepEqual(stockPictures(bad), []);
+  // the preview is found where the live service puts it, whatever that is, and read as https
+  const shapes = [
+    { image: { type: "photo", source: { key: "large", size: "626x417", url: "//img.example/a.jpg" } } },
+    { image: { type: "photo", source: { url: "http://img.example/a.jpg" } } },
+    { image: { type: "photo", source: "https://img.example/a.jpg" } },
+    { image: { type: "photo", source: { large: { url: "https://img.example/a.jpg" } } } },
+    { image: "https://img.example/a.jpg" },
+    { thumbnails: [{ width: 100, url: "https://img.example/a.jpg" }] },
+    { preview: "https://img.example/a.jpg" },
+  ];
+  for (const shape of shapes) assert.deepEqual(stockPictures({ data: [{ id: 1, ...shape }] }).map((p) => p.preview), ["https://img.example/a.jpg"], JSON.stringify(shape));
+  // never the author's picture or the page, and nothing that isn't an address
+  assert.deepEqual(stockPictures({ data: [{ id: 1, url: "https://example.com/1", author: { avatar: "https://img.example/me.jpg" }, image: { type: "photo", source: { url: "javascript:alert(1)", size: "1x1" } } }] }), []);
   // asked without the library's filters, what they would have left out is left out here
   const img = { source: { url: "https://img.example/a.jpg" } };
   assert.deepEqual(stockPictures({ data: [

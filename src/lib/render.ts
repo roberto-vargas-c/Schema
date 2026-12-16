@@ -399,7 +399,7 @@ export async function searchStock(term: string, c: Creds, limit = 8): Promise<{ 
     const first = out.data[0];
     tried.push({
       term: phrase, filters: filters.name, got: out.data.length, total: typeof out.meta?.total === "number" ? out.meta.total : null, kept: pictures.length,
-      ...(first && !pictures.length ? { keys: JSON.stringify(first).slice(0, 300) } : {}),
+      ...(first && !pictures.length ? { keys: JSON.stringify(first).slice(0, 2500) } : {}),
     });
     if (pictures.length) return { pictures, tried };
   }

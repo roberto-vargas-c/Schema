@@ -163,19 +163,46 @@ export function stockPictures(answer: unknown, anyWeb = false): StockPicture[] {
   const data = (answer as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return [];
   const text = (v: unknown) => (typeof v === "string" ? v : "");
-  const web = anyWeb ? /^https?:\/\// : /^https:\/\//;
-  type Answered = { id?: unknown; title?: unknown; url?: unknown; licenses?: unknown; image?: { type?: unknown; url?: unknown; source?: { url?: unknown } }; preview?: { url?: unknown }; author?: { name?: unknown } };
+  type Answered = { id?: unknown; title?: unknown; url?: unknown; licenses?: unknown; image?: { type?: unknown }; author?: { name?: unknown } };
   return data.flatMap((r: Answered | null) => {
     const id = typeof r?.id === "string" && /^\d+$/.test(r.id) ? Number(r.id) : r?.id;
-    const preview = text(r?.image?.source?.url) || text(r?.image?.url) || text(r?.preview?.url);
-    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !web.test(preview)) return [];
-    const kind = text(r?.image?.type);
+    const preview = stockPreview(r, anyWeb);
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !preview) return [];
+    const kind = text(r?.image?.type).toLowerCase();
     if (kind && kind !== "photo") return [];
-    const licenses = Array.isArray(r?.licenses) ? r.licenses.map((l: { type?: unknown } | null) => text(l?.type)).filter(Boolean) : [];
+    const licenses = Array.isArray(r?.licenses) ? r.licenses.map((l: { type?: unknown } | null) => text(l?.type).toLowerCase()).filter(Boolean) : [];
     if (licenses.length && !licenses.includes("freemium")) return [];
     const page = text(r?.url);
     return [{ id, title: text(r?.title).slice(0, 120), preview, author: text(r?.author?.name).slice(0, 80), page: /^https:\/\//.test(page) ? page : "" }];
   });
+}
+
+/**
+ * The address of the preview picture in one item of the stock library's answer, as https; "" if it has none. It is looked for
+ * where the service documents it (image.source.url) and then anywhere else under the item's picture fields, since the live
+ * service has not always answered in the documented shape. An address without a scheme, or with http, is read as https.
+ */
+function stockPreview(item: unknown, anyWeb: boolean): string {
+  const usable = (v: unknown): string => {
+    if (typeof v !== "string") return "";
+    const u = v.trim().replace(/^\/\//, "https://");
+    if (/^https:\/\/\S+$/.test(u)) return u;
+    if (/^http:\/\/\S+$/.test(u)) return anyWeb ? u : u.replace(/^http:/, "https:");
+    return "";
+  };
+  /** The first usable address under `v`, the fields named like an address first. */
+  const within = (v: unknown, depth: number): string => {
+    if (typeof v === "string") return usable(v);
+    if (!v || typeof v !== "object" || depth > 4) return "";
+    const entries = Object.entries(v as Record<string, unknown>);
+    for (const [k, x] of entries) if (/^(url|src|href|large|medium|small|preview|thumbnail)$/i.test(k) && usable(x)) return usable(x);
+    for (const [, x] of entries) { const found = within(x, depth + 1); if (found) return found; }
+    return "";
+  };
+  const r = item as Record<string, unknown> | null;
+  if (!r || typeof r !== "object") return "";
+  for (const k of ["image", "preview", "previews", "thumbnail", "thumbnails", "images"]) { const found = within(r[k], 0); if (found) return found; }
+  return "";
 }
 
 /** A stock product picture shows one object and little else: the whole frame is the object's box, its middle the point on it. */
