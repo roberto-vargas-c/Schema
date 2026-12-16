@@ -2166,6 +2166,7 @@ export const APP: Catalog = {
   "There are no other boards to link yet.": ["Es gibt noch keine anderen Boards zum Verlinken.", "Todavía no hay otros tableros que enlazar."],
   "Couldn't load the boards.": ["Die Boards konnten nicht geladen werden.", "No se han podido cargar los tableros."],
   "Try again": ["Erneut versuchen", "Reintentar"],
+  "This workspace": ["Dieser Workspace", "Este espacio de trabajo"],
   "Locked board": ["Gesperrtes Board", "Tablero bloqueado"],
   "Where should the link open?": ["Wo soll der Link öffnen?", "¿Dónde debe abrirse el enlace?"],
   "The whole board": ["Das ganze Board", "El tablero entero"],
