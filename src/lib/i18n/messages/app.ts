@@ -1994,6 +1994,7 @@ export const APP: Catalog = {
   "Tap a material to place it as a swatch. Swatches join the material board: they get a code and show in the finishes schedule.": ["Tippen Sie auf ein Material, um es als Muster zu platzieren. Die Muster gehören zum Materialboard: Sie erhalten einen Code und erscheinen in der Oberflächenliste.", "Toca un material para colocarlo como muestra. Las muestras se suman al tablero de materiales: reciben un código y aparecen en el cuadro de acabados."],
   "No materials found in this picture.": ["In diesem Bild wurden keine Materialien gefunden.", "No se han encontrado materiales en esta imagen."],
   "Place {name} on the board": ["{name} auf dem Board platzieren", "Colocar {name} en el tablero"],
+  "Adding {i} of {n}…": ["{i} von {n} wird hinzugefügt …", "Añadiendo {i} de {n}…"],
   "Add all under the picture": ["Alle unter dem Bild hinzufügen", "Añadir todos bajo la imagen"],
   "No furniture or objects found in this picture.": ["In diesem Bild wurden keine Möbel oder Objekte gefunden.", "No se han encontrado muebles ni objetos en esta imagen."],
   "Cutting out…": ["Wird freigestellt …", "Recortando…"],
