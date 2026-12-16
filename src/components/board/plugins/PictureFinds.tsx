@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Armchair, ChevronRight, Globe, ImageIcon, Layers, Library, Loader2, Plus, RefreshCw, Sparkles, type LucideIcon } from "lucide-react";
 import {
-  LOOK_MAX_SIDE, averageHex, bestTile, centerSquare, cropAround, cutoutColumns, cutoutItems, flowGroups, materialSwatch, nextMaterialCode, sourcePicture, wholeFrame,
+  LOOK_MAX_SIDE, averageHex, bestTile, centerSquare, cropAround, cutoutColumns, cutoutItems, flowGroups, mapLimited, materialSwatch, nextMaterialCode, sourcePicture, wholeFrame,
   type Found, type FoundMaterial, type FoundObject, type StockPicture,
 } from "@/lib/board/extract";
 import { MATERIAL_LIBRARY, type LibraryMaterial } from "@/lib/board/materialLibrary";
@@ -25,6 +25,9 @@ const WORK_SIDE = 2400;
 const SEARCH_SIDE = 320;
 /** Side of a material's tile as it goes on the board. */
 const TILE_SIDE = 512;
+
+/** How many items "Add all" prepares (downloads, cuts out, uploads) at the same time. */
+const ADD_AT_ONCE = 4;
 
 /** Where an item's picture comes from: the bundled material library, the stock library, or the board's picture itself. */
 type Source = "library" | "web" | "picture";
@@ -56,6 +59,8 @@ type Finds = {
   objects: ObjectFind[];
   /** True while objects are being cut out, one after the other. */
   cutting?: boolean;
+  /** While "Add all" is at work on a tab: how many of its items are ready to go on the board. */
+  adding?: { tab: "materials" | "objects"; done: number; total: number };
 };
 
 // What was found, kept for the page by picture, so closing the panel or looking at another picture doesn't spend a second
@@ -339,23 +344,28 @@ export function PictureFinds({ ctx, image, tab, status }: {
   });
   const addMaterials = async () => {
     const n = f.materials.length;
-    if (!n) return;
+    if (!n || f.adding) return;
+    f.adding = { tab: "materials", done: 0, total: n }; changed();
     try {
       // as wide as the picture together, unless the board already has swatches of a size
       const side = others[0]?.width ?? Math.max(40, image.width / (n + (n - 1) * 0.12));
       const codes: string[] = [];
-      const groups: BoardElement[][] = [];
-      for (const m of f.materials) {
-        const code = nextMaterialCode(ctx.elements, codes);
-        codes.push(code);
-        await working(m, async () => { groups.push(await swatchOf(m, code, side)); });
-      }
+      for (let i = 0; i < n; i++) codes.push(nextMaterialCode(ctx.elements, codes));
+      // several at a time: each is a download and an upload, and one after the other they add up
+      const groups = await mapLimited(f.materials, ADD_AT_ONCE, async (m, i) => {
+        let items: BoardElement[] = [];
+        await working(m, async () => { items = await swatchOf(m, codes[i], side); });
+        if (f.adding) f.adding.done++;
+        changed();
+        return items;
+      });
       const els = flowGroups(groups, image.x, bottomOf(image, ctx.elements) + side * 0.2, Math.max(image.width, side) + 1, side * 0.12);
       ctx.api.add(els);
       ctx.select(els.map((e) => e.id));
       ctx.reveal([image, ...els]);
       ctx.toast(trn(n, "Added {n} material swatch under the picture.", "Added {n} material swatches under the picture."));
     } catch (e) { oops(e, tr("Couldn't add the swatch")); }
+    finally { f.adding = undefined; changed(); }
   };
 
   // ── Objects ──
@@ -388,19 +398,27 @@ export function PictureFinds({ ctx, image, tab, status }: {
   });
   const ready = f.objects.filter(placeable);
   const addObjects = async () => {
-    if (!ready.length) return;
+    if (!ready.length || f.adding) return;
+    f.adding = { tab: "objects", done: 0, total: ready.length }; changed();
     try {
       // a grid of equal squares, as wide as the picture together, under it and under what was already taken from it
       const cols = cutoutColumns(ready.length), gap = 0.14;
       const cell = image.width / (cols + (cols - 1) * gap);
-      const groups: BoardElement[][] = [];
-      for (const o of ready) await working(o, async () => { groups.push(await cutoutOf(o, cell)); });
+      // several at a time: each is an upload (and for a stock photo a download and a cutout), and one after the other they add up
+      const groups = await mapLimited(ready, ADD_AT_ONCE, async (o) => {
+        let items: BoardElement[] = [];
+        await working(o, async () => { items = await cutoutOf(o, cell); });
+        if (f.adding) f.adding.done++;
+        changed();
+        return items;
+      });
       const els = flowGroups(groups, image.x, bottomOf(image, ctx.elements) + cell * 0.25, image.width + 1, cell * gap);
       ctx.api.add(els);
       ctx.select(els.map((e) => e.id));
       ctx.reveal([image, ...els]);
       ctx.toast(trn(ready.length, "Added {n} cutout under the picture.", "Added {n} cutouts under the picture."));
     } catch (e) { oops(e, tr("Upload failed")); }
+    finally { f.adding = undefined; changed(); }
   };
 
   const again = (
@@ -429,6 +447,8 @@ export function PictureFinds({ ctx, image, tab, status }: {
     );
   };
   const busyMark = <span className="absolute inset-0 flex items-center justify-center bg-white/60"><Loader2 size={18} className="animate-spin text-slate-700" /></span>;
+  const adding = f.adding?.tab === tab ? f.adding : undefined;
+  const addingLabel = adding && <><Loader2 size={15} className="animate-spin" />{" "}{tr("Adding {i} of {n}…", { i: Math.min(adding.done + 1, adding.total), n: adding.total })}</>;
   const credit = (p?: StockPicture) => (p ? `Freepik${p.author ? ` · ${p.author}` : ""}` : "");
 
   if (tab === "materials") {
@@ -461,7 +481,7 @@ export function PictureFinds({ ctx, image, tab, status }: {
               );
             })}
           </div>
-          <button className="btn-primary w-full" onClick={addMaterials}><Layers size={15} />{" "}{tr("Add all under the picture")}</button>
+          <button className="btn-primary w-full" disabled={!!f.adding} onClick={addMaterials}>{addingLabel ?? <><Layers size={15} />{" "}{tr("Add all under the picture")}</>}</button>
         </>)}
         {again}
       </Section>
@@ -505,8 +525,8 @@ export function PictureFinds({ ctx, image, tab, status }: {
           })}
         </div>
         {cuttingNow >= 0 && <p className="text-[11px] text-slate-500" role="status">{tr("Cutting out {i} of {n} in your browser…", { i: cuttingNow + 1, n: fromPicture })}</p>}
-        <button className="btn-primary w-full" disabled={!ready.length} onClick={addObjects}>
-          {ready.length < f.objects.length ? <Plus size={15} /> : <Armchair size={15} />}{" "}{tr("Add all under the picture")}
+        <button className="btn-primary w-full" disabled={!ready.length || !!f.adding} onClick={addObjects}>
+          {addingLabel ?? <>{ready.length < f.objects.length ? <Plus size={15} /> : <Armchair size={15} />}{" "}{tr("Add all under the picture")}</>}
         </button>
       </>)}
       {again}

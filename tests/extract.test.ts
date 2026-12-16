@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  averageHex, bestTile, centerSquare, cleanFound, cropAround, cutoutColumns, cutoutItems, flowGroups, hintsFor, maskUsable, materialSwatch, nextMaterialCode, shapeMask, sourcePicture, stockPictures, stockSearches,
+  averageHex, bestTile, centerSquare, cleanFound, cropAround, cutoutColumns, cutoutItems, flowGroups, hintsFor, mapLimited, maskUsable, materialSwatch, nextMaterialCode, shapeMask, sourcePicture, stockPictures, stockSearches,
 } from "../src/lib/board/extract";
 import { makeElement, type BoardElement, type EmbedElement, type ImageElement } from "../src/lib/board/types";
 
@@ -234,4 +234,20 @@ test("an item found on the web gets a link under it that looks it up", () => {
   assert.deepEqual([sw[2].x, sw[2].width, sw[2].height], [0, 110, 15]);
   assert.ok(sw[2].y >= sw[1].y + sw[1].height);
   assert.equal(materialSwatch({ code: "M01", name: "Oak", color: "#b58f5c" }, "/api/assets/a2").length, 2);
+});
+
+test("mapLimited keeps the order, runs at most `limit` at once, and stops after a failure", async () => {
+  let running = 0, most = 0;
+  const out = await mapLimited([30, 5, 20, 1, 10], 2, async (ms, i) => {
+    most = Math.max(most, ++running);
+    await new Promise((r) => setTimeout(r, ms));
+    running--;
+    return `${i}:${ms}`;
+  });
+  assert.deepEqual(out, ["0:30", "1:5", "2:20", "3:1", "4:10"]);
+  assert.equal(most, 2);
+  assert.deepEqual(await mapLimited([], 4, async () => 1), []);
+  const started: number[] = [];
+  await assert.rejects(mapLimited([1, 2, 3, 4, 5, 6], 2, async (n) => { started.push(n); if (n === 2) throw new Error("no"); await new Promise((r) => setTimeout(r, 5)); return n; }), /no/);
+  assert.ok(started.length < 6);
 });

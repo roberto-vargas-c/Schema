@@ -387,6 +387,23 @@ export function cutoutItems(name: string, src: string, width: number, height: nu
 export const cutoutColumns = (n: number) => Math.min(6, Math.max(4, Math.ceil(n / 2)));
 
 /**
+ * Runs `job` over every item, at most `limit` at a time, and gives the results in the items' order. Stops handing out new
+ * items after the first failure and rejects with it.
+ */
+export async function mapLimited<T, R>(items: T[], limit: number, job: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let at = 0, failed = false;
+  const lane = async () => {
+    while (!failed && at < items.length) {
+      const i = at++;
+      try { out[i] = await job(items[i], i); } catch (e) { failed = true; throw e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, lane));
+  return out;
+}
+
+/**
  * Groups of items (each from (0, 0), like materialSwatch's) set out in rows from (x, y), left to right, wrapping after
  * `maxWidth`; rows are as tall as their tallest group.
  */
