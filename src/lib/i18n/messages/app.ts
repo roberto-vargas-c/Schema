@@ -2027,6 +2027,9 @@ export const APP: Catalog = {
   "Magnific didn't hand over that stock picture. Try another one.": ["Magnific hat dieses Stockfoto nicht geliefert. Versuchen Sie ein anderes.", "Magnific no ha entregado esa foto de stock. Prueba con otra."],
   // HTML embeds
   "Claude artifact": ["Claude-Artefakt", "Artefacto de Claude"],
+  "Claude doesn't let other sites show this artifact, so it can't run on the board. Double-click to open it in a new tab.": ["Claude erlaubt anderen Websites nicht, dieses Artefakt anzuzeigen, daher läuft es nicht auf dem Board. Doppelklicken Sie, um es in einem neuen Tab zu öffnen.", "Claude no permite que otros sitios muestren este artefacto, así que no puede funcionar en el tablero. Haz doble clic para abrirlo en una pestaña nueva."],
+  "Claude doesn't let other sites show this artifact, so it was added as a link that opens in a new tab.": ["Claude erlaubt anderen Websites nicht, dieses Artefakt anzuzeigen. Es wurde daher als Link hinzugefügt, der sich in einem neuen Tab öffnet.", "Claude no permite que otros sitios muestren este artefacto, así que se añadió como un enlace que se abre en una pestaña nueva."],
+  "Opens in Claude": ["Öffnet sich in Claude", "Se abre en Claude"],
   "Picture added next to the embed": ["Bild neben der Einbettung hinzugefügt", "Imagen añadida junto a la inserción"],
   "Upload an .html file, or a Claude artifact's .jsx or .tsx file": ["Eine .html-Datei oder die .jsx- oder .tsx-Datei eines Claude-Artefakts hochladen", "Subir un archivo .html, o el archivo .jsx o .tsx de un artefacto de Claude"],
   "Paste HTML, CSS and JavaScript here, as one page, or the code of a Claude artifact": ["HTML, CSS und JavaScript hier als eine Seite einfügen, oder den Code eines Claude-Artefakts", "Pega aquí HTML, CSS y JavaScript como una sola página, o el código de un artefacto de Claude"],
