@@ -218,6 +218,21 @@ export function liveUrlFor(raw: string): { url: string; site: string } | null {
   return snippet ? { url: u.href, site: host } : null;
 }
 
+/**
+ * A link to an artifact page on claude.ai (claude.ai/artifact/<id>, claude.ai/code/artifact/<id>). Unlike a published
+ * chat artifact's embed address, claude.ai answers these pages with `frame-ancestors 'self'`: no other site may show
+ * them in a frame, so on a board they can only be a card that opens the artifact in a tab of its own.
+ */
+export function isClaudeArtifactLink(raw: string | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" && u.hostname.toLowerCase().replace(/^www\./, "") === "claude.ai" && /^\/(code\/)?artifact\/[\w-]{6,}\/?$/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** An address that may go in a frame: https only (never `javascript:` or `data:`), whatever the board's content says. */
 export function safeFrameUrl(raw: string | undefined): string | null {
   if (!raw) return null;
