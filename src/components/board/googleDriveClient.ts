@@ -1,6 +1,6 @@
 "use client";
 
-import { googleFileFromMime, type GoogleRef } from "@/lib/board/googleFiles";
+import { googleFileFromMime, googlePictureLike, type GoogleRef } from "@/lib/board/googleFiles";
 
 /** Opens Google's sign-in in a small window; resolves when it reports back (or the window is closed). */
 export function connectGoogleInPopup(purpose: "calendar" | "drive"): Promise<{ ok: boolean; error?: string }> {
@@ -39,7 +39,8 @@ export async function driveSetup(): Promise<DriveSetup> {
   }
 }
 
-export type PickedFile = { ref: GoogleRef; title: string; url?: string };
+/** `asImage`: a picture to copy onto the board as a normal image, not shown live from Google. */
+export type PickedFile = { ref: GoogleRef; title: string; url?: string; mimeType?: string; asImage?: boolean };
 
 type PickerDoc = { id: string; name?: string; mimeType?: string; url?: string; resourceKey?: string };
 type PickerApi = {
@@ -89,8 +90,9 @@ export async function pickFromDrive(setup: DriveSetup, opts: { locale?: string; 
   const p = await loadPicker();
   return new Promise<PickedFile[]>((resolve) => {
     const list = (id: unknown) => {
-      // drive.file can't show thumbnails, so Google recommends the list.
-      const v = new p.DocsView(id).setMode(p.DocsViewMode.LIST);
+      // Opens as a grid of thumbnails, which is what helps with pictures and drawings; the picker's own button (top right)
+      // switches to the list. A single file to confirm stays a list.
+      const v = new p.DocsView(id).setMode(opts.onlyFile ? p.DocsViewMode.LIST : p.DocsViewMode.GRID);
       if (opts.onlyFile) v.setFileIds(opts.onlyFile);
       return v;
     };
@@ -100,7 +102,7 @@ export async function pickFromDrive(setup: DriveSetup, opts: { locale?: string; 
           const out: PickedFile[] = [];
           for (const d of data.docs ?? []) {
             const ref = googleFileFromMime(d.id, d.mimeType, d.resourceKey);
-            if (ref) out.push({ ref, title: (d.name ?? "").slice(0, 200), url: d.url });
+            if (ref) out.push({ ref, title: (d.name ?? "").slice(0, 200), url: d.url, mimeType: d.mimeType });
           }
           resolve(out);
         } else if (data.action === p.Action.CANCEL) resolve([]);
@@ -118,6 +120,49 @@ export async function pickFromDrive(setup: DriveSetup, opts: { locale?: string; 
     }
     b.build().setVisible(true);
   });
+}
+
+const PICTURES_KEY = "schema.drivePictures";
+/** Whether pictures picked from Drive go on the board as normal images (this person's choice, kept in this browser). */
+export function drivePicturesAsImages(): boolean {
+  try { return localStorage.getItem(PICTURES_KEY) === "image"; } catch { return false; }
+}
+export function setDrivePicturesAsImages(on: boolean) {
+  try { localStorage.setItem(PICTURES_KEY, on ? "image" : "live"); } catch { /* private mode */ }
+}
+
+export const isDrivePicture = (f: Pick<PickedFile, "ref" | "title" | "mimeType">) => googlePictureLike(f.ref, f.mimeType, f.title);
+
+export class DriveDownloadError extends Error {
+  constructor(msg: string, public notPicked = false) { super(msg); }
+}
+
+/**
+ * A Drive file's bytes, fetched in this browser from Google with the person's own connection (never through Schema's
+ * servers). Google only hands over files this person picked with Schema.
+ */
+export async function downloadDriveFile(f: Pick<PickedFile, "ref" | "title" | "mimeType">, setup?: DriveSetup | null): Promise<File> {
+  const s = setup?.token ? setup : await driveSetup();
+  if (!s.token) throw new DriveDownloadError("Connect Google Drive first", true);
+  const { id, resourceKey } = f.ref;
+  let res: Response;
+  try {
+    res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, {
+      headers: { authorization: `Bearer ${s.token}`, ...(resourceKey ? { "X-Goog-Drive-Resource-Keys": `${id}/${resourceKey}` } : {}) },
+    });
+  } catch {
+    throw new DriveDownloadError("Couldn't reach Google");
+  }
+  if (res.status === 404 || res.status === 401 || res.status === 403) throw new DriveDownloadError("Google didn't hand over this file", true);
+  if (!res.ok) throw new DriveDownloadError("Couldn't reach Google");
+  const blob = await res.blob();
+  const type = f.mimeType || (blob.type.startsWith("image/") ? blob.type : "") || mimeFromName(f.title);
+  return new File([blob], f.title || "picture", { type });
+}
+
+function mimeFromName(name: string) {
+  const ext = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
+  return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : ext ? `image/${ext}` : "";
 }
 
 /** A file's name from Google, when this person has picked it before; null otherwise. */

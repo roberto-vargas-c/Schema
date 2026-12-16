@@ -46,7 +46,7 @@ export function PropertiesBar({
   /** An HTML embed or a live page is selected: start or stop it here, and open its code (HTML embeds). */
   embed?: { running: boolean; onRun: () => void; onStop: () => void; onFull?: () => void; onCode?: () => void };
   /** A Google file is selected (open it, read a Sheets range as a table), or a table read from Google Sheets (open its spreadsheet, read it again). */
-  google?: { onOpen: () => void; onTable?: () => void; onRefresh?: () => void; from?: string };
+  google?: { onOpen: () => void; onTable?: () => void; onImage?: () => void; onRefresh?: () => void; from?: string };
   /** A board link is selected: open its board, or change which board (or frame) it opens. */
   boardLink?: { onOpen: () => void; onChange?: () => void };
   /** A frame is selected: copy a link that opens the board on it (pasted on another board, it becomes a board link). */
@@ -675,6 +675,7 @@ export function PropertiesBar({
       {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Crop and trim video")} aria-label={tr("Crop and trim video")} onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
       {google && <>
         {google.onTable && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Put a range of this spreadsheet on the board as a table")} onClick={google.onTable}><Table2 size={15} />{" "}{tr("Range as a table")}</button>}
+        {google.onImage && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Copy this picture onto the board as a normal image, in place of the live Google file")} data-testid="google-as-image" onClick={google.onImage}><ImageIcon size={15} />{" "}{tr("Use as image")}</button>}
         {google.onRefresh && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={google.from ? tr("Read {range} from Google Sheets again", { range: google.from }) : tr("Refresh from Google Sheets")} onClick={google.onRefresh}><RefreshCw size={15} />{" "}{tr("Refresh")}</button>}
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Open in Google")} aria-label={tr("Open in Google")} onClick={google.onOpen}><ExternalLink size={16} /></button>
       </>}

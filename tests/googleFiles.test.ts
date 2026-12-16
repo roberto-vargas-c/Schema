@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cellsFromValues, cleanGoogleTitle, cleanRange, googleAccessProbeUrl, googleFileFromMime, googleFileFromUrl, googleOpenUrl, googlePreviewUrl, isCellRange, quoteSheet,
+  cellsFromValues, cleanGoogleTitle, cleanRange, googleAccessProbeUrl, googleFileFromMime, googleFileFromUrl, googleOpenUrl, googlePictureLike, googlePreviewUrl, isCellRange, quoteSheet,
 } from "../src/lib/board/googleFiles";
 
 const ID = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
@@ -112,4 +112,14 @@ test("a range's values become a table's cells", () => {
   assert.equal(big.cut, true);
   assert.deepEqual(cellsFromValues(undefined), { cells: [], cut: false });
   assert.deepEqual(cellsFromValues("nope").cells, []);
+});
+
+test("Drive pictures are told apart from other Drive files", () => {
+  const file = { kind: "file" as const, id: ID };
+  assert.equal(googlePictureLike(file, "image/jpeg"), true);
+  assert.equal(googlePictureLike(file, "application/pdf", "scan.jpg"), false);
+  assert.equal(googlePictureLike(file, undefined, "PXL_20260412_124324000.jpg"), true);
+  assert.equal(googlePictureLike(file, undefined, "Voucher.pdf"), false);
+  assert.equal(googlePictureLike(file, "image/heic"), false);
+  assert.equal(googlePictureLike({ kind: "drawing", id: ID }, undefined, "plan.png"), false);
 });
