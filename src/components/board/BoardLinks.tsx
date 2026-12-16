@@ -2,13 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Frame, LayoutDashboard, Search, Waypoints, X } from "lucide-react";
-import { boardsToOpen } from "@/app/actions/workspace";
 import { BoardThumb } from "@/components/BoardThumb";
 import type { BoardRef, LinkedBoardInfo } from "@/lib/board/boardLinks";
 import { boardFrames, linkedBoardInfo } from "./boardLinkCards";
+import { useBoardsToOpen } from "./useBoardsToOpen";
+import type { BoardToOpen } from "@/lib/boardsToOpen";
 import { tr, trn } from "@/lib/i18n";
-
-type Found = { id: string; title: string; folder: string | null };
 
 /**
  * Picks the board a board link opens, and optionally the frame on it to land on. Lists the workspace's boards the person can
@@ -19,20 +18,13 @@ export function BoardLinkDialog({ workspaceId, currentId, initial, onPick, onClo
   onPick: (ref: BoardRef) => void; onClose: () => void;
 }) {
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<Found[] | null>(null);
   const [board, setBoard] = useState<{ id: string; title: string } | null>(initial ? { id: initial.id, title: "" } : null);
   const [frame, setFrame] = useState<string>(initial?.frame ?? "");
   const [info, setInfo] = useState<LinkedBoardInfo | null>(null);
   const [frames, setFrames] = useState<{ id: string; title: string }[] | null>(null);
 
-  useEffect(() => {
-    if (board) return;
-    let live = true;
-    const t = setTimeout(() => {
-      boardsToOpen(workspaceId, q).then((r) => { if (live) setFound(r.filter((b) => b.id !== currentId)); }).catch(() => { if (live) setFound([]); });
-    }, q ? 200 : 0);
-    return () => { live = false; clearTimeout(t); };
-  }, [q, workspaceId, currentId, board]);
+  const list = useBoardsToOpen(workspaceId, q, !!board);
+  const found = list.found?.filter((b) => b.id !== currentId) ?? null;
 
   useEffect(() => {
     if (!board) { setInfo(null); setFrames(null); return; }
@@ -43,7 +35,7 @@ export function BoardLinkDialog({ workspaceId, currentId, initial, onPick, onClo
   }, [board]);
 
   const title = board?.title || (info && !info.locked ? info.title : "") || tr("Untitled board");
-  const pick = (b: Found) => { setBoard({ id: b.id, title: b.title }); setFrame(""); };
+  const pick = (b: BoardToOpen) => { setBoard({ id: b.id, title: b.title }); setFrame(""); };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" onClick={onClose}>
@@ -67,12 +59,18 @@ export function BoardLinkDialog({ workspaceId, currentId, initial, onPick, onClo
             </div>
             <p className="px-4 pb-1 text-xs text-slate-500">{tr("The card shows the board's name and picture to people who can open it, and a locked card to everyone else.")}</p>
             <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              {found === null && <li className="px-3 py-2 text-sm text-slate-500">{tr("Loading…")}</li>}
+              {list.failed && (
+                <li className="flex items-center gap-2 px-3 py-2 text-sm text-slate-500" role="alert">
+                  <span className="min-w-0 flex-1">{tr("Couldn't load the boards.")}</span>
+                  <button type="button" className="btn-outline shrink-0 px-2 py-1 text-xs" onClick={list.retry}>{tr("Try again")}</button>
+                </li>
+              )}
+              {found === null && !list.failed && <li className="px-3 py-2 text-sm text-slate-500">{tr("Loading…")}</li>}
               {found && !found.length && <li className="px-3 py-2 text-sm text-slate-500">{q ? tr("No boards match.") : tr("There are no other boards to link yet.")}</li>}
               {found?.map((b) => (
                 <li key={b.id}>
-                  <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-100" onClick={() => pick(b)}>
-                    <LayoutDashboard size={15} className="shrink-0 text-slate-400" />
+                  <button type="button" className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-slate-100" onClick={() => pick(b)}>
+                    <BoardThumb boardId={b.id} version={b.version} cover={b.cover} className="h-9 w-14 shrink-0 rounded-md border border-slate-200" />
                     <span className="min-w-0 flex-1 truncate text-slate-700">{b.title || tr("Untitled board")}</span>
                     {b.folder && <span className="max-w-[40%] shrink-0 truncate text-xs text-slate-400">{b.folder}</span>}
                   </button>

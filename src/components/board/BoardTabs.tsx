@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Layers, Plus, Search, X } from "lucide-react";
-import { boardsToOpen } from "@/app/actions/workspace";
+import { useBoardsToOpen } from "./useBoardsToOpen";
+import { tr } from "@/lib/i18n";
 import {
   closeBoard, moveOpenBoard, neighbourBoard, openBoard, parseOpenBoards, renameOpenBoard, type OpenBoard,
 } from "@/lib/board/openBoards";
@@ -233,15 +234,8 @@ function BoardPicker({ boards, currentId, workspaceId, showTabs, fallback, class
   boards: OpenBoards; currentId: string; workspaceId: string; showTabs: boolean; fallback: string; className: string; onClose: () => void;
 }) {
   const [q, setQ] = useState("");
-  const [found, setFound] = useState<{ id: string; title: string; folder: string | null }[] | null>(null);
+  const { found, failed, retry } = useBoardsToOpen(workspaceId, q);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => {
-      boardsToOpen(workspaceId, q).then((r) => { if (live) setFound(r); }).catch(() => { if (live) setFound([]); });
-    }, q ? 200 : 0);
-    return () => { live = false; clearTimeout(t); };
-  }, [q, workspaceId]);
   // A tap or click outside, or Escape, closes it.
   useEffect(() => {
     const down = (e: PointerEvent) => {
@@ -289,7 +283,13 @@ function BoardPicker({ boards, currentId, workspaceId, showTabs, fallback, class
           onKeyDown={(e) => { if (e.key === "Enter" && others[0]) { onClose(); boards.openNew(others[0].id); } }} />
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto">
-        {found === null && <li className="px-3 py-2 text-sm text-slate-500">Loading…</li>}
+        {failed && (
+          <li className="flex items-center gap-2 px-3 py-2 text-sm text-slate-500" role="alert">
+            <span className="min-w-0 flex-1">{tr("Couldn't load the boards.")}</span>
+            <button type="button" className="btn-outline shrink-0 px-2 py-1 text-xs" onClick={retry}>{tr("Try again")}</button>
+          </li>
+        )}
+        {found === null && !failed && <li className="px-3 py-2 text-sm text-slate-500">Loading…</li>}
         {found && !others.length && (
           <li className="px-3 py-2 text-sm text-slate-500">{q ? "No other boards match." : "Every board you can open is already open."}</li>
         )}

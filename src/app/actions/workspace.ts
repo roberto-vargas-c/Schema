@@ -539,20 +539,3 @@ export async function updateBoardSharing(
   return updated;
 }
 
-/**
- * Boards the person can open in a workspace, for the board tabs' "Open a board" list: the most recently changed first, or
- * those whose title contains `query`.
- */
-export async function boardsToOpen(workspaceId: string, query: string): Promise<{ id: string; title: string; folder: string | null }[]> {
-  const user = await requireUser();
-  const scope = await memberScope(user.id, workspaceId);
-  if (!scope) return [];
-  const q = query.trim().slice(0, 100);
-  const boards = await db.board.findMany({
-    where: { workspaceId, ...visibleBoardsWhere(scope), ...(q ? { title: { contains: q, mode: "insensitive" as const } } : {}) },
-    orderBy: { updatedAt: "desc" },
-    take: 30,
-    select: { id: true, title: true, folder: { select: { name: true } } },
-  });
-  return boards.map((b) => ({ id: b.id, title: b.title, folder: b.folder?.name ?? null }));
-}
