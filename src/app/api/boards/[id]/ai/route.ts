@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, generateDeck, generateDiagram, generateIdeas, generateDeckFromDocument, generateWidget, summarizeDocument, summarizeItems } from "@/lib/ai";
+import { AiError, aiEnabled, askWithConnections, chatWithConnections, clusterItems, convertToBoard, generateDeck, generateDiagram, generateIdeas, generateDeckFromDocument, generateWidget, summarizeDocument, summarizeItems } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { open } from "@/lib/auth/secretBox";
 import { connectorName } from "@/lib/mcp";
 import { recordUse } from "@/lib/usage";
 import { PER_HOUR, allowAi } from "@/lib/aiLimit";
+import { boardTools } from "@/lib/boardChatTools";
+import { boardAccessForUser } from "@/lib/permissions";
+import { CONVERT } from "@/lib/board/chatTools";
 import { PDF_AI_MAX_PICTURES, PDF_AI_PAGE_CHARS } from "@/lib/board/pdfText";
 
 const item = z.object({ id: z.string().max(64), text: z.string().max(4000) });
@@ -36,6 +39,7 @@ const body = z.discriminatedUnion("action", [
     items: z.array(item).max(300),
     scope: z.enum(["selection", "board"]),
   }),
+  z.object({ action: z.literal("convert"), text: z.string().trim().min(1).max(8000), to: z.enum(["table", "notes"]) }),
 ]);
 
 const MAX_CHARS = 100_000;
@@ -85,6 +89,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if ((b.action === "cluster" && items.length < 2) || (b.action === "summarize" && !items.length)) {
     return NextResponse.json({ error: b.action === "cluster" ? "Select at least two notes with text." : "Select items with text to summarize." }, { status: 400 });
   }
+  // The board tools act as a member of the workspace; someone editing through a share link alone chats without them.
+  const member = (b.action === "chat" || b.action === "convert") && (await boardAccessForUser(r.user.id, r.board)).canEdit;
+  if (b.action === "convert" && !member) return NextResponse.json({ error: "Only members of this workspace can do that. Use Add to board instead." }, { status: 403 });
   if (!allowAi(r.user.id)) return NextResponse.json({ error: `You've used AI ${PER_HOUR} times in the last hour. Try again later.` }, { status: 429 });
   await recordUse(`ai.${b.action}`, r.user.id);
 
@@ -99,7 +106,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "pdf-deck": return NextResponse.json(await generateDeckFromDocument(b.pdf, { slides: b.slides, brief: b.brief }));
       case "widget": return NextResponse.json(await generateWidget(b.prompt, b.html));
       case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
-      case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId)));
+      case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId), member ? boardTools(r.board.id, r.user) : undefined));
+      case "convert": return NextResponse.json(await convertToBoard(b.text, b.to, boardTools(r.board.id, r.user, [CONVERT[b.to].tool])));
     }
   } catch (e) {
     if (e instanceof AiError) return NextResponse.json({ error: e.message }, { status: e.status });

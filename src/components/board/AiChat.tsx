@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Cable, Check, Copy, LayoutDashboard, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowUp, Cable, Check, Copy, LayoutDashboard, RotateCcw, Sparkles, StickyNote, Table2 } from "lucide-react";
 import type { BoardElement } from "@/lib/board/types";
 import { textItems, type AiItem, type AiResults } from "./AiPanel";
 import { tr, trn } from "@/lib/i18n";
 
-type Turn = { role: "user" | "assistant"; text: string; sources?: string[]; added?: boolean };
+type Turn = {
+  role: "user" | "assistant"; text: string; sources?: string[]; added?: boolean;
+  /** What Claude did on the board while answering (the tools' names, in English), and what this reply was turned into since. */
+  actions?: string[]; made?: ("table" | "notes")[];
+};
 
 const MAX_TURNS = 40;
 const ITEM_CHARS = 60_000;
@@ -27,18 +31,22 @@ function context(selected: BoardElement[], all: BoardElement[]): { items: AiItem
 
 /**
  * A conversation with Claude in the AI panel. Claude sees the selection (or the whole board) with each message and can use
- * the workspace's MCP servers; any reply can be put on the board. The chat is kept for this browser tab.
+ * the workspace's MCP servers, and can work on the board itself (add tables, notes, diagrams, tasks…; move, edit and delete
+ * items); any reply can be put on the board as text, as a table or as sticky notes. The chat is kept for this browser tab.
  */
-export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswer }: {
+export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswer, onPlaced }: {
   boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
   mcpServers: string[]; mcpHref: string | null;
   onAnswer: (r: AiResults["ask"]) => void;
+  /** Claude put something on the board there: bring it into view. */
+  onPlaced: (at: { x: number; y: number }) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
+  const [converting, setConverting] = useState<{ i: number; to: "table" | "notes" } | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const sel = textItems(selected).length;
 
@@ -64,7 +72,8 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data.error && tr(data.error)) ?? tr("Something went wrong"));
-      setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources }]);
+      setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources, actions: data.actions }]);
+      if (data.placed) onPlaced(data.placed);
     } catch (e) {
       // Take the message back out so it can be sent again.
       setTurns(turns); setDraft(text);
@@ -80,13 +89,31 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
     onAnswer({ question: asked.length > 120 ? `${asked.slice(0, 117)}…` : asked, answer: t.text, sources: t.sources ?? [] });
     setTurns(turns.map((x, j) => (j === i ? { ...x, added: true } : x)));
   };
+  /** Puts a reply on the board as a table or as sticky notes: Claude reads it once more and lays it out. */
+  const convert = async (i: number, to: "table" | "notes") => {
+    if (busy || converting) return;
+    setConverting({ i, to }); setError(null);
+    try {
+      const res = await fetch(`/api/boards/${boardId}/ai${q}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "convert", text: turns[i].text, to }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data.error && tr(data.error)) ?? tr("Something went wrong"));
+      setTurns((ts) => ts.map((x, j) => (j === i ? { ...x, made: [...(x.made ?? []), to] } : x)));
+      if (data.placed) onPlaced(data.placed);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : tr("Something went wrong"));
+    } finally {
+      setConverting(null);
+    }
+  };
   const copy = (i: number) => {
     navigator.clipboard.writeText(turns[i].text).then(() => { setCopied(i); setTimeout(() => setCopied(null), 1500); }).catch(() => {});
   };
 
   const examples = mcpServers.length
-    ? [tr("What does {v0} say about this?", { v0: mcpServers[0] }), tr("Summarize the board and list open questions"), tr("Which items need a decision?")]
-    : [tr("Summarize the board and list open questions"), tr("What's missing from this brief?"), tr("Which items need a decision?")];
+    ? [tr("What does {v0} say about this?", { v0: mcpServers[0] }), tr("Summarize the board and list open questions"), tr("Put the open questions in a table")]
+    : [tr("Summarize the board and list open questions"), tr("Put the open questions in a table"), tr("Turn this into task cards")];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
@@ -110,7 +137,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
         {turns.length === 0 && (
           <div className="space-y-2 text-slate-500">
-            <p>{tr("Chat with Claude about this board")}{mcpServers.length ? " " + tr("and what your MCP connections know") : ""}{tr(". It reads the selection, or the whole board when nothing is selected.")}</p>
+            <p>{tr("Chat with Claude about this board")}{mcpServers.length ? " " + tr("and what your MCP connections know") : ""}{tr(". It reads the selection, or the whole board when nothing is selected.")}{" "}{tr("Ask it for a table, sticky notes, a diagram, tasks or a calendar and it puts them on the board; it can also move, edit and delete items.")}</p>
             <div className="flex flex-col items-start gap-1.5">
               {examples.map((x) => (
                 <button key={x} className="rounded-full border border-slate-200 px-2.5 py-1 text-left text-xs text-slate-700 hover:bg-slate-50" onClick={() => send(x)}>{x}</button>
@@ -128,9 +155,19 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
             </div>
             <div className="ml-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
               {t.sources && t.sources.length > 0 && <span className="flex items-center gap-1"><Cable size={11} /> {t.sources.join(", ")}</span>}
+              {t.actions && t.actions.length > 0 && <span className="flex items-center gap-1 text-violet-700" title={t.actions.join(", ")}><Check size={12} /> {tr("Changed the board")}</span>}
               <button className="flex items-center gap-1 hover:text-slate-800" disabled={t.added} onClick={() => addToBoard(i)}>
                 {t.added ? <><Check size={12} />{" "}{tr("On the board")}</> : <><LayoutDashboard size={12} />{" "}{tr("Add to board")}</>}
               </button>
+              {([["table", Table2, tr("As table"), tr("Table added")], ["notes", StickyNote, tr("As sticky notes"), tr("Notes added")]] as const).map(([to, Icon, label, done]) => {
+                const made = t.made?.includes(to), now = converting?.i === i && converting.to === to;
+                return (
+                  <button key={to} className="flex items-center gap-1 hover:text-slate-800 disabled:hover:text-slate-500" disabled={made || busy || !!converting} onClick={() => convert(i, to)}
+                    title={to === "table" ? tr("Put this answer on the board as a table") : tr("Put this answer on the board as sticky notes")}>
+                    {made ? <Check size={12} /> : <Icon size={12} className={now ? "animate-pulse text-violet-600" : ""} />}{" "}{made ? done : now ? tr("Working…") : label}
+                  </button>
+                );
+              })}
               <button className="flex items-center gap-1 hover:text-slate-800" onClick={() => copy(i)}>
                 {copied === i ? <Check size={12} /> : <Copy size={12} />} {copied === i ? tr("Copied") : tr("Copy")}
               </button>
