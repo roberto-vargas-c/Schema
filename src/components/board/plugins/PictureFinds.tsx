@@ -9,7 +9,7 @@ import {
 import { MATERIAL_LIBRARY, type LibraryMaterial } from "@/lib/board/materialLibrary";
 import { newId, textureThumbUrl, textureUrl, type BoardElement, type ImageElement, type Material } from "@/lib/board/types";
 import { loadImage } from "../imageCache";
-import { cutOut, type Cutout } from "../cutout";
+import { cutLanes, cutOut, type Cutout } from "../cutout";
 import { PanelNote, Section, type PluginContext } from "./shared";
 import { currentLocale, tr, trn } from "@/lib/i18n";
 
@@ -57,7 +57,7 @@ type Finds = {
   picture?: HTMLCanvasElement;
   materials: MaterialFind[];
   objects: ObjectFind[];
-  /** True while objects are being cut out, one after the other. */
+  /** True while objects are being cut out. */
   cutting?: boolean;
   /** While "Add all" is at work on a tab: how many of its items are ready to go on the board. */
   adding?: { tab: "materials" | "objects"; done: number; total: number };
@@ -149,24 +149,26 @@ async function look(key: string, el: ImageElement, ctx: PluginContext, share: st
   }
 }
 
-/** Cuts out, one after the other, the objects that show their own picture; each shows as soon as it is ready. */
+/** Cuts out, a few at a time (see cutLanes), the objects that show their own picture; each shows as soon as it is ready. */
 async function cutAll(key: string) {
   const f = store.get(key);
   if (!f?.picture || f.cutting) return;
+  const picture = f.picture;
   f.cutting = true;
-  try {
+  const lane = async () => {
     for (;;) {
       if (store.get(key) !== f) return; // looked at again meanwhile
       const o = f.objects.find((x) => x.source === "picture" && x.state === "waiting");
       if (!o) return;
       o.state = "cutting";
       changed();
-      o.cut = await cutOut(f.picture, o);
+      o.cut = await cutOut(picture, o);
       o.cutThumb = URL.createObjectURL(o.cut.blob);
       o.state = "done";
       changed();
     }
-  } finally { f.cutting = false; }
+  };
+  try { await Promise.all(Array.from({ length: cutLanes() }, lane)); } finally { f.cutting = false; }
 }
 
 /** Asks the stock library for an item's pictures, once. */
@@ -487,7 +489,8 @@ export function PictureFinds({ ctx, image, tab, status }: {
       </Section>
     );
   }
-  const cuttingNow = f.objects.filter((o) => o.source === "picture").findIndex((o) => o.state === "cutting");
+  // several are cut at once: the count shown is the next one to come out
+  const cuttingNow = f.objects.some((o) => o.source === "picture" && o.state === "cutting") ? f.objects.filter((o) => o.source === "picture" && o.state === "done").length : -1;
   const fromPicture = f.objects.filter((o) => o.source === "picture").length;
   const objectSources = (): Source[] => [...(stock ? ["web" as const] : []), "picture"];
   return (
