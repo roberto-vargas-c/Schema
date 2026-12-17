@@ -33,7 +33,7 @@ const SUBS: { id: Sub; label: string; icon: React.ReactNode }[] = [
 ];
 
 const GRID_LABEL: Record<GridStyle, string> = { dots: "Dots", lines: "Lines", none: "No grid" };
-const CURSOR_LABEL: Record<CursorStyle, string> = { classic: "Classic", soothing: "Soothing" };
+const CURSOR_LABEL: Record<CursorStyle, string> = { soothing: "Soothing", classic: "Classic" };
 const CURSOR_HINT: Record<CursorStyle, string> = { classic: "An arrow with the person's name", soothing: "A soft dot with the person's picture that glides, and fades while they rest" };
 const WHEEL_CHOICES: { id: WheelMode; label: string; hint: string }[] = [
   { id: "auto", label: "Automatic", hint: "Mouse wheel zooms, trackpad scrolls" },
