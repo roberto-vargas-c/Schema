@@ -6,6 +6,7 @@ import { MATERIAL_LIBRARY } from "@/lib/board/materialLibrary";
 import { documentXml, type PdfPagePicture, type PdfPageText, type PdfSummary } from "@/lib/board/pdfText";
 import { CONVERT, type ConvertTo } from "@/lib/board/chatTools";
 import type { BoardTools } from "@/lib/boardChatTools";
+import { withRole, type RoleId } from "@/lib/board/aiRoles";
 
 /** AI features switch on when the server has an Anthropic API key. */
 export const aiEnabled = () => !!process.env.ANTHROPIC_API_KEY;
@@ -483,8 +484,11 @@ For this chat you may have tools from MCP servers the workspace connected. Use t
 You can also work on the board itself with the board tools: add sticky notes, tables, text, flowcharts, mind maps, task cards, calendars, frames, shapes, stickers, links, pictures, connectors and comments, and move, edit or delete items by the ids in <board_items>. read_board gives everything on the board, with positions when layout is true. When the person asks for something that belongs on the board (a table, notes, a diagram, a plan, tasks, a change to an item), make it there with a tool instead of describing it in the chat, then say in a sentence what you put where. When they only ask a question, just answer. Only change or delete what the person asked for.
 Reply like a helpful colleague: short paragraphs, and lines that start with "- " for lists. No Markdown headings, bold or tables in the chat; a real table goes on the board with add_table. Under each reply the person has buttons that put it on the board as text, as a table or as sticky notes, so keep replies to what's worth keeping.`;
 
-/** One more reply in a conversation on the board. Earlier turns go as they are; the board items go with the newest message. */
-export async function chatWithConnections(turns: ChatTurn[], items: { id: string; text: string }[], scope: "selection" | "board", servers: AskServer[], board?: BoardTools) {
+/**
+ * One more reply in a conversation on the board. Earlier turns go as they are; the board items go with the newest message.
+ * `role` is the role the person picked for the chat (src/lib/board/aiRoles.ts); it adds to the instructions.
+ */
+export async function chatWithConnections(turns: ChatTurn[], items: { id: string; text: string }[], scope: "selection" | "board", servers: AskServer[], board?: BoardTools, role?: RoleId) {
   const last = turns.length - 1;
   const messages: Anthropic.Beta.BetaMessageParam[] = turns.map((t, i) => {
     if (t.role === "assistant") return { role: "assistant", content: t.text };
@@ -493,7 +497,7 @@ export async function chatWithConnections(turns: ChatTurn[], items: { id: string
       : "";
     return { role: "user", content: `<request>${t.text.replace(/</g, "&lt;")}</request>${ctx}` };
   });
-  const r = await runWithConnections(CHAT_SYSTEM, messages, servers, board);
+  const r = await runWithConnections(withRole(CHAT_SYSTEM, role), messages, servers, board);
   return { reply: (r.text || "Done. It's on the board.").slice(0, 8000), sources: r.sources, actions: r.actions, placed: r.placed };
 }
 
