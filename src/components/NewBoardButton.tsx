@@ -33,7 +33,7 @@ export function NewBoardButton({
       <button className="btn-outline" onClick={() => setGallery(true)}><LayoutTemplate size={16} />{" "}{tr("Templates")}</button>
       <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={16} />{" "}{tr("New board")}</button>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setOpen(false)}>
+        <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setOpen(false)}>
           <form action={createBoard.bind(null, workspaceId)} className="card max-h-full w-full max-w-2xl space-y-5 overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">{tr("New board")}</h2>

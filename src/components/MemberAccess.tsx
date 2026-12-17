@@ -101,7 +101,7 @@ function MemberAccessDialog({ memberId, name, initial, onClose }: {
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div className="card flex max-h-[90vh] w-full max-w-xl flex-col p-0" onClick={(e) => e.stopPropagation()}
         role="dialog" aria-modal="true" aria-label={tr("Folders and boards {name} can open", { name })}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5">

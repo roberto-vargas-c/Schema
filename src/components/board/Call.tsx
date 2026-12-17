@@ -1198,14 +1198,14 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
       {/* The call bar: microphone, camera, share screen, reactions, raise hand, more, leave. */}
       <div data-call-bar className="relative flex items-center justify-center gap-1.5">
         {menu === "react" && (
-          <div data-call-reactions role="menu" aria-label={tr("Send a reaction")} className="absolute bottom-full left-1/2 z-20 mb-2 flex max-w-full -translate-x-1/2 overflow-x-auto call-pop rounded-full p-1 shadow-2xl ring-1">
+          <div data-call-reactions role="menu" aria-label={tr("Send a reaction")} className="m-pop m-pop-up absolute bottom-full left-1/2 z-20 mb-2 flex max-w-full -translate-x-1/2 overflow-x-auto call-pop rounded-full p-1 shadow-2xl ring-1">
             {CALL_REACTIONS.map((e) => (
               <button key={e} role="menuitem" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full call-ghost text-xl transition-transform active:scale-125" onClick={() => call.react(e)}>{e}</button>
             ))}
           </div>
         )}
         {menu === "more" && (
-          <div data-call-more role="menu" className="absolute bottom-full right-0 z-20 mb-2 call-pop w-56 max-w-full rounded-xl p-1 text-sm shadow-2xl ring-1">
+          <div data-call-more role="menu" className="m-pop m-pop-up absolute bottom-full right-0 z-20 mb-2 call-pop w-56 max-w-full rounded-xl p-1 text-sm shadow-2xl ring-1">
             <button role="menuitem" className="flex w-full items-center gap-2 call-ghost rounded-lg px-2.5 py-2 text-left" onClick={() => open("effects")}>
               <Sparkles size={16} className={fxOn(call.fx) ? "text-emerald-500" : ""} />{tr("Backgrounds and masks")}
             </button>

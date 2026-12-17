@@ -40,7 +40,7 @@ export function BoardLinkDialog({ workspaceId, currentId, initial, onPick, onClo
   const pick = (b: BoardToOpen) => { setBoard({ id: b.id, title: b.title }); setFrame(""); };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" onClick={onClose}>
       <div className="card flex max-h-[min(85vh,40rem)] w-full max-w-md flex-col" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") onClose(); }} onPaste={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
@@ -182,7 +182,7 @@ export function LinkedFromButton({ boardId, share, onOpen }: { boardId: string; 
         </span>
       </button>
       {open && (
-        <div className="card fixed left-3 right-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-40 flex max-h-[min(70vh,28rem)] flex-col p-1.5 sm:absolute sm:left-0 sm:right-auto sm:top-11 sm:w-80">
+        <div className="card m-pop fixed left-3 right-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-40 flex max-h-[min(70vh,28rem)] flex-col p-1.5 sm:absolute sm:left-0 sm:right-auto sm:top-11 sm:w-80">
           <p className="px-2 pb-1 pt-1 text-xs font-medium text-slate-500">{tr("Boards that link here")}</p>
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {boards.map((b) => (

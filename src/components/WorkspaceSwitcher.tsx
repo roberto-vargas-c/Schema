@@ -57,7 +57,7 @@ export function WorkspaceSwitcher({ current, all, canRename = false }: { current
         <ChevronsUpDown size={14} />
       </button>
       {open && (
-        <div className="card absolute z-20 mt-1 w-full p-1" onMouseLeave={() => setOpen(false)}>
+        <div className="card m-pop absolute z-20 mt-1 w-full p-1" onMouseLeave={() => setOpen(false)}>
           {all.map((w) => (
             <Link key={w.id} href={`/w/${w.id}`} className="btn-ghost w-full justify-between" onClick={() => setOpen(false)}>
               <span className="truncate">{w.name}</span>

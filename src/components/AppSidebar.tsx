@@ -189,8 +189,8 @@ export function SidebarDrawer({ data, open, onClose, currentBoardId }: { data: S
   }, [open, onClose]);
   return (
     <div className={`fixed inset-0 z-50 ${open ? "" : "pointer-events-none"}`} aria-hidden={!open}>
-      <div className={`absolute inset-0 bg-slate-900/30 transition-opacity ${open ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
-      <aside className={`absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white p-3 pt-[max(0.75rem,env(safe-area-inset-top))] shadow-2xl transition-[transform,visibility] duration-200 ${open ? "visible translate-x-0" : "invisible -translate-x-full"}`}
+      <div className={`absolute inset-0 bg-slate-900/30 transition-opacity duration-[250ms] ${open ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
+      <aside className={`absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white p-3 pt-[max(0.75rem,env(safe-area-inset-top))] shadow-2xl transition-[transform,visibility] duration-[250ms] ease-out-soft ${open ? "visible translate-x-0" : "invisible -translate-x-full"}`}
         // Keep the board's canvas shortcuts from firing while typing in the sidebar.
         onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {open && <AppSidebar data={data} currentBoardId={currentBoardId} onCollapse={onClose} onNavigate={onClose} />}
@@ -203,6 +203,7 @@ export function SidebarDrawer({ data, open, onClose, currentBoardId }: { data: S
 export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarData; initialOpen: boolean; children: React.ReactNode }) {
   const [docked, setDocked] = useState(initialOpen);
   const [drawer, setDrawer] = useState(false);
+  const pathname = usePathname();
   const setDockedAndRemember = (v: boolean) => { setDocked(v); rememberSidebar(v); };
   useSidebarShortcut(() => {
     if (window.matchMedia("(min-width: 768px)").matches) setDockedAndRemember(!docked);
@@ -239,7 +240,8 @@ export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarD
             <LogoMark size={22} />
           </div>
         )}
-        {children}
+        {/* Each page eases in, so going from one to the next reads as one move, not a cut. */}
+        <div key={pathname} className="m-page">{children}</div>
       </main>
     </div>
   );

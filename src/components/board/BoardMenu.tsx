@@ -138,7 +138,7 @@ export function BoardMenu({
       onClick={() => onChange(!on)}>
       {icon}<span className="flex-1">{tr(label)}</span>
       <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-brand-600" : "bg-slate-300"}`}>
-        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-[left] ${on ? "left-[18px]" : "left-0.5"}`} />
+        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-[left] duration-200 ease-spring ${on ? "left-[18px]" : "left-0.5"}`} />
       </span>
     </button>
   );
@@ -266,7 +266,7 @@ export function BoardMenu({
       </button>
       {open && (
         <div className="fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:flex sm:flex-row-reverse sm:items-start sm:gap-1.5">
-          <div role="menu" aria-label={tr("Board menu")} className={`card p-1 sm:w-56 ${sub ? "max-sm:hidden" : ""}`}>
+          <div role="menu" aria-label={tr("Board menu")} className={`card m-pop p-1 sm:w-56 ${sub ? "max-sm:hidden" : ""}`}>
             {SUBS.map((x) => (
               <button key={x.id} role="menuitem" aria-haspopup="menu" aria-expanded={sub === x.id}
                 className={`btn-ghost w-full justify-start gap-2 text-left ${sub === x.id ? "bg-slate-100" : ""}`}
@@ -288,7 +288,7 @@ export function BoardMenu({
             )}
           </div>
           {sub && (
-            <div role="menu" aria-label={subLabel} className="card max-h-[calc(100dvh-11rem)] overflow-y-auto p-1 sm:mt-[var(--sub-top)] sm:max-h-[calc(100dvh-8rem-var(--sub-top))] sm:w-72"
+            <div role="menu" aria-label={subLabel} className="card m-pop max-h-[calc(100dvh-11rem)] overflow-y-auto p-1 sm:mt-[var(--sub-top)] sm:max-h-[calc(100dvh-8rem-var(--sub-top))] sm:w-72"
               style={{ ["--sub-top" as string]: `${subTop}px` }}>
               <button className="btn-ghost w-full justify-start gap-2 text-left font-medium sm:hidden" onClick={() => setSub(null)}>
                 <ChevronLeft size={16} /> {subLabel}
@@ -332,7 +332,7 @@ export const SHORTCUTS: [string, string][] = [
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   useEscape(onClose);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div role="dialog" aria-label={tr("Keyboard shortcuts")} className="card flex max-h-[85dvh] w-full max-w-lg flex-col p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Keyboard size={18} />{" "}{tr("Keyboard shortcuts")}</h2>
@@ -384,7 +384,7 @@ export function CsvDialog({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div className="card w-full max-w-lg space-y-4 p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{tr("Import CSV")}</h2>
@@ -445,7 +445,7 @@ export function TemplateDialog({ boardId, title, elements, onDone, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <form className="card w-full max-w-md space-y-4 p-5" onClick={(e) => e.stopPropagation()} onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
@@ -529,7 +529,7 @@ export function VersionPanel({
   };
 
   return (
-    <aside className="absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
+    <aside className="m-panel absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="flex items-center justify-between border-b border-slate-100 p-3">
         <h2 className="flex items-center gap-2 font-semibold"><History size={16} />{" "}{tr("Version history")}</h2>
         <button className="btn-ghost p-1" onClick={onClose}><X size={16} /></button>
@@ -602,7 +602,7 @@ export function DetailsDialog({ title, details, folder, items, frames, sharing, 
     ...(link ? [[tr("Share link"), link] as [string, string]] : []),
   ];
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div role="dialog" aria-label={tr("Board details")} className="card w-full max-w-md p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="flex min-w-0 items-center gap-2 text-lg font-semibold"><Info size={18} className="shrink-0" /> <span className="truncate">{title}</span></h2>

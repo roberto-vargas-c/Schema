@@ -112,7 +112,7 @@ export function AiDeckDialog({ boardId, q, selected, all, pdf, onDeck, onClose }
   const usePdf = !!pdf && fromPdf;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={busy ? undefined : onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={busy ? undefined : onClose}>
       <div role="dialog" aria-modal="true" aria-label={tr("Create a presentation with AI")} className="card w-full max-w-md space-y-4 p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-2">
           <h2 className="flex flex-1 items-center gap-2 text-lg font-semibold"><Sparkles size={18} className="text-violet-600" /> {tr("Create a presentation with AI")}</h2>

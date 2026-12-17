@@ -318,7 +318,7 @@ export function MiroDialog({ boardId, q, at, onImport, onClose }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <form className="card max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto p-5" onClick={(e) => e.stopPropagation()} onSubmit={run}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{tr("Import a Miro board")}</h2>
@@ -420,7 +420,7 @@ export function MiroPasteDialog({ count, needBoard, error, onSubmit, onClose }: 
     </div>
   );
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <form className="card max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
         <div className="flex items-center justify-between">

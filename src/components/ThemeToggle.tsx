@@ -32,7 +32,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
   return (
     <button type="button" className={`btn-ghost justify-start whitespace-nowrap ${className}`} onClick={() => setDarkMode(!dark)}
       title={dark ? tr("Switch to light mode") : tr("Switch to dark mode")}>
-      {dark ? <Sun size={16} /> : <Moon size={16} />} {dark ? tr("Light mode") : tr("Dark mode")}
+      <span key={dark ? "sun" : "moon"} className="m-turn inline-flex">{dark ? <Sun size={16} /> : <Moon size={16} />}</span> {dark ? tr("Light mode") : tr("Dark mode")}
     </button>
   );
 }
