@@ -1,7 +1,7 @@
-import { Clapperboard, ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Pipette, Sparkles, type LucideIcon } from "lucide-react";
+import { Box, Clapperboard, ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Pipette, Sparkles, type LucideIcon } from "lucide-react";
 
 /** The board's plug-ins: tools for architects that open in a panel of their own from the Plug-ins button. */
-export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render" | "movies" | "swatches";
+export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render" | "movies" | "swatches" | "keystone";
 
 /** The shelves of the plug-in marketplace, in the order they are shown. */
 export type PluginCategory = "program" | "drawing" | "site" | "materials" | "review" | "visualize" | "media";
@@ -52,6 +52,17 @@ export const PLUGINS: PluginInfo[] = [
       "Must be next to, nice to be near, or keep apart",
       "Send the program and adjacencies to Keystone, or download them",
     ],
+  },
+  {
+    id: "keystone", name: "Keystone", icon: Box, category: "program", learnMore: "/extensions",
+    description: "Bring a Keystone project onto the board: its live 3D model with the parts you choose, its room program as tables, and its boards.",
+    points: [
+      "Pick any project of your Keystone account",
+      "The live 3D model with or without structure, facade, landscape and surroundings",
+      "The room program and its areas by group as board tables",
+      "A shortcut to send the project's boards and views here",
+    ],
+    needs: "Your own Keystone account",
   },
   {
     id: "rooms", name: "Room schedule", icon: ClipboardList, category: "program", learnMore: "/extensions#room-schedule",

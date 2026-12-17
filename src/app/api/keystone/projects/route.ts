@@ -21,7 +21,7 @@ export async function GET(req: Request) {
     const projects = (Array.isArray(json) ? (json as Project[]) : []).slice(0, 200).map((p) => ({
       id: String(p.id), name: p.name || String(p.id), city: p.city || null, modified: p.modified || null, team: p.team || null,
     }));
-    return NextResponse.json({ configured: true, connected: true, account, projects }, { headers: { "cache-control": "no-store" } });
+    return NextResponse.json({ configured: true, connected: true, account, projects, url: KEYSTONE_URL() }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     if (e instanceof KeystoneError) return NextResponse.json({ configured: true, connected: !e.needsConnect, error: e.message, projects: [] }, { status: e.needsConnect ? 200 : e.status });
     return NextResponse.json({ configured: true, connected: true, error: "Couldn't reach Keystone. Try again", projects: [] }, { status: 502 });

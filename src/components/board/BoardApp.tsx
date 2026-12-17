@@ -38,6 +38,7 @@ import { SiteMapDialog } from "./plugins/SiteMapDialog";
 import { mapCaption, renderSiteMap, type SiteView } from "@/lib/board/siteMap";
 import { BubblePanel } from "./plugins/BubblePanel";
 import { RoomsPanel } from "./plugins/RoomsPanel";
+import { KeystonePanel } from "./plugins/KeystonePanel";
 import { MaterialsPanel } from "./plugins/MaterialsPanel";
 import { SwatchesPanel } from "./plugins/SwatchesPanel";
 import { useBoardColors } from "./boardColors";
@@ -3130,6 +3131,7 @@ export function BoardApp(p: BoardAppProps) {
       {plugin && !genNode && canEdit && !presenting && (
         plugin === "bubbles" ? <BubblePanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
           : plugin === "rooms" ? <RoomsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
+            : plugin === "keystone" ? <KeystonePanel ctx={pluginCtx} onEmbed={(url) => { void addEmbed(url); }} onClose={() => setPlugin(null)} />
             : plugin === "materials" ? <MaterialsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
               : plugin === "crit" ? <CritPanel ctx={pluginCtx} onClose={() => setPlugin(null)} onPresent={() => { setPlugin(null); startPresenting(false); }} />
                 : plugin === "precedents" ? <PrecedentsPanel ctx={pluginCtx} onClose={() => setPlugin(null)} />
