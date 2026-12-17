@@ -1373,6 +1373,17 @@ export function BoardApp(p: BoardAppProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, setSelection, p.boardId, p.shareToken, embedRuns, addGoogleFiles, addBoardLink]);
 
+  // Widgets the chat's assistant just wrote for this person: each starts once it arrives on the board with that code,
+  // as one they made in the dialog would. Everyone else is asked before it runs.
+  const [aiWidgets, setAiWidgets] = useState<{ id: string; key: string }[]>([]);
+  useEffect(() => {
+    if (!aiWidgets.length) return;
+    const here = aiWidgets.filter((w) => (api.get(w.id) as EmbedElement | undefined)?.html?.key === w.key);
+    if (!here.length) return;
+    for (const w of here) embedRuns.allow(api.get(w.id) as EmbedElement);
+    setAiWidgets((cur) => cur.filter((w) => !here.includes(w)));
+  }, [aiWidgets, elements, api, embedRuns]);
+
   /** Saves an embed's code (a new file each time) and puts it on the board, or into the embed being edited. */
   const saveHtmlEmbed = useCallback(async (draft: EmbedDraft, editing?: EmbedElement) => {
     const share = p.shareToken ? `?share=${encodeURIComponent(p.shareToken)}` : "";
@@ -3036,6 +3047,7 @@ export function BoardApp(p: BoardAppProps) {
           mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
           onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer}
           onPlaced={(at) => setCamera((cam) => ({ ...cam, x: Math.max(40, (window.innerWidth - 400) * 0.15) - at.x * cam.scale, y: 140 - at.y * cam.scale }))}
+          onWidgets={(made) => setAiWidgets((cur) => [...cur.filter((w) => !made.some((m) => m.id === w.id)), ...made])}
           onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
       )}
       {slidesOpen && !presenting && !preview && (
