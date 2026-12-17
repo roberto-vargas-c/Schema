@@ -65,7 +65,8 @@ import {
   type BoardScale, type Unit,
 } from "@/lib/board/arch";
 import type { BoardApi, Peer } from "./useBoard";
-import type { GridStyle } from "./boardPrefs";
+import type { CursorStyle, GridStyle } from "./boardPrefs";
+import { PeerCursors } from "./PeerCursors";
 import {
   bounds,
   clampScale,
@@ -242,6 +243,8 @@ type Props = {
   grid?: GridStyle;
   background?: string | null;
   showCursors?: boolean;
+  /** How other people's cursors look (see PeerCursors). */
+  cursorStyle?: CursorStyle;
   showConnectors?: boolean;
   showDimensions?: boolean;
   /** Performance level settings: zoom redraw rate, canvas resolution, how much is drawn off screen. */
@@ -2904,15 +2907,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           label={sizeLabel} live={sizeLabelLive} />
       )}
       {/* Remote cursors */}
-      {props.showCursors !== false && peers.map((p) =>
-        p.cursor ? (
-          <div key={p.clientId} className="pointer-events-none absolute left-0 top-0 transition-transform duration-75"
-            style={{ transform: `translate(${p.cursor.x * s + camera.x}px, ${p.cursor.y * s + camera.y}px)` }}>
-            <svg width="18" height="18" viewBox="0 0 18 18"><path d="M1 1l6 15 2.2-6.2L16 7.6z" fill={p.color} stroke="white" strokeWidth="1.2" /></svg>
-            <span className="ml-3 rounded-md px-1.5 py-0.5 text-xs font-medium text-white shadow" style={{ background: p.color }}>{p.name}</span>
-          </div>
-        ) : null,
-      )}
+      {props.showCursors !== false && <PeerCursors peers={peers} camera={camera} cursorStyle={props.cursorStyle ?? "classic"} />}
       <LandSpots ref={spotsRef} />
       {overlay}
     </div>

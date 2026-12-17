@@ -6,11 +6,14 @@ import type { Smoothing } from "@/lib/board/smoothing";
 import type { PerfMode } from "@/lib/board/performance";
 
 export type GridStyle = "dots" | "lines" | "none";
+/** How other people's cursors are drawn: the arrow, or a soft dot that glides and fades. */
+export type CursorStyle = "classic" | "soothing";
 
 /** Board view settings. Each person's choices are kept in their browser and apply to every board. */
 export type BoardPrefs = {
   grid: GridStyle;
   showCursors: boolean;
+  cursorStyle: CursorStyle;
   showComments: boolean;
   showDimensions: boolean;
   showUndoRedo: boolean;
@@ -35,6 +38,7 @@ export type BoardPrefs = {
 export const DEFAULT_PREFS: BoardPrefs = {
   grid: "dots",
   showCursors: true,
+  cursorStyle: "classic",
   showComments: true,
   showDimensions: false,
   showUndoRedo: true,
@@ -52,6 +56,7 @@ export const DEFAULT_PREFS: BoardPrefs = {
 
 const ALLOWED: Partial<Record<keyof BoardPrefs, readonly string[]>> = {
   grid: ["dots", "lines", "none"],
+  cursorStyle: ["classic", "soothing"],
   wheelMode: ["auto", "zoom", "pan"],
   penSmoothing: ["off", "low", "medium", "high"],
   eraserMode: ["precise", "stroke"],

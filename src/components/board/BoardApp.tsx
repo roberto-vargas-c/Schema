@@ -2514,6 +2514,7 @@ export function BoardApp(p: BoardAppProps) {
         grid={prefs.grid}
         background={session.background}
         showCursors={prefs.showCursors}
+        cursorStyle={prefs.cursorStyle}
         showConnectors={prefs.showConnectors}
         showDimensions={prefs.showDimensions}
         perf={perf}

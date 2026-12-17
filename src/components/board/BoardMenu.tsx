@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
   Accessibility, BoxSelect, Check, ChevronLeft, ChevronRight, Copy, Ellipsis, Expand, Eye, FileDown, FileImage, FileSpreadsheet, Grid3x3, History,
-  Import, Keyboard, LayoutDashboard, LayoutTemplate, MessageSquare, MousePointer2, PenLine, Redo2, RotateCcw, Ruler, Shrink, SlidersHorizontal,
+  Import, Keyboard, LayoutDashboard, LayoutTemplate, MessageSquare, MousePointer2, PenLine, Sparkles, Redo2, RotateCcw, Ruler, Shrink, SlidersHorizontal,
   Spline, ImageDown, Trash2, Undo2, UserRound, Wind, X, Plus, CopyPlus, Upload, FolderInput, Star, PaintBucket, ScanEye, Maximize, Info, Moon,
   Cable, MoveRight, Lightbulb,
 } from "lucide-react";
-import type { BoardPrefs, GridStyle } from "./boardPrefs";
+import type { BoardPrefs, CursorStyle, GridStyle } from "./boardPrefs";
 import { PERF_CHOICES, levelLabel, type PerfLevel } from "@/lib/board/performance";
 import type { WheelMode } from "./Canvas";
 import type { Sharing } from "./ShareDialog";
@@ -33,6 +33,8 @@ const SUBS: { id: Sub; label: string; icon: React.ReactNode }[] = [
 ];
 
 const GRID_LABEL: Record<GridStyle, string> = { dots: "Dots", lines: "Lines", none: "No grid" };
+const CURSOR_LABEL: Record<CursorStyle, string> = { classic: "Classic", soothing: "Soothing" };
+const CURSOR_HINT: Record<CursorStyle, string> = { classic: "An arrow with the person's name", soothing: "A soft dot that glides, and fades while the person rests" };
 const WHEEL_CHOICES: { id: WheelMode; label: string; hint: string }[] = [
   { id: "auto", label: "Automatic", hint: "Mouse wheel zooms, trackpad scrolls" },
   { id: "zoom", label: "Always zoom", hint: "The wheel and trackpad both zoom" },
@@ -217,6 +219,8 @@ export function BoardMenu({
       {expander("grid", tr("Grid"), <Grid3x3 size={16} />, GRID_LABEL[prefs.grid],
         (Object.keys(GRID_LABEL) as GridStyle[]).map((g) => choice(GRID_LABEL[g], prefs.grid === g, () => setPref("grid", g))))}
       {toggle(tr("Collaborators' cursors"), <MousePointer2 size={16} />, prefs.showCursors, (v) => setPref("showCursors", v))}
+      {prefs.showCursors && expander("cursorStyle", tr("Cursor style"), <Sparkles size={16} />, CURSOR_LABEL[prefs.cursorStyle],
+        (Object.keys(CURSOR_LABEL) as CursorStyle[]).map((c) => choice(CURSOR_LABEL[c], prefs.cursorStyle === c, () => setPref("cursorStyle", c), CURSOR_HINT[c])))}
       {toggle(tr("Comments on board"), <MessageSquare size={16} />, prefs.showComments, (v) => setPref("showComments", v), tr("Show comment pins on the canvas"))}
       {toggle(tr("Object dimensions"), <Ruler size={16} />, prefs.showDimensions, (v) => setPref("showDimensions", v), tr("Show the width and height of the selected item"))}
       {toggle(tr("Undo and redo buttons"), <Undo2 size={16} />, prefs.showUndoRedo, (v) => setPref("showUndoRedo", v), tr("Show undo and redo next to the zoom controls"))}
