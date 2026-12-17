@@ -57,8 +57,8 @@ function MaskThumb({ id }: { id: MaskId }) {
 function Option({ on, label, onClick, children }: { on: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
   return (
     <button role="radio" aria-checked={on} title={label} onClick={onClick} className="group flex min-w-0 flex-col items-center gap-0.5">
-      <span className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-md bg-slate-700 text-slate-200 ring-2 ${on ? "ring-emerald-400" : "ring-transparent group-hover:ring-white/40"}`}>{children}</span>
-      <span className={`w-full truncate text-center text-[10px] ${on ? "text-white" : "text-slate-300"}`}>{label}</span>
+      <span className={`flex aspect-[3/2] w-full items-center justify-center overflow-hidden rounded-md bg-slate-700 text-slate-200 ring-2 ${on ? "ring-emerald-400" : "ring-transparent group-hover:ring-slate-400/60"}`}>{children}</span>
+      <span className={`w-full truncate text-center text-[10px] ${on ? "font-medium" : "call-muted"}`}>{label}</span>
     </button>
   );
 }
@@ -77,9 +77,9 @@ export function CallEffectsPanel({ call }: { call: CallApi }) {
     try { setOwn(await saveBackgroundImage(f)); setFx({ ...fx, bg: "image" }); } catch { setFailed(true); }
   };
   return (
-    <div data-call-effects className="relative w-72 max-w-full rounded-lg bg-white/10 p-2">
-      {!call.joined?.video && <p className="pb-1.5 text-xs text-amber-300">{tr("Turn the camera on to see these.")}</p>}
-      <p className="pb-1 text-xs font-medium text-slate-300">{tr("Background")}</p>
+    <div data-call-effects className="call-panel relative w-72 max-w-full rounded-lg p-2">
+      {!call.joined?.video && <p className="call-warn pb-1.5 text-xs">{tr("Turn the camera on to see these.")}</p>}
+      <p className="call-muted pb-1 text-xs font-medium">{tr("Background")}</p>
       <div role="radiogroup" aria-label={tr("Background")} className="grid grid-cols-4 gap-x-1.5 gap-y-1">
         <Option on={fx.bg === "none"} label={tr("None")} onClick={() => bg("none")}><Ban size={16} /></Option>
         <Option on={fx.bg === "blur"} label={tr("Blur")} onClick={() => bg("blur")}><span className="h-5 w-5 rounded-full bg-slate-300 blur-[2px]" /></Option>
@@ -104,13 +104,13 @@ export function CallEffectsPanel({ call }: { call: CallApi }) {
       </div>
       {/* Not display:none: Safari on iPhone opens the photo picker more dependably for an input that is laid out. */}
       <input ref={file} type="file" accept="image/*" tabIndex={-1} aria-hidden className="pointer-events-none absolute h-px w-px opacity-0" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
-      {failed && <p className="pt-1 text-xs text-rose-300">{tr("Couldn't open that picture.")}</p>}
-      <p className="pb-1 pt-2 text-xs font-medium text-slate-300">{tr("Mask")}</p>
+      {failed && <p className="call-error pt-1 text-xs">{tr("Couldn't open that picture.")}</p>}
+      <p className="call-muted pb-1 pt-2 text-xs font-medium">{tr("Mask")}</p>
       <div role="radiogroup" aria-label={tr("Mask")} className="grid grid-cols-4 gap-x-1.5 gap-y-1">
         <Option on={!fx.mask} label={tr("None")} onClick={() => setFx({ ...fx, mask: null })}><Ban size={16} /></Option>
         {MASKS.map((id) => <Option key={id} on={fx.mask === id} label={maskName(id)} onClick={() => setFx({ ...fx, mask: id })}><MaskThumb id={id} /></Option>)}
       </div>
-      <p className="pt-2 text-[11px] leading-snug text-slate-400">{tr("Worked out on this device. The others see your camera with them on.")}</p>
+      <p className="call-muted pt-2 text-[11px] leading-snug">{tr("Worked out on this device. The others see your camera with them on.")}</p>
     </div>
   );
 }
