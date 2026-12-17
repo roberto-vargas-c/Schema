@@ -3014,7 +3014,9 @@ export function BoardApp(p: BoardAppProps) {
         <AiPanel enabled={!!p.ai} boardId={p.boardId} q={q} selected={selected} all={elements}
           pdf={aiPdf && { name: aiPdf.name, busy: pdfAiBusy, onSummarize: () => void summarizePdf() }}
           mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
-          onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer} onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
+          onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer}
+          onPlaced={(at) => setCamera((cam) => ({ ...cam, x: Math.max(40, (window.innerWidth - 400) * 0.15) - at.x * cam.scale, y: 140 - at.y * cam.scale }))}
+          onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
       )}
       {slidesOpen && !presenting && !preview && (
         <SlidesPanel deck={deck} elements={elements} selection={selection} dark={dark} canEdit={canEdit} ai={canEdit && !!p.ai}
