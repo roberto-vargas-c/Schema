@@ -23,7 +23,7 @@ import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
 import { EMBED_HEADER, EMBED_STOP_ROOM, isClaudeArtifactLink } from "@/lib/board/htmlEmbed";
 import { cloudPath, polygonCentroid, SYMBOL_BY_ID } from "@/lib/board/arch";
-import { bands, cells, dayNumberBand, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
+import { bands, cells, dayChipHeight, dayNumberBand, dayNumberSize, periodLabel, today as todayOf, weekdayNames, type DueChip, type GoogleEvent } from "@/lib/board/calendar";
 import { folderSummary, isLight, kindOfFile, KIND_COLOR, extOf, shade } from "@/lib/board/folder";
 import { genBusy, genLayout, shownPicture } from "@/lib/board/gen";
 import { modelCaption } from "@/lib/board/models";
@@ -263,16 +263,21 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
   const days = cells(el);
   const now = todayOf();
   const first = days[0];
-  const numSize = first ? Math.max(11, Math.min(20, dayNumberBand(first) * 0.62)) : 14;
-  const chipH = first ? Math.max(14, Math.min(22, first.height * 0.13)) : 18;
+  // Every size follows the calendar's: a calendar drawn large has large words, as if the whole of it were scaled.
+  const numSize = first ? dayNumberSize(first) : 14;
+  const chipH = first ? dayChipHeight(first) : 18;
+  // Gaps, corners and the bar at a chip's start, in proportion to the chip (22 on a new calendar).
+  const u = chipH / 22;
+  // Its lines thicken with it too, or a large calendar seen from afar would lose its grid.
+  const line = Math.max(1, u);
   const titleSize = head * 0.42;
   const order = el.weekStart === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
   const cw = el.width / 7;
   const weekend = dark ? "#202834" : "#f8fafc";
   return (
     <>
-      <Rect width={el.width} height={el.height} fill={P.paper} stroke={P.rule} strokeWidth={1.5} cornerRadius={10}
-        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={dark ? 0.35 : 0.08} shadowBlur={14} shadowOffsetY={4} />
+      <Rect width={el.width} height={el.height} fill={P.paper} stroke={P.rule} strokeWidth={1.5 * line} cornerRadius={10 * line}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={dark ? 0.35 : 0.08} shadowBlur={14 * line} shadowOffsetY={4 * line} />
       <Text x={head * 0.4} y={0} height={head} verticalAlign="middle" text={periodLabel(el)} fontSize={titleSize} fontStyle="700" fill={P.ink}
         listening={false} fontFamily={fontFamily()} />
       {el.title && (
@@ -282,7 +287,7 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
       {order.map((wd, i) => (
         <Text key={wd} x={i * cw} y={head} width={cw} height={names} align="center" verticalAlign="middle"
           text={(cw > 110 ? weekdayNames()[wd].slice(0, 3) : weekdayNames()[wd].slice(0, 1)).toUpperCase()}
-          fontSize={names * 0.42} fontStyle="600" letterSpacing={0.5} fill={P.faint} listening={false} />
+          fontSize={names * 0.42} fontStyle="600" letterSpacing={names * 0.015} fill={P.faint} listening={false} />
       ))}
       {days.map((c) => {
         const wd = new Date(`${c.day}T12:00:00Z`).getUTCDay();
@@ -302,14 +307,15 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
           }),
         ];
         const band = dayNumberBand(c);
-        const maxChips = Math.max(0, Math.floor((c.height - band - 6) / (chipH + 3)));
+        const gap = 3 * u;
+        const maxChips = Math.max(0, Math.floor((c.height - band - 6 * u) / (chipH + gap)));
         const shown = list.length > maxChips ? list.slice(0, Math.max(0, maxChips - 1)) : list;
         const more = list.length - shown.length;
         const num = String(Number(c.day.slice(8)));
         return (
           <Group key={c.day} x={c.x} y={c.y} listening={false}>
             {(wd === 0 || wd === 6 || !c.inMonth) && <Rect width={c.width} height={c.height} fill={c.inMonth ? weekend : dark ? "#181e27" : "#f1f5f9"} />}
-            <Rect width={c.width} height={c.height} stroke={P.line} strokeWidth={1} />
+            <Rect width={c.width} height={c.height} stroke={P.line} strokeWidth={line} />
             {isToday && (
               <Rect x={band * 0.12} y={band * 0.12} width={numSize * (num.length > 1 ? 1.9 : 1.6)} height={numSize * 1.5} cornerRadius={numSize * 0.75} fill={accent} />
             )}
@@ -317,15 +323,15 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
               text={num} fontSize={numSize} fontStyle={isToday ? "700" : "600"}
               fill={isToday ? "#ffffff" : c.inMonth ? P.ink : P.faint} />
             {shown.map((d, i) => (
-              <Group key={d.key} x={4} y={band + 2 + i * (chipH + 3)}>
-                <Rect width={c.width - 8} height={chipH} cornerRadius={4} fill={d.bg} />
-                <Rect width={3} height={chipH} cornerRadius={[4, 0, 0, 4]} fill={d.color} />
-                <Text x={7} width={c.width - 18} height={chipH} verticalAlign="middle" text={d.text} fontSize={chipH * 0.6}
+              <Group key={d.key} x={4 * u} y={band + 2 * u + i * (chipH + gap)}>
+                <Rect width={c.width - 8 * u} height={chipH} cornerRadius={4 * u} fill={d.bg} />
+                <Rect width={3 * u} height={chipH} cornerRadius={[4 * u, 0, 0, 4 * u]} fill={d.color} />
+                <Text x={7 * u} width={c.width - 18 * u} height={chipH} verticalAlign="middle" text={d.text} fontSize={chipH * 0.6}
                   fill={P.ink} wrap="none" ellipsis textDecoration={d.done ? "line-through" : ""} />
               </Group>
             ))}
             {more > 0 && (
-              <Text x={7} y={band + 2 + shown.length * (chipH + 3)} height={chipH} verticalAlign="middle" text={tr("+{more} more", { more })}
+              <Text x={7 * u} y={band + 2 * u + shown.length * (chipH + gap)} height={chipH} verticalAlign="middle" text={tr("+{more} more", { more })}
                 fontSize={chipH * 0.58} fill={P.muted} />
             )}
           </Group>
