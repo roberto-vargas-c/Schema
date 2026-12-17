@@ -2096,6 +2096,7 @@ export const APP: Catalog = {
   "Screenshot": ["Screenshot", "Captura"],
   "Show picture {n}": ["Bild {n} zeigen", "Mostrar la imagen {n}"],
   "Add an AI image after this": ["Danach ein KI-Bild hinzufügen", "Añadir una imagen con IA a continuación"],
+  "Add an AI image after this, or drag onto one to join it": ["Danach ein KI-Bild hinzufügen oder auf eines ziehen, um es zu verbinden", "Añadir una imagen con IA a continuación, o arrastrar hasta una para unirla"],
   "A frame of the video": ["Ein Bild aus dem Video", "Un fotograma del vídeo"],
   "Result of another node": ["Ergebnis eines anderen Knotens", "Resultado de otro nodo"],
   "The picture to work from: the new pictures keep its building and view": ["Das Ausgangsbild: Die neuen Bilder behalten Gebäude und Blickwinkel bei", "La imagen de partida: las nuevas imágenes conservan su edificio y su vista"],

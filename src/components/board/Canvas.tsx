@@ -87,7 +87,8 @@ import {
   type Rect as R,
 } from "./geometry";
 import { tr } from "@/lib/i18n";
-import { shownPicture } from "@/lib/board/gen";
+import { flowWires, genBusy, shownPicture } from "@/lib/board/gen";
+import { FlowWire } from "./FlowWire";
 import { snipPixels, snipShade, snipTarget, snipView, type SnipTarget } from "@/lib/board/snip";
 import { createWheelClassifier, zoomEase } from "@/lib/board/wheel";
 import { installCulling, withFullDetail, type CullBox } from "./boardDraw";
@@ -2444,6 +2445,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!d) { d = forDark(raw); darkCopies.current.set(raw, d); }
     return d;
   };
+  // Lines into AI image nodes are drawn as wires.
+  const wires = useMemo(() => flowWires(elements), [elements]);
   // A connector's path and dash are kept while it and its ends are unchanged: a new array would make Konva redraw the
   // whole board whenever the canvas re-renders.
   const connectorCache = useRef(new Map<string, { c: ConnectorElement; a?: BoardElement; b?: BoardElement; v: { points: number[]; bezier: boolean; dash?: number[] } }>());
@@ -2518,7 +2521,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const c = el as ConnectorElement;
       const { points, bezier } = connectorPath(c, byId);
       const w = (c.weight ?? 2) / 2;
-      still = (
+      const wire = bezier && points.length >= 8 ? wires.get(c.id) : undefined;
+      still = wire ? <FlowWire key={`${c.id}~still`} listening={false} points={points} wire={wire} weight={c.weight} dark={dark} captioned={!!c.text} /> : (
         <Arrow key={`${c.id}~still`} listening={false} points={points} bezier={bezier} lineJoin="round" lineCap="round"
           dash={c.pattern === "dashed" ? [10 * w, 7 * w] : c.pattern === "dotted" ? [0.1, 6 * w] : undefined}
           stroke={c.stroke} fill={c.stroke} strokeWidth={c.weight ?? 2} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
@@ -2674,7 +2678,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const c = el as ConnectorElement;
       const { points: pts, bezier, dash } = connectorView(c);
       const sel = selection.includes(c.id);
-      const arrow = (
+      const wire = bezier && pts.length >= 8 ? wires.get(c.id) : undefined;
+      const arrow = wire ? (
+        <FlowWire key={c.id} id={c.id} points={pts} wire={wire} weight={c.weight} selected={sel} dark={dark} busy={genBusy(wire.node)}
+          captioned={!!c.text} opacity={ghost ? GHOST_OPACITY : 1} />
+      ) : (
         <Arrow key={c.id} id={c.id} name="connector" points={pts} bezier={bezier} lineJoin="round"
           dash={dash} stroke={sel ? "#0f8573" : c.stroke} fill={sel ? "#0f8573" : c.stroke}
           strokeWidth={c.weight ?? 2} hitStrokeWidth={Math.max(16, (c.weight ?? 2) + 8)} pointerLength={arrowSize(c.weight)} pointerWidth={arrowSize(c.weight)}
