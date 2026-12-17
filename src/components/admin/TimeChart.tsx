@@ -167,7 +167,7 @@ export function TimeChart({ metrics, bucket, initial = "signups" }: { metrics: M
             })}
           </svg>
           {h && (
-            <div className="pointer-events-none absolute top-2 z-10 min-w-44 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
+            <div className="pointer-events-none absolute top-2 z-10 min-w-44 admin-tip rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
               style={x(hover!) > w / 2 ? { right: w - x(hover!) + 12 } : { left: x(hover!) + 12 }}>
               <div className="text-slate-300">{bucketLabel(h.t, bucket)}</div>
               <div className="mt-1 flex justify-between gap-4"><span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-brand-500" />{m.label}</span><span className="font-semibold tabular-nums">{fmt(h.v)}</span></div>
