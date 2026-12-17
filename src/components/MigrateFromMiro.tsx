@@ -119,7 +119,7 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
   const when = (iso?: string) => { if (!iso) return ""; const d = new Date(iso); return isNaN(+d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => { if (!running) onClose(); }}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => { if (!running) onClose(); }}>
       <div className="card flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{tr("Migrate from Miro")}</h2>

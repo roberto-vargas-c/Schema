@@ -83,7 +83,7 @@ export function CommentPanel({
   const visible = comments.filter((c) => showResolved || !c.resolved);
 
   return (
-    <aside className="absolute bottom-3 right-3 top-16 z-20 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
+    <aside className="m-panel absolute bottom-3 right-3 top-16 z-20 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="flex items-center justify-between border-b border-slate-100 p-3">
         <h2 className="font-semibold">{tr("Comments")}</h2>
         <div className="flex items-center gap-2">

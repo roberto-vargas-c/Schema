@@ -202,7 +202,7 @@ export function AiChat({ boardId, q, selected, all, web, mcpServers, mcpHref, on
           {picking && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setPicking(false)} />
-              <div role="dialog" aria-label={tr("Role")} className="absolute inset-x-3 top-full z-20 -mt-0.5 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+              <div role="dialog" aria-label={tr("Role")} className="m-pop absolute inset-x-3 top-full z-20 -mt-0.5 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
                 onKeyDown={(e) => { if (e.key === "Escape") setPicking(false); }}>
                 <RoleCards current={role.id} onPick={pickRole} />
               </div>

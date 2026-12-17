@@ -130,7 +130,7 @@ export function HtmlEmbedDialog({
   const wide = tab !== "link";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" onClick={onClose}>
       <div className={`card flex max-h-full w-full flex-col ${wide ? "max-w-5xl" : "max-w-md"}`} onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") onClose(); }} onPaste={(e) => e.stopPropagation()} onCopy={(e) => e.stopPropagation()} onCut={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3">

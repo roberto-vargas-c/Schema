@@ -210,7 +210,7 @@ export function ChatPanel({ chat, meId, signedIn, onClose }: { chat: ChatApi; me
 
   let lastDay = "";
   return (
-    <aside className="absolute bottom-3 right-3 top-16 z-20 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl max-sm:inset-x-3 max-sm:w-auto">
+    <aside className="m-panel absolute bottom-3 right-3 top-16 z-20 flex w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl max-sm:inset-x-3 max-sm:w-auto">
       <div className="flex items-center justify-between border-b border-slate-100 p-3">
         <h2 className="font-semibold">{tr("Chat")}</h2>
         <button className="btn-ghost p-1" title={tr("Close")} onClick={onClose}><X size={16} /></button>

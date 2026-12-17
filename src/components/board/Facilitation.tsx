@@ -68,7 +68,7 @@ export function TimerWidget({
       <div className="relative">
         <button className="btn-ghost p-1.5" title={tr("Timer")} onClick={() => setSetupOpen((o) => !o)}><TimerIcon size={18} /></button>
         {setupOpen && (
-          <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 space-y-2 p-3">
+          <div className="card m-pop fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 space-y-2 p-3">
             <div className="text-sm font-medium">{tr("Start a timer for everyone")}</div>
             <div className="flex flex-wrap gap-1">
               {[1, 3, 5, 10, 15].map((m) => (
@@ -132,7 +132,7 @@ export function VotePanel({
   const byId = new Map(elements.map((e) => [e.id, e]));
 
   return (
-    <aside className="absolute right-3 top-16 z-20 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200 bg-white shadow-xl">
+    <aside className="m-panel absolute right-3 top-16 z-20 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="flex items-center justify-between border-b border-slate-100 p-3">
         <h2 className="flex items-center gap-2 font-semibold"><Vote size={16} />{" "}{tr("Voting")}</h2>
         <button className="btn-ghost p-1" onClick={onClose}><X size={16} /></button>
@@ -242,7 +242,7 @@ export function ReactionPicker({ onReact }: { onReact: (emoji: string) => void }
     <div className="relative">
       <button className="btn-ghost p-1.5 text-base leading-none" title={tr("React")} onClick={() => setOpen((o) => !o)}>🙂</button>
       {open && (
-        <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 flex justify-center gap-1 p-1.5 sm:justify-start" onMouseLeave={() => setOpen(false)}>
+        <div className="card m-pop fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 flex justify-center gap-1 p-1.5 sm:justify-start" onMouseLeave={() => setOpen(false)}>
           {REACTIONS.map((e) => (
             <button key={e} className="rounded-md p-1 text-xl hover:bg-slate-100" onClick={() => onReact(e)}>{e}</button>
           ))}

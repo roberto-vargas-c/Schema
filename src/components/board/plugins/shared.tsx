@@ -81,7 +81,7 @@ export function PluginPanel({ icon: Icon, title, onClose, children }: { icon: Lu
   const sizeLabel = size === "full" ? tr("Make the panel smaller") : tr("Make the panel taller");
   return (
     <aside data-plugin-sheet={phone ? size : undefined}
-      className={`plugin-sheet absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl
+      className={`plugin-sheet m-panel absolute right-3 top-16 z-20 flex max-h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl
         max-sm:inset-x-2 max-sm:bottom-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:top-auto max-sm:w-auto max-sm:max-w-none max-sm:rounded-2xl ${sheetHeight}`}>
       <div className="flex touch-none items-center justify-between border-b border-slate-100 p-3 max-sm:relative max-sm:select-none max-sm:px-3 max-sm:pb-1.5 max-sm:pt-3"
         onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { drag.current = null; }}>

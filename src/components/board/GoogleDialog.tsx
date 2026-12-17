@@ -81,7 +81,7 @@ export function GoogleDialog({ signedIn, onAdd, onClose }: {
   const typed = link.trim() ? googleFileFromUrl(link) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div className="card max-h-[92dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-b-xl" data-testid="google-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -173,7 +173,7 @@ export function SheetRangeDialog({ sheet, title, onCells, onClose }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <form className="card w-full max-w-md space-y-3 rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-b-xl" data-testid="sheet-range-dialog" onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => { e.preventDefault(); void read(); }}>
         <div className="flex items-center gap-2">
