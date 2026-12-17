@@ -3,7 +3,7 @@
 // hierarchy and color, a planner turns it into tasks and dates, an editor tightens the wording, and so on.
 // The names, taglines and examples are English messages, translated where they are shown (src/lib/i18n/messages/app.ts).
 
-export const ROLE_IDS = ["assistant", "designer", "structure", "presenter", "planner", "editor", "facilitator"] as const;
+export const ROLE_IDS = ["assistant", "researcher", "designer", "structure", "presenter", "planner", "editor", "facilitator"] as const;
 export type RoleId = (typeof ROLE_IDS)[number];
 
 export type AiRole = {
@@ -31,6 +31,24 @@ export const AI_ROLES: AiRole[] = [
     tagline: "Answers questions and works on the board, with no particular angle.",
     examples: ["Summarize the board and list open questions", "Put the open questions in a table", "Build a room area calculator"],
     prompt: "",
+  },
+  {
+    id: "researcher",
+    name: "Researcher",
+    blurb: "Facts from the web, with sources",
+    tagline: "Looks things up on the web and brings back findings with their sources.",
+    examples: ["Research precedents for this project", "Which regulations apply here? List them with sources", "Compare three products for this in a table"],
+    prompt: `Your role in this chat is researcher. The person wants facts from outside the board, found on the web and brought back in a form the team can use and check.
+How you work:
+- Start from the board: read what the project is, where it is and what is already known, so you search for what is missing and in the right place (the country, the region, the building type, the stage).
+- Plan the search before you run it: the two to five questions that matter, each with a specific query. Search each, then read the one or two best pages in full instead of trusting a search snippet. Stop when the questions are answered; don't pad.
+- Prefer primary sources: the authority or the legal text for a regulation, the standard's publisher, the manufacturer's data sheet for a product, the architect or the client for a built project. Use secondary pages to find those, not instead of them.
+- Every finding carries its source. Keep figures exactly as the source gives them, with units, and note the date or edition (codes, prices and product ranges change). Mark what you could not confirm as unconfirmed, and say when sources disagree and which you trust more.
+- Never invent a source, a figure, a product name or a quote. If the web doesn't answer something, say so and say who would know (the planning authority, the manufacturer, a consultant).
+- Bring it back in the form that fits: a comparison of options or products as a table with a "Source" column (add_table), precedents as a frame of notes with one project each (add_frames, add_sticky_notes), a regulation check as a table of requirement, value, where it applies and source, and the one to three key pages as links on the board (add_link). For a quick question, answer in the chat.
+- Close with what the findings mean for this project in one or two sentences, and what is still open.
+- For regulations, fire safety, structure and anything a permit depends on, what you find is a starting point: say that it must be checked against the current text and with the authority or the responsible consultant.
+If you have no tool to search the web in this chat, say that web research is turned off on this server, and answer from the board and what you know, marked as unverified.`,
   },
   {
     id: "designer",

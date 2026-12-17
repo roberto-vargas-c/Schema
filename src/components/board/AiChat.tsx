@@ -1,23 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Cable, CalendarCheck, Check, ChevronDown, Copy, LayoutDashboard, Network, Palette, PenLine, Presentation, RotateCcw, Sparkles, StickyNote, Table2, Users, type LucideIcon } from "lucide-react";
+import { ArrowUp, Cable, CalendarCheck, Check, ChevronDown, Copy, Globe, LayoutDashboard, Network, Palette, PenLine, Presentation, RotateCcw, Search, Sparkles, StickyNote, Table2, Users, type LucideIcon } from "lucide-react";
 import type { BoardElement } from "@/lib/board/types";
 import { textItems, type AiItem, type AiResults } from "./AiPanel";
 import { ChatStreamError, readChatStream, stepLabel } from "@/lib/board/chatTools";
 import { AI_ROLES, DEFAULT_ROLE, aiRole, type RoleId } from "@/lib/board/aiRoles";
+import { cleanSources, siteOf, sourceLines, type WebSource } from "@/lib/board/research";
 import { tr, trn } from "@/lib/i18n";
 
 type Turn = {
   role: "user" | "assistant"; text: string; sources?: string[]; added?: boolean;
   /** What Claude did on the board while answering (the tools' names, in English), and what this reply was turned into since. */
   actions?: string[]; made?: ("table" | "notes")[];
+  /** The web pages the reply drew on. */
+  links?: WebSource[];
   /** The role Claude answered in, when it wasn't the general assistant. */
   as?: RoleId;
 };
 
 const ROLE_ICONS: Record<RoleId, LucideIcon> = {
-  assistant: Sparkles, designer: Palette, structure: Network, presenter: Presentation, planner: CalendarCheck, editor: PenLine, facilitator: Users,
+  assistant: Sparkles, researcher: Search, designer: Palette, structure: Network, presenter: Presentation, planner: CalendarCheck, editor: PenLine, facilitator: Users,
 };
 const roleKey = (boardId: string) => `schema-ai-role:${boardId}`;
 
@@ -63,8 +66,10 @@ function context(selected: BoardElement[], all: BoardElement[]): { items: AiItem
  * the workspace's MCP servers, and can work on the board itself (add tables, notes, diagrams, tasks…; move, edit and delete
  * items); any reply can be put on the board as text, as a table or as sticky notes. The chat is kept for this browser tab.
  */
-export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswer, onPlaced, onWidgets }: {
+export function AiChat({ boardId, q, selected, all, web, mcpServers, mcpHref, onAnswer, onPlaced, onWidgets }: {
   boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
+  /** Claude can search the web and read pages in this chat. */
+  web: boolean;
   mcpServers: string[]; mcpHref: string | null;
   onAnswer: (r: AiResults["ask"]) => void;
   /** Claude put something on the board there: bring it into view. */
@@ -88,7 +93,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
   const sel = textItems(selected).length;
 
   useEffect(() => {
-    try { const saved = sessionStorage.getItem(key(boardId)); if (saved) setTurns(JSON.parse(saved)); } catch {}
+    try { const saved = sessionStorage.getItem(key(boardId)); if (saved) setTurns((JSON.parse(saved) as Turn[]).map((t) => (t.links ? { ...t, links: cleanSources(t.links) } : t))); } catch {}
     // The role is kept for the board in this browser, so the board's designer is still its designer tomorrow.
     try { setRoleId(aiRole(localStorage.getItem(roleKey(boardId))).id); } catch {}
   }, [boardId]);
@@ -121,7 +126,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
         : await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data?.error && tr(data.error)) ?? tr("Something went wrong"));
       if (!data?.reply) throw new Error(tr("The connection was lost before the answer arrived. Try again."));
-      setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources, actions: data.actions, ...(role.id !== DEFAULT_ROLE ? { as: role.id } : {}) }]);
+      setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources, actions: data.actions, ...(cleanSources(data.links).length ? { links: cleanSources(data.links) } : {}), ...(role.id !== DEFAULT_ROLE ? { as: role.id } : {}) }]);
       if (data.placed) onPlaced(data.placed);
       if (data.widgets?.length) onWidgets?.(data.widgets);
     } catch (e) {
@@ -136,7 +141,9 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
   const addToBoard = (i: number) => {
     const t = turns[i];
     const asked = turns[i - 1]?.text ?? "";
-    onAnswer({ question: asked.length > 120 ? `${asked.slice(0, 117)}…` : asked, answer: t.text, sources: t.sources ?? [] });
+    // On the board the answer keeps its sources, as lines under it.
+    const answer = t.links?.length ? `${t.text}\n\n${tr("Sources:")}\n${sourceLines(t.links)}` : t.text;
+    onAnswer({ question: asked.length > 120 ? `${asked.slice(0, 117)}…` : asked, answer, sources: t.sources ?? [] });
     setTurns(turns.map((x, j) => (j === i ? { ...x, added: true } : x)));
   };
   /** Puts a reply on the board as a table or as sticky notes: Claude reads it once more and lays it out. */
@@ -209,7 +216,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
           <div className="space-y-2 text-slate-500">
             <RoleCards current={role.id} onPick={pickRole} />
             <p className="text-slate-700">{tr(role.tagline)}</p>
-            <p>{tr("Chat with Claude about this board")}{mcpServers.length ? " " + tr("and what your MCP connections know") : ""}{tr(". It reads the selection, or the whole board when nothing is selected.")}{" "}{tr("Ask it for a table, sticky notes, a diagram, tasks or a calendar and it puts them on the board; it can also move, edit and delete items.")}</p>
+            <p>{tr("Chat with Claude about this board")}{mcpServers.length ? " " + tr("and what your MCP connections know") : ""}{tr(". It reads the selection, or the whole board when nothing is selected.")}{" "}{tr("Ask it for a table, sticky notes, a diagram, tasks or a calendar and it puts them on the board; it can also move, edit and delete items.")}{web ? " " + tr("It can also search the web and read pages, and lists its sources.") : ""}</p>
             <div className="flex flex-col items-start gap-1.5">
               {examples.map((x) => (
                 <button key={x} className="rounded-full border border-slate-200 px-2.5 py-1 text-left text-xs text-slate-700 hover:bg-slate-50" onClick={() => send(x)}>{x}</button>
@@ -229,6 +236,22 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
                   <div className="min-w-0 flex-1">
                     {t.as && <div className="text-xs font-medium text-violet-700">{tr(aiRole(t.as).name)}</div>}
                     <div className="whitespace-pre-wrap text-slate-800">{t.text}</div>
+                    {t.links && t.links.length > 0 && (
+                      <div className="mt-2 rounded-lg border border-slate-200 px-2.5 py-2">
+                        <div className="flex items-center gap-1 text-xs font-medium text-slate-500"><Globe size={11} /> {tr("Sources")}</div>
+                        <ol className="mt-1 space-y-1">
+                          {t.links.map((s, n) => (
+                            <li key={s.url} className="flex gap-1.5 text-xs leading-snug">
+                              <span className="w-3.5 shrink-0 text-right tabular-nums text-slate-400">{n + 1}</span>
+                              <a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="min-w-0 flex-1 hover:underline" title={s.url}>
+                                <span className="line-clamp-2 text-slate-800">{s.title}</span>
+                                {s.title !== siteOf(s.url) && <span className="block truncate text-slate-500">{siteOf(s.url)}</span>}
+                              </a>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -259,7 +282,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
             {steps.slice(0, -1).map((t, i) => (
               <p key={i} className="ml-6 flex items-center gap-1.5 text-xs"><Check size={12} className="shrink-0 text-violet-600" /> {tr(stepLabel(t)).replace(/…$/, "")}</p>
             ))}
-            <p className="flex items-center gap-2"><RoleIcon size={14} className="animate-pulse text-violet-600" /> {steps.length ? tr(stepLabel(steps[steps.length - 1])) : mcpServers.length ? tr("Thinking, and checking your connections…") : tr("Thinking…")}</p>
+            <p className="flex items-center gap-2"><RoleIcon size={14} className="animate-pulse text-violet-600" /> {steps.length ? tr(stepLabel(steps[steps.length - 1])) : mcpServers.length ? tr("Thinking, and checking your connections…") : web && role.id === "researcher" ? tr("Thinking, and searching if it helps…") : tr("Thinking…")}</p>
           </div>
         )}
         {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-rose-700">{error}</p>}
@@ -276,7 +299,7 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
             disabled={busy || !draft.trim()} aria-label={tr("Send")}><ArrowUp size={16} /></button>
         </div>
         <p className="mt-1 px-1 text-[11px] text-slate-400">
-          {tr("Messages and the board's text go to Anthropic's Claude")}{mcpServers.length ? tr(", which may pass parts to your MCP servers") : ""}.
+          {tr("Messages and the board's text go to Anthropic's Claude")}{web ? tr(", which may search the web") : ""}{mcpServers.length ? tr(", which may pass parts to your MCP servers") : ""}.
         </p>
       </form>
     </div>

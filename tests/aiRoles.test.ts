@@ -9,6 +9,7 @@ test("every role id has one role, and the general assistant comes first", () => 
   assert.deepEqual(AI_ROLES.map((r) => r.id), [...ROLE_IDS]);
   assert.equal(AI_ROLES[0].id, DEFAULT_ROLE);
   assert.ok(ROLE_IDS.includes("designer"));
+  assert.ok(ROLE_IDS.includes("researcher"));
 });
 
 test("what the picker shows for a role has German and Spanish wording", () => {

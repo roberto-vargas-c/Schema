@@ -1,6 +1,8 @@
 // What the chat in the AI panel may do on its board. The chat uses the tools of Schema's MCP server (src/lib/mcpServer),
 // narrowed to the board the chat is on: the model never names a board, and can't reach another one.
 
+import type { WebSource } from "./research";
+
 /** MCP tools the chat doesn't get: they are about other boards, or make new ones. */
 export const NOT_IN_CHAT = new Set(["list_boards", "search_boards", "create_board", "list_templates"]);
 
@@ -32,7 +34,7 @@ export const CONVERT = {
 } as const;
 export type ConvertTo = keyof typeof CONVERT;
 
-/** What the chat says while a reply is on its way, by the tool Claude started on ("mcp": a connection's tool, "reply": the closing answer). English messages, translated where shown. */
+/** What the chat says while a reply is on its way, by the tool Claude started on ("mcp": a connection's tool, "web_search" and "web_fetch": research, "reply": the closing answer). English messages, translated where shown. */
 export const STEP_LABELS: Record<string, string> = {
   read_board: "Reading the board…", get_items: "Looking at items…", list_comments: "Reading comments…",
   add_shapes: "Drawing shapes…", add_table: "Making a table…", add_sticky_notes: "Writing sticky notes…", add_text: "Writing text…",
@@ -41,6 +43,7 @@ export const STEP_LABELS: Record<string, string> = {
   add_stickers: "Adding stickers…", add_connectors: "Connecting items…", add_link: "Adding a link…", add_image: "Adding a picture…",
   add_widget: "Building a widget…", update_widget: "Changing the widget…", get_widget_code: "Reading the widget's code…",
   add_comment: "Writing a comment…", move_items: "Moving items…", update_items: "Editing items…", delete_items: "Deleting items…",
+  web_search: "Searching the web…", web_fetch: "Reading a page…",
   mcp: "Checking your connections…", reply: "Writing the answer…",
 };
 /** The label for a step; a tool without one of its own is "Working on the board…". */
@@ -50,7 +53,7 @@ export const stepLabel = (tool: string) => (Object.hasOwn(STEP_LABELS, tool) ? S
 export type ChatLine =
   | { step: string }
   | { ping: 1 }
-  | { done: { reply: string; sources: string[]; actions: string[]; placed: { x: number; y: number } | null; /** Widgets the reply made or changed, to start for the person who asked. */ widgets?: { id: string; key: string }[] } }
+  | { done: { reply: string; sources: string[]; actions: string[]; placed: { x: number; y: number } | null; /** The web pages the reply drew on. */ links?: WebSource[]; /** Widgets the reply made or changed, to start for the person who asked. */ widgets?: { id: string; key: string }[] } }
   | { error: string };
 
 /** Reads the chat's reply stream: calls onStep for each step and returns the reply; throws the stream's error. */
