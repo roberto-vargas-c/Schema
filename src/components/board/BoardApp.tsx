@@ -108,6 +108,8 @@ import { ShareDialog, type Sharing } from "./ShareDialog";
 import { CommentPanel, CommentPins, useComments } from "./Comments";
 import { ChatPanel, useChat } from "./Chat";
 import { CallDock, CallInvite, CallMenu, useCall } from "./Call";
+import { callIdOf, cardCallId, cardCallPeople, cardOfCall } from "@/lib/board/callGroup";
+import { CALL_CARD_SIZE, type CallRoom } from "@/lib/board/callCard";
 import { BoardMenu, CsvDialog, DetailsDialog, ShortcutsDialog, TemplateDialog, VersionPanel, type ExportKind } from "./BoardMenu";
 import { AiPanel, textItems, type AiResults } from "./AiPanel";
 import { PERF_PROFILES, readDevice, resolveLevel, type DeviceInfo } from "@/lib/board/performance";
@@ -260,6 +262,38 @@ export function BoardApp(p: BoardAppProps) {
   const chat = useChat(p.boardId, p.shareToken, signal, p.user?.id ?? null, chatOpen);
   const setCallPresence = useCallback((c: import("./useBoard").CallPresence | null) => rawApi.setPresence("call", c), [rawApi]);
   const call = useCall(p.boardId, p.shareToken, signal, peers, me?.id ?? null, setCallPresence);
+
+  // ── Call cards ──
+  // What each call card on the board shows: who is in its call (myself too), and its buttons. Kept the same until one of
+  // those changes, so cards aren't drawn again every time someone moves a cursor.
+  const callRef = useRef(call);
+  callRef.current = call;
+  const joinedCard = cardOfCall(call.joined ? callIdOf(call.joined) : null);
+  const callRoomsKey = useMemo(() => {
+    const cards = liveElements.filter((e) => e.type === "embed" && (e as EmbedElement).call).map((e) => e.id);
+    if (!cards.length) return "";
+    const everyone = [...(call.joined && me ? [{ clientId: -1, userId: me.id, name: me.name, color: me.color, avatar: me.avatar, call: call.joined }] : []), ...peers];
+    const people = cardCallPeople(everyone);
+    return JSON.stringify(cards.map((id) => [id, joinedCard === id, (people.get(id) ?? []).map((x) => [x.userId ?? `c${x.clientId}`, x.name, x.color, x.avatar ?? ""])]));
+  }, [liveElements, peers, call.joined, me, joinedCard]);
+  const callRooms = useMemo(() => {
+    const out = new Map<string, CallRoom>();
+    if (!callRoomsKey) return out;
+    for (const [id, mine, people] of JSON.parse(callRoomsKey) as [string, boolean, [string, string, string, string][]][]) {
+      out.set(id, {
+        mine,
+        people: people.map(([key, name, color, avatar]) => ({ key, name, color, avatar: avatar || null })),
+        join: (video) => {
+          const c = callRef.current;
+          // Joining a card from another call leaves that one first: a person is in one call at a time.
+          if (c.joined) { if (callIdOf(c.joined) === cardCallId(id)) return; c.leave(); }
+          void c.join(video, { id: cardCallId(id), to: [] });
+        },
+        leave: () => callRef.current.leave(),
+      });
+    }
+    return out;
+  }, [callRoomsKey]);
 
   // Private mode: tag notes created while it's on so others see them face-down until it ends.
   const privateOn = !!session.privateMode?.on;
@@ -1281,6 +1315,16 @@ export function BoardApp(p: BoardAppProps) {
       setToast(err.needsConnect || err.notPicked ? tr("Only someone who added this spreadsheet from their Google Drive can refresh it") : tr(err.message || "Couldn't reach Google Sheets"));
     }
   };
+
+  /** Puts a call card in the middle of the view: a call that stays on the board for anyone to join. */
+  const addCallCard = useCallback(() => {
+    const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const { width, height } = CALL_CARD_SIZE;
+    const el = makeElement("embed", c.x - width / 2, c.y - height / 2, { width, height, url: "", title: tr("Call room"), call: true } as Partial<BoardElement>) as EmbedElement;
+    api.add([el]);
+    setSelection([el.id]);
+    setTool("select");
+  }, [api, setSelection]);
 
   // ── Board links ──
   /** Puts a card on the board that opens another board (or a frame of it), at `at` or the middle of the view. */
@@ -2495,6 +2539,7 @@ export function BoardApp(p: BoardAppProps) {
         elements={elements}
         api={plainApi}
         peers={peers}
+        callRooms={callRooms}
         canEdit={canEdit && !presenting}
         onManualCamera={() => { if (anim.current) { cancelAnimationFrame(anim.current); anim.current = null; } stopFollowing(); }}
         onVote={castVote}
@@ -2553,7 +2598,8 @@ export function BoardApp(p: BoardAppProps) {
         onOpenPdf={openPdfReader}
         pdfMarksOf={pdfMarksOf}
         onOpenEmbed={(el) => {
-          if (el.board) openBoardLink(el.board);
+          if (el.call) callRooms.get(el.id)?.join(false);
+          else if (el.board) openBoardLink(el.board);
           else if (el.google) window.open(googleOpenUrl(el.google, el.url), "_blank", "noopener,noreferrer");
           // An HTML embed or a live page: double-click starts it (that is the person's go-ahead) and hands it the pointer.
           else if (runsOnBoard(el)) embedRuns.run(el);
@@ -2754,7 +2800,7 @@ export function BoardApp(p: BoardAppProps) {
             </button>
             {callMenu && (
               <div className="card absolute right-0 top-10 z-40 w-72 max-w-[calc(100vw-16px)] p-1" onMouseLeave={() => setCallMenu(false)}>
-                <CallMenu call={call} onClose={() => setCallMenu(false)} />
+                <CallMenu call={call} onClose={() => setCallMenu(false)} onCard={canEdit && !presenting ? addCallCard : undefined} />
               </div>
             )}
           </div>
@@ -2925,6 +2971,10 @@ export function BoardApp(p: BoardAppProps) {
           onCode: selectedRunEmbed.html ? () => { void openEmbedCode(selectedRunEmbed); } : undefined,
         } : undefined}
         google={selectedGoogle}
+        callCard={canEdit && selected.length === 1 && selected[0].type === "embed" && (selected[0] as EmbedElement).call ? {
+          name: (selected[0] as EmbedElement).title ?? "",
+          onName: (title) => api.update(selected[0].id, { title } as Partial<BoardElement>),
+        } : undefined}
         boardLink={selected.length === 1 && boardRefOf(selected[0]) ? {
           onOpen: () => openBoardLink(boardRefOf(selected[0])!),
           onChange: tabsOn ? () => setBoardLinkDialog({ el: selected[0] as EmbedElement }) : undefined,

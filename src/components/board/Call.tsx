@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, EllipsisVertical, Expand, Hand, Mic, MicOff, Minimize2, Maximize2, MonitorUp, MoveDiagonal2, Phone, PhoneOff, RefreshCw, Settings2, Shrink, Smile, Sparkles, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
+import { Check, EllipsisVertical, Expand, Hand, Mic, MicOff, Minimize2, Maximize2, MonitorUp, MoveDiagonal2, Phone, PhoneOff, RefreshCw, Settings2, Shrink, Smile, Sparkles, SquarePlus, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
@@ -11,7 +11,7 @@ import { bubbleInfo, bubbleStartWidth, bubbleTiles, clampBubble, clampTileWidth,
 import { CALL_REACTIONS, REACTION_GAP_MS, REACTION_MS, addReaction, callSlots, isCallReaction, raisedHands, type CallReaction } from "@/lib/board/callLive";
 import { NO_DEVICES, chosenDevice, deviceConstraint, deviceLists, readDevices, writeDevices, type CallDevices, type DeviceLists, type DeviceOption } from "@/lib/board/callDevices";
 import { inTrouble, linkStep, type LinkStep } from "@/lib/board/callRetry";
-import { OPEN_CALL, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
+import { OPEN_CALL, anyoneCanJoin, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
 
 /**
  * Calls on a board, with audio and optional video: you pick whom to call among the people on the board.
@@ -333,7 +333,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     () => (joinedId && meId ? callMembers(joinedId, meId, joinedTo ?? [], peers) : joinable[0]?.members ?? []),
     [joinedId, joinedTo, meId, peers, joinable]);
   inCallRef.current = joined ? inCall : [];
-  circle.current = joined && meId && joinedId !== OPEN_CALL ? callCircle(meId, joined.to ?? [], peers.filter((p) => p.call && callIdOf(p.call) === joinedId)) : null;
+  circle.current = joined && meId && joinedId && !anyoneCanJoin(joinedId) ? callCircle(meId, joined.to ?? [], peers.filter((p) => p.call && callIdOf(p.call) === joinedId)) : null;
   // Name everyone the call takes in as called by me too, so it holds together when whoever called them leaves.
   useEffect(() => {
     const j = joinedRef.current, c = circle.current;
@@ -610,7 +610,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     /** The microphones, cameras and speakers there are, the ones picked, and the switch. */
     devices, picked, chooseDevice, deviceInUse,
     /** True in a call only the people called can join. */
-    chosen: !!joined && joinedId !== OPEN_CALL,
+    chosen: !!joinedId && !anyoneCanJoin(joinedId),
     /** The background and mask on my camera. */
     fx, setFx,
     /** The screen I share (null when I don't), and the switch for it. */
@@ -881,7 +881,14 @@ function AddPeople({ call, dark }: { call: CallApi; dark?: boolean }) {
 const peopleKey = (call: CallApi, clientId: number) => call.inCall.find((p) => p.clientId === clientId)?.userId ?? "";
 
 /** What the phone button in the board's header opens. */
-export function CallMenu({ call, onClose }: { call: CallApi; onClose: () => void }) {
+export function CallMenu({ call, onClose, onCard }: { call: CallApi; onClose: () => void; /** Puts a call card on the board (editors only). */ onCard?: () => void }) {
+  const card = onCard && (
+    <div className="mt-1 border-t border-slate-200 pt-1 dark:border-slate-700">
+      <button data-call-card-add className="btn-ghost w-full justify-start" title={tr("A call that stays on the board as a card. Anyone on the board can join it from there.")} onClick={() => { onClose(); onCard(); }}>
+        <SquarePlus size={16} />{" "}{tr("Put a call card on the board")}
+      </button>
+    </div>
+  );
   if (call.joined) return (
     <>
       <AddPeople call={call} />
@@ -889,12 +896,13 @@ export function CallMenu({ call, onClose }: { call: CallApi; onClose: () => void
     </>
   );
   const c = call.joinable.find((x) => x.members.length > 0);
-  if (!c) return <CallPicker call={call} onClose={onClose} />;
+  if (!c) return <><CallPicker call={call} onClose={onClose} />{card}</>;
   return (
     <>
       <button className="btn-ghost w-full justify-start" onClick={() => { onClose(); void call.join(false, c); }}><Phone size={16} /> {tr("Join with audio")}</button>
       <button className="btn-ghost w-full justify-start" onClick={() => { onClose(); void call.join(true, c); }}><Video size={16} /> {tr("Join with video")}</button>
       <p className="px-3 pb-1 text-xs text-slate-500">{tr("{length} on the call now.", { length: c.members.length })}</p>
+      {card}
     </>
   );
 }

@@ -24,7 +24,7 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, onCopyFrameLink, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, callCard, onCopyFrameLink, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
@@ -49,6 +49,8 @@ export function PropertiesBar({
   google?: { onOpen: () => void; onTable?: () => void; onImage?: () => void; onRefresh?: () => void; from?: string };
   /** A board link is selected: open its board, or change which board (or frame) it opens. */
   boardLink?: { onOpen: () => void; onChange?: () => void };
+  /** A call card is selected: its name can be changed here. */
+  callCard?: { name: string; onName: (name: string) => void };
   /** A frame is selected: copy a link that opens the board on it (pasted on another board, it becomes a board link). */
   onCopyFrameLink?: () => void;
   members?: { id: string; name: string; color: string }[];
@@ -679,6 +681,11 @@ export function PropertiesBar({
         {google.onRefresh && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={google.from ? tr("Read {range} from Google Sheets again", { range: google.from }) : tr("Refresh from Google Sheets")} onClick={google.onRefresh}><RefreshCw size={15} />{" "}{tr("Refresh")}</button>}
         <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Open in Google")} aria-label={tr("Open in Google")} onClick={google.onOpen}><ExternalLink size={16} /></button>
       </>}
+      {callCard && (
+        <input data-call-card-name className="w-40 rounded-md border border-slate-200 bg-transparent px-2 py-1 text-sm outline-none focus:border-emerald-500" maxLength={60}
+          value={callCard.name} placeholder={tr("Name this call")} aria-label={tr("Name this call")}
+          onChange={(e) => callCard.onName(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur(); }} />
+      )}
       {boardLink && <>
         {boardLink.onChange && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Change which board or frame this link opens")} onClick={boardLink.onChange}><Waypoints size={15} />{" "}{tr("Change link")}</button>}
         <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Open the linked board in a tab")} onClick={boardLink.onOpen}><ExternalLink size={15} />{" "}{tr("Open board")}</button>

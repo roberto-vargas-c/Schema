@@ -30,6 +30,7 @@ import { modelCaption } from "@/lib/board/models";
 import { tr, trn } from "@/lib/i18n";
 import { BOARD_LINK_BAR, boardLinkLabel } from "@/lib/board/boardLinks";
 import { useLinkedBoard } from "./boardLinkCards";
+import { CALL_CARD_ACCENT, callCardLayout, type CallCardPerson, type CallRoom } from "@/lib/board/callCard";
 import { stickyAuthorLabel } from "./stickyAuthor";
 
 function useImage(src: string) {
@@ -613,6 +614,8 @@ type Props = {
   due?: Map<string, DueChip[]>;
   /** Calendars: events from the Google calendar it shows, by day. */
   gevents?: Map<string, GoogleEvent[]>;
+  /** Call cards: who is in the card's call, and what its buttons do. */
+  room?: CallRoom;
 };
 
 /** How faint the copy being dragged with Alt is drawn until it is placed. */
@@ -673,7 +676,7 @@ function restoreText(saved: Map<Konva.Text, TextBase>) {
   saved.clear();
 }
 
-export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, ghost, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents }: Props) {
+export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor, dark, hidden, measure, zoom = 1, small, editingCell, draggable, ghost, editing, onDragStart, onDragMove, onDragEnd, onTransformEnd, onDblClick, due, gevents, room }: Props) {
   const textBase = useRef(new Map<Konva.Text, TextBase>()).current;
   const textHitHeight = useMemo(
     () => (el.type === "text" ? Math.max(el.height, labelHeight(el)) : el.height),
@@ -1025,7 +1028,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
       );
     }
     case "embed":
-      return <Group {...common}><EmbedCard el={el as EmbedElement} P={P} /></Group>;
+      return <Group {...common}><EmbedCard el={el as EmbedElement} P={P} room={room} /></Group>;
     case "symbol": {
       const def = SYMBOL_BY_ID.get((el as SymbolElement).symbol);
       if (!def) return null;
@@ -1130,12 +1133,91 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
 }
 
 /** A link card: the page's preview picture (or a placeholder icon for its kind of link), its title, description and site. */
-function EmbedCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
+function EmbedCard({ el: e, P, room }: { el: EmbedElement; P: typeof SURFACE.light; room?: CallRoom }) {
+  if (e.call) return <CallCard el={e} P={P} room={room} />;
   if (e.board) return <BoardLinkCard el={e} P={P} />;
   if (e.google) return <GoogleCard el={e} P={P} />;
   if (e.meta?.movie) return <MovieCard el={e} movie={e.meta.movie} P={P} />;
   if (e.html?.key || e.live) return <RunCard el={e} P={P} />;
   return <LinkCard el={e} P={P} />;
+}
+
+/** Lucide's "phone" and "video", drawn 24 units wide. */
+const PHONE_ICON = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
+const VIDEO_ICON = "M16 13l5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z";
+
+/** Someone in a call card's call: their picture, or their initials on their color. */
+function CallFace({ who, box, ring }: { who: CallCardPerson; box: { x: number; y: number; width: number; height: number }; ring: string }) {
+  const pic = useImage(who.avatar ?? "");
+  const r = box.width / 2;
+  return (
+    <Group x={box.x} y={box.y} listening={false}>
+      <Ellipse x={r} y={r} radiusX={r} radiusY={r} fill={who.color} stroke={ring} strokeWidth={2} />
+      {pic
+        ? <Group clipFunc={(ctx) => { ctx.beginPath(); ctx.arc(r, r, r - 1, 0, Math.PI * 2); ctx.closePath(); }}><KImage image={pic} crop={coverCrop(pic, 1, 1)} width={box.width} height={box.height} /></Group>
+        : <Text width={box.width} height={box.height} align="center" verticalAlign="middle" text={initials(who.name)} fontSize={box.width * 0.38} fontStyle="600" fill="#ffffff" />}
+    </Group>
+  );
+}
+
+/** A button drawn on a card. Pressing it doesn't pick the card up or select it. */
+function CardButton({ box, fill, hover, onPress, children }: { box: { x: number; y: number; width: number; height: number }; fill: string; hover: string; onPress: () => void; children: React.ReactNode }) {
+  const [over, setOver] = useState(false);
+  const stop = (e: { cancelBubble: boolean }) => { e.cancelBubble = true; };
+  const point = (e: { target: Konva.Node }, cursor: string) => { const c = e.target.getStage()?.container(); if (c) c.style.cursor = cursor; };
+  return (
+    <Group x={box.x} y={box.y} name="card-button"
+      onPointerDown={stop} onMouseDown={stop} onTouchStart={stop} onDblClick={stop} onDblTap={stop}
+      onClick={(e) => { e.cancelBubble = true; if (e.evt.button === 0) onPress(); }} onTap={(e) => { e.cancelBubble = true; onPress(); }}
+      onMouseEnter={(e) => { setOver(true); point(e, "pointer"); }} onMouseLeave={(e) => { setOver(false); point(e, ""); }}>
+      <Rect width={box.width} height={box.height} cornerRadius={box.height / 2} fill={over ? hover : fill} />
+      {children}
+    </Group>
+  );
+}
+
+/**
+ * A call card (callCard.ts): a call that lives on the board. It shows who is in it right now and anyone on the board can
+ * join from it, with or without the camera. Exports and previews draw it as it looks at that moment.
+ */
+function CallCard({ el: e, P, room }: { el: EmbedElement; P: typeof SURFACE.light; room?: CallRoom }) {
+  const people = room?.people ?? [], mine = !!room?.mine, live = people.length > 0;
+  const L = callCardLayout(e.width, e.height, people.length, mine);
+  const others = people.length - (mine ? 1 : 0);
+  const sub = mine ? (others > 0 ? trn(others, "You and {n} other are in this call", "You and {n} others are in this call") : tr("You're in this call"))
+    : live ? trn(people.length, "{n} person in the call", "{n} people in the call") : tr("Anyone on the board can join");
+  const label = (box: { width: number; height: number }, text: string, x = 0) => (
+    <Text x={x} width={box.width - x} height={box.height} align="center" verticalAlign="middle" text={text} fontSize={13} fontStyle="600" fill="#ffffff" wrap="none" listening={false} />
+  );
+  return (
+    <>
+      <Rect width={e.width} height={e.height} fill={P.paper} stroke={live ? CALL_CARD_ACCENT : P.rule} strokeWidth={live ? 2 : 1} cornerRadius={14}
+        shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.1} shadowBlur={12} shadowOffsetY={4} />
+      <Rect {...L.icon} cornerRadius={12} fill={live ? CALL_CARD_ACCENT : P.header} listening={false} />
+      <Path x={L.icon.x + 10} y={L.icon.y + 10} data={PHONE_ICON} scaleX={20 / 24} scaleY={20 / 24} stroke={live ? "#ffffff" : P.muted} strokeWidth={2} lineJoin="round" lineCap="round" listening={false} />
+      <Text {...L.title} verticalAlign="middle" text={e.title || tr("Call room")} fontSize={15} fontStyle="600" fill={P.ink} wrap="none" ellipsis listening={false} />
+      {live && <Ellipse x={L.sub.x + 4} y={L.sub.y + L.sub.height / 2} radiusX={4} radiusY={4} fill={CALL_CARD_ACCENT} listening={false} />}
+      <Text {...L.sub} x={L.sub.x + (live ? 13 : 0)} width={Math.max(0, L.sub.width - (live ? 13 : 0))} verticalAlign="middle" text={sub} fontSize={12} fill={live ? CALL_CARD_ACCENT : P.muted} wrap="none" ellipsis listening={false} />
+      {L.faces.map((box, i) => <CallFace key={people[i].key} who={people[i]} box={box} ring={P.paper} />)}
+      {L.moreAt && (
+        <Group x={L.moreAt.x} y={L.moreAt.y} listening={false}>
+          <Ellipse x={L.moreAt.width / 2} y={L.moreAt.height / 2} radiusX={L.moreAt.width / 2} radiusY={L.moreAt.height / 2} fill={P.header} stroke={P.paper} strokeWidth={2} />
+          <Text width={L.moreAt.width} height={L.moreAt.height} align="center" verticalAlign="middle" text={`+${L.more}`} fontSize={11} fontStyle="600" fill={P.muted} />
+        </Group>
+      )}
+      {room && L.join && L.join.width >= 44 && (
+        <CardButton box={L.join} fill={CALL_CARD_ACCENT} hover="#047857" onPress={() => room.join(false)}>{label(L.join, tr("Join"))}</CardButton>
+      )}
+      {room && L.video && (
+        <CardButton box={L.video} fill={CALL_CARD_ACCENT} hover="#047857" onPress={() => room.join(true)}>
+          <Path x={L.video.width / 2 - 9} y={L.video.height / 2 - 9} data={VIDEO_ICON} scaleX={18 / 24} scaleY={18 / 24} stroke="#ffffff" strokeWidth={2} lineJoin="round" lineCap="round" listening={false} />
+        </CardButton>
+      )}
+      {room && L.leave && (
+        <CardButton box={L.leave} fill="#e11d48" hover="#be123c" onPress={room.leave}>{label(L.leave, tr("Leave"))}</CardButton>
+      )}
+    </>
+  );
 }
 
 const LINK_ACCENT = "#0f8573";
