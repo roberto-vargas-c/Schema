@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Pin, PinOff, Store, X, Cable } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Box, Check, Pin, PinOff, Store, X, Cable } from "lucide-react";
+import { openKeystoneConnect } from "./keystoneConnect";
 import { type PluginId } from "./plugins/registry";
 import { localizedCategories, localizedPlugins } from "./plugins/localized";
 import { tr } from "@/lib/i18n";
@@ -75,6 +77,47 @@ export function PluginMenu({ plugin, onPlugin, plugins, browseHref, onClose, pin
           <Cable size={15} />{" "}{tr("Connect AI tools (MCP)")}
         </Link>
       )}
+      <KeystoneConnectRow />
     </>
+  );
+}
+
+type KeystoneStatus = { configured: boolean; connected: boolean; account?: { name: string | null } };
+
+/**
+ * Connect to Keystone, from the Plug-ins menu: the Bubble diagram plug-in sends to it and Embed shows its 3D models. Shows the
+ * connected account once there is one, and nothing on a server without Keystone (KEYSTONE_URL).
+ */
+function KeystoneConnectRow() {
+  const [s, setS] = useState<KeystoneStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/keystone/projects?status=1", { cache: "no-store" });
+      if (r.ok) setS((await r.json()) as KeystoneStatus);
+    } catch { /* the row stays away */ }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  if (!s?.configured) return null;
+  if (s.connected) {
+    return (
+      <div className="flex items-center justify-center gap-1.5 p-2 text-sm text-emerald-700">
+        <Check size={15} className="shrink-0" />
+        <span className="truncate">{s.account?.name ? tr("Keystone connected · {name}", { name: s.account.name }) : tr("Keystone connected")}</span>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <button type="button" disabled={busy} className="flex w-full items-center justify-center gap-1.5 rounded-lg p-2 text-sm text-brand-700 hover:bg-slate-100"
+        onClick={() => {
+          setError(null);
+          if (openKeystoneConnect((err) => { setBusy(false); if (err) setError(tr(err)); void load(); })) setBusy(true);
+        }}>
+        <Box size={15} />{" "}{busy ? tr("Connecting…") : tr("Connect to {name}", { name: "Keystone" })}
+      </button>
+      {error && <p className="px-2 pb-1 text-center text-xs text-rose-600" role="alert">{error}</p>}
+    </div>
   );
 }

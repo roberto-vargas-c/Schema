@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Box, Loader2 } from "lucide-react";
 import { tr } from "@/lib/i18n";
+import { openKeystoneConnect } from "./keystoneConnect";
 
 type Project = { id: string; name: string; city: string | null; modified: string | null; team: string | null };
 type State = { configured: boolean; connected: boolean; account?: { name: string | null; email: string | null }; projects: Project[]; error?: string };
@@ -26,25 +27,8 @@ export function KeystonePicker({ onPick }: { onPick: (url: string, name: string)
   useEffect(() => { void load(); }, [load]);
 
   const connect = useCallback(() => {
-    const w = window.open("/api/keystone/connect?popup=1", "schema-keystone-connect", "width=640,height=780");
-    if (!w) { window.location.href = `/api/keystone/connect?next=${encodeURIComponent(window.location.pathname + window.location.search)}`; return; }
+    if (!openKeystoneConnect((err) => { setBusy(null); if (err) setError(err); void load(); })) return;
     setBusy("connect");
-    let done = false;
-    const finish = (err?: string) => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("message", onMessage);
-      clearInterval(timer);
-      setBusy(null);
-      if (err) setError(err);
-      void load();
-    };
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin || e.data?.type !== "schema-keystone-connect") return;
-      finish(e.data.ok ? undefined : e.data.error);
-    };
-    window.addEventListener("message", onMessage);
-    const timer = setInterval(() => { if (w.closed) finish(); }, 700);
   }, [load]);
 
   const pick = useCallback(async (p: Project) => {

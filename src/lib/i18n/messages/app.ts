@@ -428,6 +428,8 @@ export const APP: Catalog = {
   "Not connected": ["Nicht verbunden", "Sin conectar"],
   "Your connections": ["Ihre Verbindungen", "Tus conexiones"],
   "Connect to {name}": ["Mit {name} verbinden", "Conectar con {name}"],
+  "Keystone connected · {name}": ["Keystone verbunden · {name}", "Keystone conectado · {name}"],
+  "Keystone connected": ["Keystone verbunden", "Keystone conectado"],
   "Keystone wasn't connected": ["Keystone wurde nicht verbunden", "Keystone no se ha conectado"],
   "That Keystone sign-in expired. Try Connect Keystone again": ["Diese Keystone-Anmeldung ist abgelaufen. Verbinden Sie Keystone noch einmal", "Ese inicio de sesión de Keystone ha caducado. Vuelve a conectar Keystone"],
   "Keystone sign-in failed. Try again": ["Die Keystone-Anmeldung ist fehlgeschlagen. Versuchen Sie es noch einmal", "El inicio de sesión de Keystone ha fallado. Inténtalo de nuevo"],

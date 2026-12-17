@@ -6,12 +6,15 @@ import { KeystoneError, KEYSTONE_URL, keystoneFetch } from "@/lib/keystoneAuth";
 type Project = { id: string; name?: string; city?: string; modified?: string; team?: string | null };
 
 /** The person's Keystone projects, for "Add a Keystone model". { configured, connected, account, projects }. */
-export async function GET() {
+export async function GET(req: Request) {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Sign in" }, { status: 401 });
   if (!KEYSTONE_URL()) return NextResponse.json({ configured: false, connected: false, projects: [] });
-  if (!(await db.keystoneConnection.findUnique({ where: { userId: user.id }, select: { id: true } }))) {
-    return NextResponse.json({ configured: true, connected: false, projects: [] });
+  const c = await db.keystoneConnection.findUnique({ where: { userId: user.id }, select: { accountName: true, accountEmail: true } });
+  if (!c) return NextResponse.json({ configured: true, connected: false, projects: [] });
+  // ?status=1: only whether the account is connected, without asking Keystone (whose container may be asleep)
+  if (new URL(req.url).searchParams.get("status") === "1") {
+    return NextResponse.json({ configured: true, connected: true, account: { name: c.accountName, email: c.accountEmail }, projects: [] }, { headers: { "cache-control": "no-store" } });
   }
   try {
     const { json, account } = await keystoneFetch(user.id, "/api/projects");
