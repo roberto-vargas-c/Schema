@@ -65,22 +65,24 @@ body { background: #f6f7f9; color: var(--color-ink); }
 @media (prefers-reduced-motion: reduce) { .call-react { animation-name: call-react-still; } }
 
 /* ── Soothing cursors ─────────────────────────────────────────────────────────
-   The "Soothing" cursor style (View → Cursor style, PeerCursors.tsx): a soft dot that glides behind the person's hand,
+   The "Soothing" cursor style (View → Cursor style, PeerCursors.tsx): a soft dot with the person's picture that glides behind their hand,
    fades in when they arrive, fades back while they rest and breathes slowly. Transform and opacity only. */
 @keyframes peer-soft-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
 @keyframes peer-soft-breathe { 0%, 100% { transform: scale(1); opacity: 0.28; } 50% { transform: scale(1.9); opacity: 0.08; } }
-.peer-soft { transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; }
+.peer-soft { will-change: transform; } /* moved a frame at a time by PeerCursors, not by a transition */
 .peer-soft-in { animation: peer-soft-in 600ms ease-out both; transform-origin: 0 0; }
 .peer-soft-fade { transition: opacity 900ms ease-in-out; }
 .peer-soft-dot, .peer-soft-halo { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 9999px; }
 .peer-soft-dot { border: 2px solid rgb(255 255 255 / 0.9); }
 .peer-soft-halo { left: -9px; top: -9px; width: 18px; height: 18px; animation: peer-soft-breathe 4.5s ease-in-out infinite; }
-.peer-soft-name { position: absolute; left: 12px; top: 6px; white-space: nowrap; border-radius: 9999px; padding: 1px 8px; font-size: 11px;
+.peer-soft-face { position: absolute; left: 9px; top: 9px; display: block; width: 24px; height: 24px; border-radius: 9999px; }
+.peer-soft-face > * { display: block; box-shadow: none; }
+.peer-soft-name { position: absolute; left: 39px; top: 12px; white-space: nowrap; border-radius: 9999px; padding: 1px 8px; font-size: 11px;
   font-weight: 500; line-height: 16px; color: white; box-shadow: 0 1px 6px rgb(15 23 42 / 0.12); transition: opacity 900ms ease-in-out; }
-.reduce-motion .peer-soft, .reduce-motion .peer-soft-fade, .reduce-motion .peer-soft-name { transition: none; }
+.reduce-motion .peer-soft-fade, .reduce-motion .peer-soft-name { transition: none; }
 .reduce-motion .peer-soft-in, .reduce-motion .peer-soft-halo { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .peer-soft, .peer-soft-fade, .peer-soft-name { transition: none; }
+  .peer-soft-fade, .peer-soft-name { transition: none; }
   .peer-soft-in, .peer-soft-halo { animation: none; }
 }
 

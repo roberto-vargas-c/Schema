@@ -1,23 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Avatar } from "@/components/Avatar";
+import { glideAt, glideSettled, glideStep } from "@/lib/board/cursorGlide";
 import type { Peer } from "./useBoard";
 import type { CursorStyle } from "./boardPrefs";
 
 type Camera = { x: number; y: number; scale: number };
-type Shown = { clientId: number; name: string; color: string; cursor: { x: number; y: number } };
+type Shown = { clientId: number; name: string; color: string; avatar?: string | null; cursor: { x: number; y: number } };
 
 /** How long a soothing cursor may sit still before it fades back, and how long it takes to fade away once it is gone. */
 export const REST_MS = 2500;
 export const LEAVE_MS = 700;
 
 const shownOf = (peers: Peer[]): Shown[] =>
-  peers.flatMap((p) => (p.cursor ? [{ clientId: p.clientId, name: p.name, color: p.color, cursor: p.cursor }] : []));
+  peers.flatMap((p) => (p.cursor ? [{ clientId: p.clientId, name: p.name, color: p.color, avatar: p.avatar, cursor: p.cursor }] : []));
 
 /**
  * Other people's cursors on the board. "classic" is the arrow with a name tag. "soothing" is a soft dot in the person's
- * colour that glides behind their hand, fades in when they arrive, fades back while they rest and fades out when they
- * leave. The motion is transform and opacity only (see globals.css), and stops under Reduce motion.
+ * colour with their profile picture and name, which glides behind their hand (lib/board/cursorGlide), fades in when
+ * they arrive, fades back while they rest and fades out when they leave. The motion is transform and opacity only
+ * (see globals.css), and stops under Reduce motion.
  */
 export function PeerCursors({ peers, camera, cursorStyle }: { peers: Peer[]; camera: Camera; cursorStyle: CursorStyle }) {
   const live = shownOf(peers);
@@ -69,12 +72,44 @@ function SoothingCursor({ p, scale, leaving }: { p: Shown; scale: number; leavin
     const t = setTimeout(() => setResting(true), REST_MS);
     return () => clearTimeout(t);
   }, [x, y]);
+
+  // The glide is written straight to the element, a frame at a time, so React doesn't redraw the board for it.
+  const el = useRef<HTMLDivElement>(null);
+  const glide = useRef(glideAt({ x, y }));
+  const target = useRef({ x, y });
+  const scaleRef = useRef(scale);
+  const frame = useRef(0);
+  const write = () => {
+    const g = glide.current.pos, k = scaleRef.current;
+    if (el.current) el.current.style.transform = `translate3d(${g.x * k}px, ${g.y * k}px, 0)`;
+  };
+  useLayoutEffect(() => { scaleRef.current = scale; write(); }, [scale]);
+  useEffect(() => {
+    target.current = { x, y };
+    const still = !!el.current?.closest(".reduce-motion") || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (still) { cancelAnimationFrame(frame.current); frame.current = 0; glide.current = glideAt(target.current); write(); return; }
+    if (frame.current) return;
+    let last = performance.now();
+    const step = (now: number) => {
+      glide.current = glideStep(glide.current, target.current, Math.min(now - last, 100));
+      last = now;
+      if (glideSettled(glide.current, target.current, 0.2 / scaleRef.current)) { glide.current = glideAt(target.current); frame.current = 0; }
+      else frame.current = requestAnimationFrame(step);
+      write();
+    };
+    frame.current = requestAnimationFrame(step);
+  }, [x, y]);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
+
   return (
-    <div className="peer-soft absolute left-0 top-0" style={{ transform: `translate(${x * scale}px, ${y * scale}px)` }}>
+    <div ref={el} className="peer-soft absolute left-0 top-0">
       <div className="peer-soft-in">
-        <div className="peer-soft-fade" style={{ opacity: leaving ? 0 : resting ? 0.4 : 1 }}>
+        <div className="peer-soft-fade" style={{ opacity: leaving ? 0 : resting ? 0.45 : 1 }}>
           <span className="peer-soft-halo" style={{ background: p.color }} />
           <span className="peer-soft-dot" style={{ background: p.color, boxShadow: `0 0 10px 2px ${p.color}66` }} />
+          <span className="peer-soft-face" style={{ boxShadow: `0 0 0 2px ${p.color}, 0 2px 8px rgb(15 23 42 / 0.18)` }}>
+            <Avatar name={p.name} color={p.color} src={p.avatar} size={24} />
+          </span>
           <span className="peer-soft-name" style={{ background: p.color, opacity: resting || leaving ? 0 : 0.92 }}>{p.name}</span>
         </div>
       </div>

@@ -806,7 +806,7 @@ export const APP: Catalog = {
   "Classic": ["Klassisch", "Clásico"],
   "Soothing": ["Beruhigend", "Relajante"],
   "An arrow with the person's name": ["Ein Pfeil mit dem Namen der Person", "Una flecha con el nombre de la persona"],
-  "A soft dot that glides, and fades while the person rests": ["Ein weicher Punkt, der gleitet und verblasst, wenn die Person ruht", "Un punto suave que se desliza y se atenúa mientras la persona descansa"],
+  "A soft dot with the person's picture that glides, and fades while they rest": ["Ein weicher Punkt mit dem Bild der Person, der gleitet und verblasst, wenn sie ruht", "Un punto suave con la foto de la persona que se desliza y se atenúa mientras descansa"],
   "Comments on board": ["Kommentare auf dem Board", "Comentarios en el tablero"],
   "Show comment pins on the canvas": ["Kommentar-Pins auf der Arbeitsfläche zeigen", "Mostrar los pines de comentarios en el lienzo"],
   "Object dimensions": ["Objektmaße", "Dimensiones del objeto"],

@@ -38,7 +38,7 @@ export type BoardPrefs = {
 export const DEFAULT_PREFS: BoardPrefs = {
   grid: "dots",
   showCursors: true,
-  cursorStyle: "classic",
+  cursorStyle: "soothing",
   showComments: true,
   showDimensions: false,
   showUndoRedo: true,

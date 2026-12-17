@@ -2907,7 +2907,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           label={sizeLabel} live={sizeLabelLive} />
       )}
       {/* Remote cursors */}
-      {props.showCursors !== false && <PeerCursors peers={peers} camera={camera} cursorStyle={props.cursorStyle ?? "classic"} />}
+      {props.showCursors !== false && <PeerCursors peers={peers} camera={camera} cursorStyle={props.cursorStyle ?? "soothing"} />}
       <LandSpots ref={spotsRef} />
       {overlay}
     </div>
