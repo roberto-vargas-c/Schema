@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Cable, CalendarCheck, Check, ChevronDown, Copy, LayoutDashboard, Network, Palette, PenLine, Presentation, RotateCcw, Sparkles, StickyNote, Table2, Users, type LucideIcon } from "lucide-react";
 import type { BoardElement } from "@/lib/board/types";
 import { textItems, type AiItem, type AiResults } from "./AiPanel";
+import { ChatStreamError, readChatStream, stepLabel } from "@/lib/board/chatTools";
 import { AI_ROLES, DEFAULT_ROLE, aiRole, type RoleId } from "@/lib/board/aiRoles";
 import { tr, trn } from "@/lib/i18n";
 
@@ -19,6 +20,26 @@ const ROLE_ICONS: Record<RoleId, LucideIcon> = {
   assistant: Sparkles, designer: Palette, structure: Network, presenter: Presentation, planner: CalendarCheck, editor: PenLine, facilitator: Users,
 };
 const roleKey = (boardId: string) => `schema-ai-role:${boardId}`;
+
+/** The roles as cards, two to a row, with the current one marked. */
+function RoleCards({ current, onPick }: { current: RoleId; onPick: (id: RoleId) => void }) {
+  return (
+    <div role="radiogroup" aria-label={tr("Role")} className="grid grid-cols-2 gap-1.5">
+      {AI_ROLES.map((r) => {
+        const Icon = ROLE_ICONS[r.id], on = r.id === current;
+        return (
+          <button key={r.id} type="button" role="radio" aria-checked={on} title={tr(r.tagline)} onClick={() => onPick(r.id)}
+            className={`relative flex gap-x-2 gap-y-1 rounded-xl border p-2.5 text-left ${r.id === DEFAULT_ROLE ? "col-span-2 flex-row flex-wrap items-center" : "flex-col items-start"} ${on ? "border-violet-300 bg-violet-50" : "border-slate-200 hover:bg-slate-50"}`}>
+            <Icon size={18} className="text-violet-600" />
+            <span className="block text-[13px] font-medium leading-tight text-slate-800">{tr(r.name)}</span>
+            <span className="block text-xs leading-snug text-slate-500">{tr(r.blurb)}</span>
+            {on && <Check size={14} className="absolute right-2 top-2 text-violet-600" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const MAX_TURNS = 40;
 const ITEM_CHARS = 60_000;
@@ -57,6 +78,8 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
   const [converting, setConverting] = useState<{ i: number; to: "table" | "notes" } | null>(null);
   const [roleId, setRoleId] = useState<RoleId>(DEFAULT_ROLE);
   const [picking, setPicking] = useState(false);
+  /** The tools Claude has started on for the reply that is on its way, in order. */
+  const [steps, setSteps] = useState<string[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const role = aiRole(roleId);
   const RoleIcon = ROLE_ICONS[role.id];
@@ -73,13 +96,14 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
   };
   useEffect(() => {
     try { sessionStorage.setItem(key(boardId), JSON.stringify(turns)); } catch {}
-    end.current?.scrollIntoView({ block: "end" });
-  }, [boardId, turns, busy]);
+    // An empty chat starts at its top, where the roles are.
+    if (turns.length || busy) end.current?.scrollIntoView({ block: "end" });
+  }, [boardId, turns, busy, steps]);
 
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
     const next: Turn[] = [...turns, { role: "user", text: text.trim() }];
-    setTurns(next); setDraft(""); setBusy(true); setError(null);
+    setTurns(next); setDraft(""); setBusy(true); setError(null); setSteps([]);
     // Keep the newest turns, starting with a message from the person.
     let sent = next.slice(-MAX_TURNS);
     if (sent[0].role === "assistant") sent = sent.slice(1);
@@ -88,14 +112,19 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ action: "chat", turns: sent.map(({ role, text }) => ({ role, text })), ...context(selected, all), role: role.id }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data.error && tr(data.error)) ?? tr("Something went wrong"));
+      // The reply comes as a stream of steps and then the answer; anything refused before it starts is plain JSON.
+      const streamed = res.ok && res.body && (res.headers.get("content-type") ?? "").includes("ndjson");
+      const data = streamed
+        ? await readChatStream(res.body!, (tool) => setSteps((s) => (s[s.length - 1] === tool ? s : [...s, tool])))
+        : await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data?.error && tr(data.error)) ?? tr("Something went wrong"));
+      if (!data?.reply) throw new Error(tr("The connection was lost before the answer arrived. Try again."));
       setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources, actions: data.actions, ...(role.id !== DEFAULT_ROLE ? { as: role.id } : {}) }]);
       if (data.placed) onPlaced(data.placed);
     } catch (e) {
       // Take the message back out so it can be sent again.
       setTurns(turns); setDraft(text);
-      setError(e instanceof Error ? e.message : tr("Something went wrong"));
+      setError(e instanceof ChatStreamError ? tr(e.message) : e instanceof Error ? e.message : tr("Something went wrong"));
     } finally {
       setBusy(false);
     }
@@ -152,44 +181,31 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
         )}
       </div>
 
-      <div className="relative border-b border-slate-100 px-3 py-2">
-        <button type="button" className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-2 py-1.5 text-left hover:bg-slate-50"
-          aria-haspopup="listbox" aria-expanded={picking} title={tr("Choose the role Claude takes in this chat")} onClick={() => setPicking(!picking)}>
-          <RoleIcon size={15} className="shrink-0 text-violet-600" />
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium text-slate-800">{tr(role.name)}</span>
-            <span className="block truncate text-xs text-slate-500">{tr(role.tagline)}</span>
-          </span>
-          <ChevronDown size={14} className="shrink-0 text-slate-500" />
-        </button>
-        {picking && (
-          <>
-            <div className="fixed inset-0 z-10" onClick={() => setPicking(false)} />
-            <ul role="listbox" aria-label={tr("Role")} className="absolute inset-x-3 top-full z-20 -mt-1 max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
-              onKeyDown={(e) => { if (e.key === "Escape") setPicking(false); }}>
-              {AI_ROLES.map((r) => {
-                const Icon = ROLE_ICONS[r.id];
-                return (
-                  <li key={r.id} role="option" aria-selected={r.id === role.id}>
-                    <button type="button" className="flex w-full items-start gap-2 px-2.5 py-1.5 text-left hover:bg-slate-50" onClick={() => pickRole(r.id)}>
-                      <Icon size={15} className="mt-0.5 shrink-0 text-violet-600" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium text-slate-800">{tr(r.name)}</span>
-                        <span className="block text-xs text-slate-500">{tr(r.tagline)}</span>
-                      </span>
-                      {r.id === role.id && <Check size={14} className="mt-0.5 shrink-0 text-violet-600" />}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </div>
+      {turns.length > 0 && (
+        <div className="relative border-b border-slate-100 px-3 py-1.5">
+          <button type="button" className="flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50"
+            aria-haspopup="dialog" aria-expanded={picking} title={tr("Choose the role Claude takes in this chat")} onClick={() => setPicking(!picking)}>
+            <RoleIcon size={13} className="shrink-0 text-violet-600" />
+            <span className="truncate font-medium text-slate-800">{tr(role.name)}</span>
+            <ChevronDown size={12} className="shrink-0 text-slate-500" />
+          </button>
+          {picking && (
+            <>
+              <div className="fixed inset-0 z-10" onClick={() => setPicking(false)} />
+              <div role="dialog" aria-label={tr("Role")} className="absolute inset-x-3 top-full z-20 -mt-0.5 max-h-96 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-lg"
+                onKeyDown={(e) => { if (e.key === "Escape") setPicking(false); }}>
+                <RoleCards current={role.id} onPick={pickRole} />
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-live="polite">
         {turns.length === 0 && (
           <div className="space-y-2 text-slate-500">
+            <RoleCards current={role.id} onPick={pickRole} />
+            <p className="text-slate-700">{tr(role.tagline)}</p>
             <p>{tr("Chat with Claude about this board")}{mcpServers.length ? " " + tr("and what your MCP connections know") : ""}{tr(". It reads the selection, or the whole board when nothing is selected.")}{" "}{tr("Ask it for a table, sticky notes, a diagram, tasks or a calendar and it puts them on the board; it can also move, edit and delete items.")}</p>
             <div className="flex flex-col items-start gap-1.5">
               {examples.map((x) => (
@@ -235,7 +251,14 @@ export function AiChat({ boardId, q, selected, all, mcpServers, mcpHref, onAnswe
             </div>
           </div>
         ))}
-        {busy && <p className="flex items-center gap-2 text-slate-500"><RoleIcon size={14} className="animate-pulse text-violet-600" /> {mcpServers.length ? tr("Thinking, and checking your connections…") : tr("Thinking…")}</p>}
+        {busy && (
+          <div className="space-y-1 text-slate-500">
+            {steps.slice(0, -1).map((t, i) => (
+              <p key={i} className="ml-6 flex items-center gap-1.5 text-xs"><Check size={12} className="shrink-0 text-violet-600" /> {tr(stepLabel(t)).replace(/…$/, "")}</p>
+            ))}
+            <p className="flex items-center gap-2"><RoleIcon size={14} className="animate-pulse text-violet-600" /> {steps.length ? tr(stepLabel(steps[steps.length - 1])) : mcpServers.length ? tr("Thinking, and checking your connections…") : tr("Thinking…")}</p>
+          </div>
+        )}
         {error && <p className="rounded-md bg-rose-50 px-3 py-2 text-rose-700">{error}</p>}
         <div ref={end} />
       </div>

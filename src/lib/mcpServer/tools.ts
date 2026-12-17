@@ -15,6 +15,8 @@ import {
   type BoardElement, type CalendarElement, type CardElement, type DocElement, type EmbedElement, type FolderElement, type GenElement, type ImageElement, type TableElement,
 } from "@/lib/board/types";
 import { periodLabel } from "@/lib/board/calendar";
+import { colorName, itemProps, styleParts } from "@/lib/board/itemStyle";
+import type { ConnectorElement } from "@/lib/board/types";
 
 // The tools of Schema's MCP server (/api/mcp). Each runs as the person who connected the assistant, and only reaches
 // boards they can see (reading) or edit (adding, and in editTools.ts moving, editing and deleting). What they add goes through the board's live room, like Keystone's
@@ -96,29 +98,45 @@ const inside = (el: BoardElement, f: BoardElement) =>
   el.x + el.width / 2 >= f.x && el.x + el.width / 2 <= f.x + f.width && el.y + el.height / 2 >= f.y && el.y + el.height / 2 <= f.y + f.height;
 
 /** The board as text: its frames, each with the items whose middle is inside it, then the items outside any frame. */
-function boardText(title: string, id: string, content: Uint8Array | null, layout = false) {
+function boardText(title: string, id: string, content: Uint8Array | null, layout = false, style = false) {
   const doc = new Y.Doc();
   if (content) Y.applyUpdate(doc, content);
-  const all = [...elementsMap(doc).values()].filter((e) => !e.privateOwner && e.type !== "connector" && e.type !== "pen");
+  const everything = [...elementsMap(doc).values()].filter((e) => !e.privateOwner);
+  const all = everything.filter((e) => e.type !== "connector" && e.type !== "pen");
   const frames = all.filter((e) => e.type === "frame").sort((a, b) => a.y - b.y || a.x - b.x);
   const items = all.filter((e) => e.type !== "frame").sort((a, b) => a.y - b.y || a.x - b.x);
   const line = (e: BoardElement) => {
     const t = itemText(e, doc).trim();
-    const at = layout ? ` (at ${Math.round(e.x)}, ${Math.round(e.y)}; ${Math.round(e.width)}×${Math.round(e.height)}${e.locked ? "; locked" : ""})` : "";
+    // A sticky note's color is always given: people sort and group by it. With style, everything about how the item looks.
+    const look = style ? styleParts(e) : e.type === "sticky" ? [colorName(e.fill)] : [];
+    const where = layout ? [`at ${Math.round(e.x)}, ${Math.round(e.y)}`, `${Math.round(e.width)}×${Math.round(e.height)}`, ...(e.locked && !style ? ["locked"] : [])] : [];
+    const at = look.length || where.length ? ` (${[...look, ...where].join("; ")})` : "";
     const day = e.meta?.day ? ` (on calendar ${e.meta.day.cal}, ${e.meta.day.date})` : "";
-    return t || layout ? `- [${e.type} ${e.id}]${at}${day} ${t.replace(/\n/g, "\n  ")}` : null;
+    return t || layout || style ? `- [${e.type} ${e.id}]${at}${day} ${t.replace(/\n/g, "\n  ")}` : null;
   };
   const out: string[] = [`# ${title}`, boardUrl(id), ""];
   const placed = new Set<string>();
   for (const f of frames) {
     const mine = items.filter((e) => !placed.has(e.id) && inside(e, f));
     mine.forEach((e) => placed.add(e.id));
-    const fat = layout ? ` (at ${Math.round(f.x)}, ${Math.round(f.y)}; ${Math.round(f.width)}×${Math.round(f.height)})` : "";
+    const fparts = [...(style ? styleParts(f) : []), ...(layout ? [`at ${Math.round(f.x)}, ${Math.round(f.y)}`, `${Math.round(f.width)}×${Math.round(f.height)}`] : [])];
+    const fat = fparts.length ? ` (${fparts.join("; ")})` : "";
     out.push(`## Frame: ${f.text || "Untitled frame"} [${f.id}]${fat}`, ...mine.map(line).filter((l): l is string => !!l), "");
   }
   const rest = items.filter((e) => !placed.has(e.id)).map(line).filter((l): l is string => !!l);
   if (rest.length) out.push(frames.length ? "## Outside frames" : "## Items", ...rest);
   if (!items.length) out.push("(The board is empty.)");
+  if (layout || style) {
+    // Connectors and pen strokes have no text of their own; with positions or styles asked for, they are listed too.
+    const lines = everything.filter((e) => e.type === "connector").map((e) => {
+      const c = e as ConnectorElement;
+      const end = (x: ConnectorElement["from"]) => x.id ?? `(${Math.round(x.x)}, ${Math.round(x.y)})`;
+      return `- [connector ${c.id}] ${end(c.from)} → ${end(c.to)}${style ? ` (${styleParts(c).join("; ")})` : ""}${c.text ? ` ${c.text}` : ""}`;
+    });
+    if (lines.length) out.push("", "## Connectors", ...lines);
+    const pens = everything.filter((e) => e.type === "pen");
+    if (pens.length) out.push("", "## Pen strokes", ...pens.map((e) => `- [pen ${e.id}] (${[...(style ? styleParts(e) : []), `at ${Math.round(e.x)}, ${Math.round(e.y)}`, `${Math.round(e.width)}×${Math.round(e.height)}`].join("; ")})`));
+  }
   doc.destroy();
   const text = out.join("\n");
   return text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n…(cut: the board has more)` : text;
@@ -149,7 +167,8 @@ export const atProps = {
 export const atOf = (a: { x?: number; y?: number }) => (a.x === undefined && a.y === undefined ? undefined : { x: a.x, y: a.y });
 export const where = (area: { x: number; y: number }) => ` at (${Math.round(area.x)}, ${Math.round(area.y)})`;
 
-const ReadArgs = z.object({ board_id: z.string().min(1).max(60), layout: z.boolean().optional() });
+const ReadArgs = z.object({ board_id: z.string().min(1).max(60), layout: z.boolean().optional(), style: z.boolean().optional() });
+const GetArgs = z.object({ board_id: z.string().min(1).max(60), item_ids: z.array(z.string().min(1).max(64)).min(1).max(50) });
 const CreateArgs = z.object({ workspace_id: z.string().min(1).max(60), title: z.string().trim().min(1).max(120), template: z.string().max(40).optional() });
 const StickyArgs = z.object({
   board_id: z.string().min(1).max(60),
@@ -195,17 +214,42 @@ export const TOOLS: Tool[] = [
   {
     name: "read_board",
     title: "Read a board",
-    description: "Reads a Schema whiteboard as text: each frame with the sticky notes, text, shapes, tables, task cards, documents and links inside it, then the items outside any frame. Each item shows its type and id; with layout: true also its position and size, to move or resize it.",
+    description: "Reads a Schema whiteboard as text: each frame with the sticky notes, text, shapes, tables, task cards, documents and links inside it, then the items outside any frame. Each item shows its type and id, and a sticky note its color; with layout: true also its position and size, to move or resize it; with style: true also how it looks (fill, outline and text colors, font size, bold, alignment, rotation, opacity, who wrote it), and connectors with what they join. For every property of particular items, use get_items.",
     inputSchema: {
       type: "object",
-      properties: { board_id: { type: "string", description: "From list_boards" }, layout: { type: "boolean", description: "Include each item's position (x, y) and size" } },
+      properties: { board_id: { type: "string", description: "From list_boards" }, layout: { type: "boolean", description: "Include each item's position (x, y) and size" }, style: { type: "boolean", description: "Include each item's colors and other styling" } },
       required: ["board_id"], additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (caller, args) => {
-      const { board_id, layout } = parse(ReadArgs, args);
+      const { board_id, layout, style } = parse(ReadArgs, args);
       const board = await boardFor(caller, board_id, false);
-      return boardText(board.title, board.id, await savedContent(board.id), !!layout);
+      return boardText(board.title, board.id, await savedContent(board.id), !!layout, !!style);
+    },
+  },
+  {
+    name: "get_items",
+    title: "Get items",
+    description: "Returns every property of items on a Schema whiteboard, as JSON, by their ids from read_board: position, size, rotation, stacking order, fill, outline and text colors (a sticky note's color also by name), font and text style, opacity, lock, group, author, and whatever is particular to its type (a connector's ends and arrowheads, a table's cells and styles, a task card's status, assignee and due date, a picture's crop, a frame's slide settings, plug-in data). Use it when read_board doesn't show what you need.",
+    inputSchema: {
+      type: "object",
+      properties: { board_id: { type: "string", description: "From list_boards" }, item_ids: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "From read_board" } },
+      required: ["board_id", "item_ids"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    run: async (caller, args) => {
+      const { board_id, item_ids } = parse(GetArgs, args);
+      const board = await boardFor(caller, board_id, false);
+      const doc = new Y.Doc();
+      const content = await savedContent(board.id);
+      if (content) Y.applyUpdate(doc, content);
+      const els = elementsMap(doc);
+      const found = item_ids.flatMap((id) => { const e = els.get(id); return e && !e.privateOwner ? [itemProps(e)] : []; });
+      const missing = item_ids.filter((id) => { const e = els.get(id); return !e || e.privateOwner; });
+      doc.destroy();
+      if (!found.length) throw new ToolError("None of those items are on the board. Take ids from read_board.");
+      const text = JSON.stringify(found, null, 1);
+      return `${text.length > MAX_READ_CHARS ? `${text.slice(0, MAX_READ_CHARS)}\n…(cut: ask for fewer items)` : text}${missing.length ? `\nNot on the board: ${missing.join(", ")}` : ""}`;
     },
   },
   {

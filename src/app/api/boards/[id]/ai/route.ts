@@ -9,7 +9,7 @@ import { recordUse } from "@/lib/usage";
 import { PER_HOUR, allowAi } from "@/lib/aiLimit";
 import { boardTools } from "@/lib/boardChatTools";
 import { boardAccessForUser } from "@/lib/permissions";
-import { CONVERT } from "@/lib/board/chatTools";
+import { CONVERT, type ChatLine } from "@/lib/board/chatTools";
 import { DEFAULT_ROLE, ROLE_IDS } from "@/lib/board/aiRoles";
 import { PDF_AI_MAX_PICTURES, PDF_AI_PAGE_CHARS } from "@/lib/board/pdfText";
 
@@ -37,7 +37,7 @@ const body = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("chat"),
     turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(8000) })).min(1).max(40),
-    items: z.array(item).max(300),
+    items: z.array(item.extend({ type: z.string().max(20).optional(), color: z.string().max(20).optional() })).max(300),
     scope: z.enum(["selection", "board"]),
     // The role picked in the chat; a role this server doesn't know (an older or newer tab) chats as the general assistant.
     role: z.enum(ROLE_IDS).catch(DEFAULT_ROLE).default(DEFAULT_ROLE),
@@ -109,7 +109,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "pdf-deck": return NextResponse.json(await generateDeckFromDocument(b.pdf, { slides: b.slides, brief: b.brief }));
       case "widget": return NextResponse.json(await generateWidget(b.prompt, b.html));
       case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
-      case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId), member ? boardTools(r.board.id, r.user) : undefined, b.role));
+      case "chat": {
+        // A chat reply can take a minute or more when Claude works on the board, so it is streamed: a line for each step
+        // it starts, then the reply. The steady trickle also keeps proxies from closing a quiet connection.
+        const servers = await askServers(r.board.workspaceId);
+        const tools = member ? boardTools(r.board.id, r.user) : undefined;
+        const { turns, scope, role } = b;
+        const enc = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            let open = true;
+            const send = (line: ChatLine) => { if (open) try { controller.enqueue(enc.encode(JSON.stringify(line) + "\n")); } catch { open = false; } };
+            const ping = setInterval(() => send({ ping: 1 }), 10_000);
+            try {
+              send({ done: await chatWithConnections(turns, items, scope, servers, tools, role, (step) => send({ step: step.tool })) });
+            } catch (e) {
+              if (!(e instanceof AiError)) console.error("[ai]", e);
+              send({ error: e instanceof AiError ? e.message : "Something went wrong." });
+            } finally {
+              clearInterval(ping);
+              open = false;
+              try { controller.close(); } catch {}
+            }
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" } });
+      }
       case "convert": return NextResponse.json(await convertToBoard(b.text, b.to, boardTools(r.board.id, r.user, [CONVERT[b.to].tool])));
     }
   } catch (e) {

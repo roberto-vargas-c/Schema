@@ -36,6 +36,12 @@ const UpdateArgs = z.object({
     height: z.number().finite().min(20).max(20000).optional(),
     fill: z.string().regex(/^(#[0-9a-fA-F]{6}|transparent)$/, "use #rrggbb or transparent").optional(),
     text_color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb").optional(),
+    outline: z.string().regex(/^(#[0-9a-fA-F]{6}|transparent)$/, "use #rrggbb or transparent").optional(),
+    font_size: z.number().finite().min(6).max(400).optional(),
+    bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    opacity: z.number().finite().min(0.05).max(1).optional(),
+    rotation: z.number().finite().min(-360).max(360).optional(),
     calendar_date: z.string().refine(isDay, "use YYYY-MM-DD").optional(),
     calendar_view: z.enum(["month", "week"]).optional(),
   })).min(1).max(50),
@@ -128,7 +134,7 @@ export const EDIT_TOOLS: Tool[] = [
   {
     name: "update_items",
     title: "Edit items",
-    description: "Edits items on a Schema board you can edit: the text of sticky notes, text blocks, shapes, mind map topics, frame titles, task cards and connector labels; a sticky note's color; the fill and text color of shapes, frames and other items; a task card's status; any item's width and height; which month or week a calendar shows (the notes and cards on its days move with it). The board is first kept as a named version, so the edit can be undone from its version history.",
+    description: "Edits items on a Schema board you can edit: the text of sticky notes, text blocks, shapes, mind map topics, frame titles, task cards and connector labels; a sticky note's color; the fill, outline and text color of shapes, frames and other items; text size, bold, italic, underline and alignment; opacity and rotation; a task card's status; any item's width and height; which month or week a calendar shows (the notes and cards on its days move with it). The board is first kept as a named version, so the edit can be undone from its version history.",
     inputSchema: {
       type: "object",
       properties: {
@@ -145,6 +151,12 @@ export const EDIT_TOOLS: Tool[] = [
               width: { type: "number" }, height: { type: "number" },
               fill: { type: "string", description: "Fill color, #rrggbb or transparent: shapes, frames, text, task cards, folders, calendars (sticky notes: use color)" },
               text_color: { type: "string", description: "Text or line color, #rrggbb: shapes, text and connectors" },
+              outline: { type: "string", description: "Outline color, #rrggbb or transparent: shapes, frames and sticky notes" },
+              font_size: { type: "number", description: "Text size, 6 to 400: anything with text" },
+              bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" },
+              align: { type: "string", enum: ["left", "center", "right"], description: "How the text is aligned" },
+              opacity: { type: "number", description: "0.05 (nearly see-through) to 1 (solid)" },
+              rotation: { type: "number", description: "Degrees, clockwise" },
               calendar_date: { type: "string", description: "Calendars only: show the month or week with this day (YYYY-MM-DD)" },
               calendar_view: { type: "string", enum: ["month", "week"], description: "Calendars only: show a month or a week" },
             },
@@ -190,6 +202,23 @@ export const EDIT_TOOLS: Tool[] = [
           else if (["rect", "ellipse", "diamond", "shape", "cloud"].includes(el.type)) patch.textColor = c.text_color;
           else throw new ToolError(`${c.item_id} is a ${el.type}; only shapes, text and connectors take a text color.`);
         }
+        if (c.outline !== undefined) {
+          if (!["rect", "ellipse", "diamond", "shape", "cloud", "frame", "sticky"].includes(el.type)) throw new ToolError(`${c.item_id} is a ${el.type}; only shapes, frames and sticky notes take an outline.`);
+          patch.stroke = c.outline;
+        }
+        if (c.font_size !== undefined || c.bold !== undefined || c.italic !== undefined || c.underline !== undefined || c.align !== undefined) {
+          if (!TEXT_TYPES.has(el.type) && el.type !== "table") throw new ToolError(`${c.item_id} is a ${el.type}; it has no text to style.`);
+          if (c.font_size !== undefined) patch.fontSize = c.font_size;
+          if (c.bold !== undefined) patch.bold = c.bold;
+          if (c.italic !== undefined) patch.italic = c.italic;
+          if (c.underline !== undefined) patch.underline = c.underline;
+          if (c.align !== undefined) patch.align = c.align;
+        }
+        if (c.opacity !== undefined) patch.opacity = c.opacity;
+        if (c.rotation !== undefined) {
+          if (el.type === "connector" || el.type === "frame") throw new ToolError(`${c.item_id} is a ${el.type}; it can't be rotated.`);
+          patch.rotation = c.rotation;
+        }
         if (c.calendar_date !== undefined || c.calendar_view !== undefined) {
           if (el.type !== "calendar") throw new ToolError(`${c.item_id} is a ${el.type}; calendar_date and calendar_view are for calendars.`);
           const cal = el as CalendarElement;
@@ -201,7 +230,7 @@ export const EDIT_TOOLS: Tool[] = [
         }
         if (Object.keys(patch).length) update.push({ id: el.id, patch });
       }
-      if (!update.length) return "Nothing to change: give text, color, status, width, height, fill, text_color or a calendar's date or view.";
+      if (!update.length) return "Nothing to change: give text, color, status, width, height, fill, text_color, outline, font_size, bold, italic, underline, align, opacity, rotation or a calendar's date or view.";
       update.push(...follow.filter((f) => !update.some((u) => u.id === f.id)));
       const changed = update.map((u) => els.get(u.id)).filter((e): e is BoardElement => !!e);
       const r = await changeOnBoard(board.id, { update }, `Before ${caller.client} edited ${kind(changed)}`, caller.client);
