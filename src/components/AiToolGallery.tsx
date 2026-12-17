@@ -57,7 +57,7 @@ function GuideDialog({ g, serverUrl, onClose }: { g: McpClientGuide; serverUrl: 
     else groups.push({ text: "", code: [s] });
   });
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/30 p-0 sm:items-center sm:p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-900/30 p-0 sm:items-center sm:p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="ai-tool-title" onClick={(e) => e.stopPropagation()}
         className="card max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-b-none p-6 sm:rounded-b-xl">
         <div className="flex items-start gap-3">

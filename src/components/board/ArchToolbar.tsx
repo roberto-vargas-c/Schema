@@ -49,7 +49,7 @@ export function ArchToolbar({
   return (
     <div className={`absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.75rem)] left-3 right-3 z-10 sm:bottom-3 sm:left-1/2 sm:right-auto sm:block sm:-translate-x-1/2 ${mobileOpen ? "" : "hidden"}`}>
       {symbolsOpen && (
-        <div className="card absolute bottom-14 left-0 right-0 max-h-[55vh] overflow-y-auto p-3 sm:left-1/2 sm:right-auto sm:max-h-[60vh] sm:w-[min(560px,calc(100vw-24px))] sm:-translate-x-1/2">
+        <div className="card m-pop m-pop-up absolute bottom-14 left-0 right-0 max-h-[55vh] overflow-y-auto p-3 sm:left-1/2 sm:right-auto sm:max-h-[60vh] sm:w-[min(560px,calc(100vw-24px))] sm:-translate-x-1/2">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-sm font-semibold">{tr("Plan symbols")}</h3>
             <button className="btn-ghost p-1" onClick={() => setSymbolsOpen(false)}><X size={14} /></button>

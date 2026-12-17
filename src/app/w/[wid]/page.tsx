@@ -111,7 +111,7 @@ export default async function BoardsPage({
             <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-white hover:text-slate-700">
               <FolderPlus size={14} />{" "}{tr("New folder")}
             </summary>
-            <form action={createFolder.bind(null, wid)} className="card absolute left-0 top-10 z-20 flex w-72 gap-2 p-2">
+            <form action={createFolder.bind(null, wid)} className="card m-pop absolute left-0 top-10 z-20 flex w-72 gap-2 p-2">
               <input name="name" className="input py-1" placeholder={tr("Folder name, e.g. Casa Lomas")} required autoFocus />
               <button className="btn-primary py-1">{tr("Add")}</button>
             </form>
@@ -167,12 +167,12 @@ export default async function BoardsPage({
       {boards.length === 0 ? (
         <div className="card mt-8 p-12 text-center text-slate-500">{starred ? tr("No starred boards yet. Use the star on a board to keep it here and in the sidebar.") : currentFolder ? tr("This folder is empty. Create a board here, or move one in from All boards.") : tr("No boards yet. Create one to get started.")}</div>
       ) : (
-        <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="m-stagger mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {boards.map((b) => {
             const canManage = isAdmin || b.createdById === user.id;
             const isStarred = b.stars.length > 0;
             return (
-              <li key={b.id} className="card group overflow-hidden">
+              <li key={b.id} className="card m-lift group overflow-hidden">
                 <div className="relative">
                   <Link href={`/board/${b.id}`} className="block">
                     <BoardThumb boardId={b.id} version={b.updatedAt.getTime()} cover={b.cover} className="aspect-[2/1] border-b border-slate-100" />

@@ -2757,7 +2757,7 @@ export function BoardApp(p: BoardAppProps) {
         </div>
       )}
       {toast && (
-        <div className="pointer-events-none absolute bottom-36 left-1/2 z-40 max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-lg bg-slate-900 px-3 py-2 text-center text-sm text-white shadow-lg sm:bottom-20">{toast}</div>
+        <div className="m-toast pointer-events-none absolute bottom-36 left-1/2 z-40 max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-lg bg-slate-900 px-3 py-2 text-center text-sm text-white shadow-lg sm:bottom-20">{toast}</div>
       )}
 
       {p.sidebar && <SidebarDrawer data={p.sidebar} open={sidebarOpen && !presenting} onClose={closeSidebar} currentBoardId={p.boardId} />}
@@ -2812,14 +2812,14 @@ export function BoardApp(p: BoardAppProps) {
               {!call.joined && call.inCall.length > 0 && <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white" />}
             </button>
             {callMenu && (
-              <div className="card absolute right-0 top-10 z-40 w-72 max-w-[calc(100vw-16px)] p-1" onMouseLeave={() => setCallMenu(false)}>
+              <div className="card m-pop absolute right-0 top-10 z-40 w-72 max-w-[calc(100vw-16px)] p-1" onMouseLeave={() => setCallMenu(false)}>
                 <CallMenu call={call} onClose={() => setCallMenu(false)} onCard={canEdit && !presenting ? addCallCard : undefined} />
               </div>
             )}
           </div>
           <button className={`btn-ghost p-1.5 sm:hidden ${moreOpen ? "bg-slate-100" : ""}`} title={tr("More")} data-tour="more" onClick={() => setMoreOpen((o) => !o)}><MoreHorizontal size={18} /></button>
           {/* On phones these live in the "More" menu; on wider screens they sit in the bar. */}
-          <div className={`${moreOpen ? "card absolute right-0 top-12 flex w-[min(19rem,calc(100vw-24px))] flex-wrap items-center gap-1 p-1.5" : "hidden"} sm:static sm:flex sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-none sm:border-0 sm:p-0 sm:shadow-none`}
+          <div className={`${moreOpen ? "card m-pop absolute right-0 top-12 flex w-[min(19rem,calc(100vw-24px))] flex-wrap items-center gap-1 p-1.5" : "hidden"} sm:static sm:flex sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-none sm:border-0 sm:p-0 sm:shadow-none`}
             onClick={(e) => { if (isPhone && (e.target as HTMLElement).closest("button[title]") && !(e.target as HTMLElement).closest("[data-keep-open]")) setTimeout(() => setMoreOpen(false), 0); }}>
           {isPhone && <div data-keep-open className="contents"><TimerWidget timer={session.timer} canEdit={canEdit} me={me?.name ?? ""} onChange={(t) => api.setSession("timer", t)} /></div>}
           {canEdit && peers.length > 0 && (
@@ -2835,7 +2835,7 @@ export function BoardApp(p: BoardAppProps) {
           <div className="relative" data-keep-open>
             <button className={`btn-ghost p-1.5 ${slidesOpen ? "bg-slate-100" : ""}`} title={tr("Present frames as slides")} data-present-button onClick={() => setPresentMenu((o) => !o)}><Presentation size={18} /></button>
             {presentMenu && (
-              <div className="card fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 p-1" onMouseLeave={() => setPresentMenu(false)}>
+              <div className="card m-pop fixed left-3 right-3 top-40 z-40 sm:absolute sm:left-auto sm:right-0 sm:top-10 sm:z-30 sm:w-56 p-1" onMouseLeave={() => setPresentMenu(false)}>
                 <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(false); }}>{tr("Present on my screen")}</button>
                 {canEdit && <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); startPresenting(true); }}>{tr("Present to everyone")}</button>}
                 <button className="btn-ghost w-full justify-start" onClick={() => { setPresentMenu(false); openSlides(); }}><LayoutList size={16} /> {canEdit ? tr("Edit slides") : tr("See the slides")}</button>
@@ -3220,7 +3220,7 @@ export function BoardApp(p: BoardAppProps) {
         const allPdf = shrinkAsk.items.every((it) => isPdf(it.file)), anyPdf = shrinkAsk.items.some((it) => isPdf(it.file));
         const canVideos = can.filter((it) => !isPdf(it.file)).length, canPdfs = can.length - canVideos;
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
+          <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => shrinkAsk.resolve(false)}>
             <div className="card w-full max-w-md space-y-3 p-5" onClick={(e) => e.stopPropagation()}>
               <h2 className="text-lg font-semibold">{allPdf ? (one ? tr("This PDF is too large") : tr("Some PDFs are too large")) : anyPdf ? tr("Some files are too large") : one ? tr("This video is too large") : tr("Some videos are too large")}</h2>
               <p className="text-sm text-slate-600">{allPdf ? tr("Boards take PDFs up to {limit}.", { limit }) : anyPdf ? tr("Boards take files up to {limit}.", { limit }) : tr("Boards take videos up to {limit}.", { limit })}{canVideos > 0 && " " + trn(canVideos, "Lower its quality so it fits? It happens on your device while you keep working, and you'll be told when it's on the board. Keep this board open until then.", "Lower their quality so they fit? It happens on your device while you keep working, and you'll be told when they're on the board. Keep this board open until then.")}
@@ -3344,7 +3344,7 @@ export function BoardApp(p: BoardAppProps) {
           }} />
       )}
       {playingVideo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={() => setPlayingVideo(null)}>
+        <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={() => setPlayingVideo(null)}>
           <div className="w-full max-w-5xl space-y-2" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between text-white">
               <span className="truncate font-medium">{playingVideo.name || tr("Video")}</span>

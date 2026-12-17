@@ -109,7 +109,7 @@ export function TemplateGallery({ onClose, onInsert, onCreate }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/40 sm:p-6" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-stretch justify-center bg-slate-900/40 sm:p-6" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={tr("Templates")}
         className="flex h-full w-full max-w-6xl flex-col overflow-hidden bg-white shadow-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:gap-6 sm:px-6 sm:py-4">

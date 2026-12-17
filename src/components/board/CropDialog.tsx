@@ -90,7 +90,7 @@ export function CropDialog({ el, onApply, onClose }: {
   const full = box.x === 0 && box.y === 0 && box.width === 1 && box.height === 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={onClose}>
       <div className="card flex max-w-[92vw] flex-col gap-3 p-4" onPointerDown={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-auto font-semibold">{isVideo ? tr("Crop and trim video") : tr("Crop image")}</h2>

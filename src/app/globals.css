@@ -10,6 +10,7 @@
   /* Motion: shared easings and durations, so animations across the app move alike. */
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* lands a touch past its place and settles */
   --duration-fast: 150ms;
   --duration-base: 250ms;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -184,6 +185,77 @@ html.dark .drop-pod-count { color: #5eead4; }
 .reduce-motion .drop-pod-leaving, .reduce-motion .drop-pod-sheen { animation: none; }
 .reduce-motion .drop-pod-sheen { display: none; }
 .reduce-motion .drop-pod-bar-now { animation: none; transform: scaleX(0.5); }
+
+/* ── Small motion ────────────────────────────────────────────────────────
+   How things arrive across the app, so nothing just blinks into place: menus grow out of the button that opened them,
+   dialogs settle, side panels slide in from their edge, and on a phone dialogs and panels come up from the bottom like
+   sheets. Every keyframe only says where a thing starts, so it always ends at the element's own style, and each moves by
+   transform and opacity alone. Tailwind's translate-* classes set `translate`, not `transform`, so the two never fight.
+   With "Reduce motion" (the system's, or the board's own setting) everything here becomes a plain short fade. */
+@keyframes m-fade { from { opacity: 0; } }
+@keyframes m-pop { from { opacity: 0; transform: translate(var(--m-x, 0px), var(--m-y, -4px)) scale(0.97); } }
+@keyframes m-rise { from { opacity: 0; transform: translateY(var(--m-rise, 8px)); } }
+@keyframes m-sheet { from { transform: translateY(100%); } }
+@keyframes m-turn { from { opacity: 0; transform: rotate(-90deg) scale(0.6); } }
+
+/* A menu or popover. It drops from its button by default; -up rises from below it; -tool belongs to the board's toolbar,
+   which sits along the bottom on a phone and down the left side on a wider screen. */
+.m-pop { animation: m-pop var(--duration-fast) var(--ease-out-soft); transform-origin: var(--m-origin, top); }
+.m-pop-up { --m-y: 6px; --m-origin: bottom; }
+.m-pop-tool { --m-y: 8px; --m-origin: bottom; }
+@media (min-width: 640px) { .m-pop-tool { --m-x: -6px; --m-y: 0px; --m-origin: left; } }
+
+/* A panel docked on the board's right edge; on a phone it comes up from the bottom instead. */
+.m-panel { animation: m-pop 220ms var(--ease-out-soft); --m-x: 12px; --m-y: 0px; transform-origin: right; }
+@media (max-width: 639.98px) { .m-panel { animation-name: m-rise; --m-rise: 20px; } }
+
+/* A dialog: the dimmed backdrop fades in and the dialog settles into place. Where the dialog sits on the bottom edge of
+   a phone (`items-end`), it slides up from under the screen as a sheet. */
+.m-scrim { animation: m-fade 180ms ease-out; }
+.m-scrim > * { animation: m-pop 220ms var(--ease-out-soft); --m-y: 8px; transform-origin: center; }
+@media (max-width: 639.98px) {
+  .m-scrim.items-end > * { animation: m-sheet 300ms var(--ease-out-soft); }
+}
+
+.m-rise { animation: m-rise var(--duration-base) var(--ease-out-soft); }
+.m-toast { animation: m-rise 200ms var(--ease-out-soft); --m-rise: 10px; }
+.m-page { animation: m-rise var(--duration-base) var(--ease-out-soft); --m-rise: 4px; }
+.m-turn { animation: m-turn 300ms var(--ease-spring); }
+
+/* A list whose first items arrive one after the other (the boards on a workspace's page). Later ones come together,
+   so a long page never keeps anyone waiting. */
+.m-stagger > * { animation: m-rise 320ms var(--ease-out-soft) backwards; animation-delay: 270ms; }
+.m-stagger > :nth-child(1) { animation-delay: 0ms; }
+.m-stagger > :nth-child(2) { animation-delay: 30ms; }
+.m-stagger > :nth-child(3) { animation-delay: 60ms; }
+.m-stagger > :nth-child(4) { animation-delay: 90ms; }
+.m-stagger > :nth-child(5) { animation-delay: 120ms; }
+.m-stagger > :nth-child(6) { animation-delay: 150ms; }
+.m-stagger > :nth-child(7) { animation-delay: 180ms; }
+.m-stagger > :nth-child(8) { animation-delay: 210ms; }
+.m-stagger > :nth-child(9) { animation-delay: 240ms; }
+
+/* Buttons give a little under a press. A finger has no hover, so on a phone this is what says "got it". */
+:where(.btn, .btn-primary, .btn-ghost, .btn-outline, .btn-danger, .m-press):active:not(:disabled) { scale: 0.97; }
+:where(.m-press) { transition: scale var(--duration-fast) var(--ease-out-soft), background-color var(--duration-fast), color var(--duration-fast); }
+
+/* A card that lifts a little under the pointer, and gives under a finger. */
+.m-lift { transition: translate var(--duration-base) var(--ease-out-soft), scale var(--duration-fast) var(--ease-out-soft), box-shadow var(--duration-base) var(--ease-out-soft); }
+@media (hover: hover) { .m-lift:hover { translate: 0 -2px; box-shadow: 0 10px 24px -12px rgb(15 23 42 / 0.25); } }
+.m-lift:active { scale: 0.985; }
+
+.reduce-motion :is(.m-pop, .m-panel, .m-scrim > *, .m-scrim.items-end > *, .m-rise, .m-toast, .m-page, .m-turn, .m-stagger > *) {
+  animation: m-fade var(--duration-fast) ease-out;
+}
+.reduce-motion .m-stagger > * { animation-delay: 0ms; }
+.reduce-motion :is(.btn, .btn-primary, .btn-ghost, .btn-outline, .btn-danger, .m-press, .m-lift):active { scale: none; }
+.reduce-motion .m-lift:hover { translate: none; }
+@media (prefers-reduced-motion: reduce) {
+  .m-pop, .m-panel, .m-scrim > *, .m-scrim.items-end > *, .m-rise, .m-toast, .m-page, .m-turn, .m-stagger > * { animation: m-fade var(--duration-fast) ease-out; }
+  .m-stagger > * { animation-delay: 0ms; }
+  :is(.btn, .btn-primary, .btn-ghost, .btn-outline, .btn-danger, .m-press, .m-lift):active { scale: none; }
+  .m-lift:hover { translate: none; }
+}
 
 /* ── Loading screen ──────────────────────────────────────────────────────
    One element in the root layout (src/components/LoadingScreen.tsx), shown while a [data-page-loading] marker

@@ -54,7 +54,7 @@ export function CalendarPanel({ el, all, canEdit, signedIn, boardId, shareToken,
   const seg = (on: boolean) => `rounded-md px-2.5 py-1 text-xs font-medium transition ${on ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`;
 
   return (
-    <aside className="absolute bottom-3 left-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:w-[min(420px,calc(100vw-24px))]"
+    <aside className="m-panel absolute bottom-3 left-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:w-[min(420px,calc(100vw-24px))]"
       onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="border-b border-slate-200 px-4 pb-3 pt-3">
         <div className="flex items-start gap-3">

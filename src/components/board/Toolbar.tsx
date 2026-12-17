@@ -189,7 +189,7 @@ export function Toolbar({
   const pluginsBtnRef = useRef<HTMLButtonElement>(null);
   const tableBtnRef = useRef<HTMLButtonElement>(null);
   const btn = (active: boolean) =>
-    `flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition ${active ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`;
+    `flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition active:scale-90 ${active ? "bg-brand-600 text-white" : "text-slate-700 hover:bg-slate-100"}`;
   const render = (items: Item[]) => items.filter((t) => !t.edit || canEdit).map((t) => (
     <button key={t.id} className={btn(tool === t.id || (t.id === "pen" && tool === "eraser"))} title={`${tr(t.label)}${t.key ? ` (${t.key})` : ""}`} onClick={() => { setTool(t.id); setShapesOpen(false); setTableOpen(false); setPluginsOpen(false); }}>
       <t.icon size={18} />
@@ -311,7 +311,7 @@ export function Toolbar({
     {/* Outside the scrolling bar: iPhone Safari clips and mis-hits fixed panels inside a scroll container,
         and at the top level it sits above the zoom bar. */}
     {canEdit && shapesOpen && (
-      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex max-h-[min(30rem,calc(100dvh-10rem))] flex-col p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-[18.5rem] sm:-translate-y-1/2">
+      <div ref={panelRef} className="card m-pop m-pop-tool fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 flex max-h-[min(30rem,calc(100dvh-10rem))] flex-col p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-[18.5rem] sm:-translate-y-1/2">
         <ShapePanel tool={tool} placingShape={placingShape} style={shapeStyle} setStyle={setShapeStyle}
           onPick={(s) => {
             if (s.tool === "shape") { setPlacingShape(s.id); setTool("shape"); } else setTool(s.tool);
@@ -320,13 +320,13 @@ export function Toolbar({
       </div>
     )}
     {canEdit && pluginsOpen && onPlugin && (
-      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 max-h-[min(30rem,calc(100dvh-10rem))] overflow-y-auto p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-80 sm:-translate-y-1/2">
+      <div ref={panelRef} className="card m-pop m-pop-tool fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] z-30 max-h-[min(30rem,calc(100dvh-10rem))] overflow-y-auto p-2 sm:bottom-auto sm:left-[4.75rem] sm:right-auto sm:top-1/2 sm:max-h-[min(36rem,calc(100dvh-9rem))] sm:w-80 sm:-translate-y-1/2">
         <PluginMenu plugin={plugin ?? null} onPlugin={onPlugin} plugins={plugins} browseHref={browseHref} onClose={() => setPluginsOpen(false)}
           pinned={pinned} onPin={onPin} />
       </div>
     )}
     {canEdit && tableOpen && (
-      <div ref={panelRef} className="card fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-1/2 z-30 w-[17rem] -translate-x-1/2 p-3 sm:bottom-auto sm:left-[4.75rem] sm:top-1/2 sm:-translate-y-1/2 sm:translate-x-0">
+      <div ref={panelRef} className="card m-pop m-pop-tool fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+3.9rem)] left-1/2 z-30 w-[17rem] -translate-x-1/2 p-3 sm:bottom-auto sm:left-[4.75rem] sm:top-1/2 sm:-translate-y-1/2 sm:translate-x-0">
         <TablePicker size={tableSize}
           onChange={(s) => { setTableSize(s); setTool("table"); }}
           onPick={(s) => { setTableSize(s); setTool("table"); setTableOpen(false); }} />
