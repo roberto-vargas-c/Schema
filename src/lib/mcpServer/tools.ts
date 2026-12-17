@@ -80,6 +80,7 @@ export function itemText(el: BoardElement, doc: Y.Doc): string {
     case "embed": {
       const e = el as EmbedElement;
       if (e.board) return `link to another board (board_id: ${e.board.id}${e.board.frame ? `, frame: ${e.board.frame}` : ""})`;
+      if (e.html?.key) return `widget (interactive embed): ${e.title ?? ""}`;
       return [e.title, e.url].filter(Boolean).join(" ");
     }
     case "image": { const i = el as ImageElement; return i.plan?.name ? `picture: ${i.plan.name}` : el.text ?? ""; }
