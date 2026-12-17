@@ -44,7 +44,7 @@ import { useBoardColors } from "./boardColors";
 import { CritPanel } from "./plugins/CritPanel";
 import { PrecedentsPanel } from "./plugins/PrecedentsPanel";
 import { loadImage, RenderPanel } from "./plugins/RenderPanel";
-import { GenPanel, NodeFlowOverlay, useGenFlow } from "./plugins/GenFlow";
+import { GenPanel, NodeFlowOverlay, SnipPreview, useGenFlow } from "./plugins/GenFlow";
 import { isGen } from "@/lib/board/gen";
 import { MoviesPanel } from "./plugins/MoviesPanel";
 import { copyPoster, getMovieSite, getMovieStyle, loadMovie, movieCardFields } from "./plugins/movieCards";
@@ -1875,6 +1875,7 @@ export function BoardApp(p: BoardAppProps) {
     active: !!genNode, scale: camera.scale, edit: (id) => canvasRef.current?.edit(id),
     paper: dark ? DARK_BOARD : session.background ?? "#f8fafc",
     pickArea: () => { setSelection([]); setTool("snip"); },
+    donePicking: () => setTool("select"),
     capture: async (rect, pixelsPerUnit) => {
       const c = canvasRef.current;
       if (!c) return null;
@@ -1888,7 +1889,7 @@ export function BoardApp(p: BoardAppProps) {
       } finally { c.endExport(); }
     },
   });
-  // Leaving the screenshot tool without taking one forgets which node it was for.
+  // Leaving the screenshot tool without adding a picture forgets the one being looked at, and which node it was for.
   useEffect(() => { if (tool !== "snip") genFlow.snipCancel(); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
   const boardColorList = useBoardColors(elements);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -2566,6 +2567,7 @@ export function BoardApp(p: BoardAppProps) {
         onCalibrate={(l) => setScaleDialog({ lengthPx: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), plan: planAt({ x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 }) })}
         onComment={(pt) => { setCommentDraft(pt); setCommentsOpen(true); setActiveComment(null); }}
         onSnip={(rect) => { void genFlow.snip(rect); }}
+        snipShown={genFlow.shot?.rect}
         overlay={<>
           <HtmlEmbeds embeds={runEmbeds} runs={embedRuns} origin={embedOrigin} dark={dark} meId={p.user?.id ?? null}
             selection={{ ids: selection, all: elements }} interactive={tool === "select"} onCode={openEmbedCode}
@@ -2696,6 +2698,9 @@ export function BoardApp(p: BoardAppProps) {
         <div className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-full bg-violet-600 px-3 py-1.5 text-xs font-medium text-white shadow">
           {tr("Private mode is on: new notes stay hidden from others until it's turned off")}
         </div>
+      )}
+      {genFlow.shot && tool === "snip" && (
+        <SnipPreview shot={genFlow.shot} high={(genFlow.shot.rect.y + genFlow.shot.rect.height / 2) * camera.scale + camera.y > window.innerHeight / 2} onAdd={() => { void genFlow.snipAdd(); }} onCancel={() => setTool("select")} />
       )}
       {toast && (
         <div className="pointer-events-none absolute bottom-36 left-1/2 z-40 max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-lg bg-slate-900 px-3 py-2 text-center text-sm text-white shadow-lg sm:bottom-20">{toast}</div>
