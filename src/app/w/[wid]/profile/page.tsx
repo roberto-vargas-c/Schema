@@ -5,11 +5,18 @@ import { APPS } from "@/lib/apps";
 import { ProfileForm } from "@/components/ProfileForm";
 import { disconnectApp, disconnectKeystone, disconnectMagnific, disconnectMovieKeys } from "@/app/actions/apps";
 import { initI18n, tr, trj } from "@/lib/i18n/server";
+import { KEYSTONE_URL } from "@/lib/keystoneAuth";
 
 const day = (d: Date) => d.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" });
 
-export default async function ProfilePage() {
+export default async function ProfilePage({ params, searchParams }: {
+  params: Promise<{ wid: string }>; searchParams: Promise<{ keystone?: string | string[] }>;
+}) {
   await initI18n();
+  const { wid } = await params;
+  // /api/keystone/callback comes back with ?keystone=connected, or with what went wrong
+  const { keystone: came } = await searchParams;
+  const keystoneError = typeof came === "string" && came && came !== "connected" ? tr(came.slice(0, 200)) : null;
   const user = await requireUser();
   const [tokens, keystone, magnific, movies] = await Promise.all([
     db.appToken.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
@@ -70,6 +77,16 @@ export default async function ProfilePage() {
             </li>
           )}
         </ul>
+      )}
+      {!keystone && KEYSTONE_URL() && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+          <span>
+            <b>Keystone</b>
+            <span className="block text-xs text-slate-500">{tr("Show your Keystone projects' live 3D models on boards, and send bubble diagrams to them.")}</span>
+            {keystoneError && <span className="mt-1 block text-xs text-rose-600" role="alert">{keystoneError}</span>}
+          </span>
+          <a href={`/api/keystone/connect?next=${encodeURIComponent(`/w/${wid}/profile`)}`} className="btn-primary shrink-0">{tr("Connect to {name}", { name: "Keystone" })}</a>
+        </div>
       )}
     </div>
   );

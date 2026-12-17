@@ -4,6 +4,7 @@ import { loadWorkspace } from "@/lib/workspace";
 import { addedPlugins } from "@/components/board/plugins/registry";
 import { PluginMarketplace, type AppStatus } from "@/components/PluginMarketplace";
 import { getT, tr } from "@/lib/i18n/server";
+import { KEYSTONE_URL } from "@/lib/keystoneAuth";
 
 export async function generateMetadata() {
   const t = await getT();
@@ -11,8 +12,13 @@ export async function generateMetadata() {
 }
 
 /** The plug-in marketplace: every plug-in on shelves by category, added to or taken out of this workspace's boards. */
-export default async function PluginsPage({ params }: { params: Promise<{ wid: string }> }) {
+export default async function PluginsPage({ params, searchParams }: {
+  params: Promise<{ wid: string }>; searchParams: Promise<{ keystone?: string | string[] }>;
+}) {
   const { wid } = await params;
+  // /api/keystone/callback comes back with ?keystone=connected, or with what went wrong
+  const { keystone: came } = await searchParams;
+  const keystoneError = typeof came === "string" && came && came !== "connected" ? tr(came.slice(0, 200)) : undefined;
   const { user, role, workspace } = await loadWorkspace(wid);
   const [keystone, magnific, miro, movies] = await Promise.all([
     db.keystoneConnection.findUnique({ where: { userId: user.id }, select: { accountName: true } }),
@@ -25,6 +31,8 @@ export default async function PluginsPage({ params }: { params: Promise<{ wid: s
       id: "keystone", name: "Keystone", connected: !!keystone, detail: keystone?.accountName ?? null,
       description: tr("The 3D design companion. Send bubble diagrams to it as a program, show its live models on boards, and get its sheets back."),
       howTo: tr("Add a Keystone model from Embed on any board, or send to it from the Bubble diagram plug-in."),
+      connectHref: KEYSTONE_URL() ? `/api/keystone/connect?next=${encodeURIComponent(`/w/${wid}/plugins`)}` : undefined,
+      connectError: keystoneError,
     },
     {
       id: "magnific", name: "Magnific", connected: !!magnific, detail: magnific ? tr("Key ending {keyHint}", { keyHint: magnific.keyHint }) : null,
