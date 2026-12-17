@@ -28,7 +28,7 @@ export function textItems(els: BoardElement[]): AiItem[] {
 }
 
 export function AiPanel({
-  enabled, boardId, q, selected, all, pdf, web, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onPlaced, onDeck, onClose,
+  enabled, boardId, q, selected, all, pdf, web, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onPlaced, onWidgets, onDeck, onClose,
 }: {
   /** The PDF that is selected, if one is: Summarize reads it (and Create a presentation uses it). */
   pdf?: { name: string; busy: boolean; onSummarize: () => void };
@@ -42,6 +42,7 @@ export function AiPanel({
   onAnswer: (r: AiResults["ask"]) => void;
   /** The chat put something on the board at this point. */
   onPlaced: (at: { x: number; y: number }) => void;
+  onWidgets?: (widgets: { id: string; key: string }[]) => void;
   onCluster: (r: AiResults["cluster"]) => void; onSummary: (r: AiResults["summarize"]) => void;
   onIdeas: (r: AiResults["ideas"]) => void; onDiagram: (r: AiResults["diagram"], kind: "flowchart" | "mindmap") => void;
   onClose: () => void;
@@ -86,7 +87,7 @@ export function AiPanel({
       {!enabled ? (
         <p className="p-4 text-sm text-slate-600">{trj("AI isn't set up on this server yet. An admin needs to add an Anthropic API key ({key}).", { key: <code>ANTHROPIC_API_KEY</code> })}</p>
       ) : tab === "chat" ? (
-        <AiChat boardId={boardId} q={q} selected={selected} all={all} web={!!web} mcpServers={mcpServers} mcpHref={mcpHref} onAnswer={onAnswer} onPlaced={onPlaced} />
+        <AiChat boardId={boardId} q={q} selected={selected} all={all} web={!!web} mcpServers={mcpServers} mcpHref={mcpHref} onAnswer={onAnswer} onPlaced={onPlaced} onWidgets={onWidgets} />
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-sm">
           <section className="space-y-2">

@@ -218,6 +218,8 @@ type Props = {
   /** Rows and columns (including the header row) of the table the table tool adds. */
   tableSize?: TableSize;
   onOpenEmbed?: (el: EmbedElement) => void;
+  /** Call cards: who is in each card's call and what its buttons do, by card id. */
+  callRooms?: Map<string, import("@/lib/board/callCard").CallRoom>;
   /** Double-click on a site map: go inside it to pan, zoom or restyle it. */
   onOpenSiteMap?: (el: ImageElement) => void;
   /** The cell last clicked in a table (outlined while the table is selected), and a click picking another one. */
@@ -2484,7 +2486,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         <Group key={`${el.id}~still`} listening={false}>
           <ElementNode el={{ ...el, id: `${el.id}~still` } as BoardElement} dark={dark} measure={measureLabel(el)}
             zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} selected={false} draggable={false} editing={false}
-            due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
+            due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined} room={el.type === "embed" ? props.callRooms?.get(el.id) : undefined}
             onDragStart={noop} onDragMove={noop} onDragEnd={noop} onTransformEnd={noop} onDblClick={noop} />
         </Group>
       );
@@ -2651,7 +2653,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)} pdfMarks={el.type === "image" ? props.pdfMarksOf?.(el as ImageElement) : undefined}
         zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id} ghost={ghost}
         draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting && pickedCells?.t.id !== el.id}
-        hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined}
+        hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined} room={el.type === "embed" ? props.callRooms?.get(el.id) : undefined}
         onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
     );
   };

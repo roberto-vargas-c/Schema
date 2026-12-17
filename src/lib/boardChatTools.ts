@@ -4,12 +4,14 @@ import { TOOLS as BASE_TOOLS, ToolError, type Caller } from "@/lib/mcpServer/too
 import { MORE_TOOLS } from "@/lib/mcpServer/moreTools";
 import { EDIT_TOOLS } from "@/lib/mcpServer/editTools";
 import { PLACE_TOOLS } from "@/lib/mcpServer/placeTools";
+import { WIDGET_TOOLS } from "@/lib/mcpServer/widgetTools";
 import { NOT_IN_CHAT, onBoard, placedAt, withoutBoardId } from "@/lib/board/chatTools";
 
 // The board tools the chat in the AI panel hands to Claude: the MCP server's own, on the chat's board only. They run as
 // the person chatting, through the board's live room, so what Claude adds or changes shows up while it answers.
 
-const ALL = [...BASE_TOOLS, ...MORE_TOOLS, ...PLACE_TOOLS, ...EDIT_TOOLS].filter((t) => !NOT_IN_CHAT.has(t.name));
+// The widget tools are the chat's alone for now: there the code is written for the person asking, who sees it arrive.
+const ALL = [...BASE_TOOLS, ...MORE_TOOLS, ...PLACE_TOOLS, ...EDIT_TOOLS, ...WIDGET_TOOLS].filter((t) => !NOT_IN_CHAT.has(t.name));
 
 export type BoardTools = {
   defs: Anthropic.Beta.BetaTool[];

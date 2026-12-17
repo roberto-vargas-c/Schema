@@ -66,7 +66,7 @@ function context(selected: BoardElement[], all: BoardElement[]): { items: AiItem
  * the workspace's MCP servers, and can work on the board itself (add tables, notes, diagrams, tasks…; move, edit and delete
  * items); any reply can be put on the board as text, as a table or as sticky notes. The chat is kept for this browser tab.
  */
-export function AiChat({ boardId, q, selected, all, web, mcpServers, mcpHref, onAnswer, onPlaced }: {
+export function AiChat({ boardId, q, selected, all, web, mcpServers, mcpHref, onAnswer, onPlaced, onWidgets }: {
   boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
   /** Claude can search the web and read pages in this chat. */
   web: boolean;
@@ -74,6 +74,8 @@ export function AiChat({ boardId, q, selected, all, web, mcpServers, mcpHref, on
   onAnswer: (r: AiResults["ask"]) => void;
   /** Claude put something on the board there: bring it into view. */
   onPlaced: (at: { x: number; y: number }) => void;
+  /** Widgets a reply made or changed: they start for the person who asked for them. */
+  onWidgets?: (widgets: { id: string; key: string }[]) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -126,6 +128,7 @@ export function AiChat({ boardId, q, selected, all, web, mcpServers, mcpHref, on
       if (!data?.reply) throw new Error(tr("The connection was lost before the answer arrived. Try again."));
       setTurns([...next, { role: "assistant", text: data.reply, sources: data.sources, actions: data.actions, ...(cleanSources(data.links).length ? { links: cleanSources(data.links) } : {}), ...(role.id !== DEFAULT_ROLE ? { as: role.id } : {}) }]);
       if (data.placed) onPlaced(data.placed);
+      if (data.widgets?.length) onWidgets?.(data.widgets);
     } catch (e) {
       // Take the message back out so it can be sent again.
       setTurns(turns); setDraft(text);

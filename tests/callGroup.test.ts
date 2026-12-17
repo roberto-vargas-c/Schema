@@ -1,7 +1,7 @@
 // Run with: npx tsx --test tests/*.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OPEN_CALL, callCircle, callMembers, joinableCalls, peopleOnBoard, waitingFor, type CallPeer } from "../src/lib/board/callGroup";
+import { OPEN_CALL, anyoneCanJoin, cardCallId, cardCallPeople, cardOfCall, callCircle, callMembers, joinableCalls, peopleOnBoard, waitingFor, type CallPeer } from "../src/lib/board/callGroup";
 
 let next = 1;
 const peer = (userId: string, call?: { id?: string; to?: string[] } | null): CallPeer => ({ clientId: next++, userId, call });
@@ -65,4 +65,37 @@ test("waitingFor lists the people called who haven't joined", () => {
 test("peopleOnBoard lists each person once, without me or apps", () => {
   const list = peopleOnBoard("me", [peer("ana"), peer("ana"), peer("me"), peer("agent:Claude"), peer("guest:abc"), { clientId: 99 }]);
   assert.deepEqual(users(list), ["ana", "guest:abc"]);
+});
+
+test("a call card is a call of its own that anyone on the board can join", () => {
+  const id = cardCallId("el1");
+  assert.equal(cardOfCall(id), "el1");
+  assert.equal(cardOfCall(OPEN_CALL), null);
+  assert.equal(cardOfCall("c1"), null);
+  assert.equal(cardOfCall("card:"), null);
+  assert.equal(anyoneCanJoin(id), true);
+  assert.equal(anyoneCanJoin("c1"), false);
+  const ana = peer("ana", { id, to: [] }), ben = peer("ben", { id: cardCallId("el2"), to: [] }), dan = peer("dan", { id: OPEN_CALL });
+  // Cleo, whom nobody called, can join either card and the open call; none of them rings.
+  const calls = joinableCalls("cleo", [ana, ben, dan]);
+  assert.deepEqual(calls.map((c) => [c.id, c.rings, users(c.members)]).sort(), [[id, false, ["ana"]], [cardCallId("el2"), false, ["ben"]], [OPEN_CALL, false, ["dan"]]].sort());
+  // In a card's call I'm with whoever is on that card, and nobody from the other one.
+  assert.deepEqual(users(callMembers(id, "cleo", [], [ana, ben, dan])), ["ana"]);
+  assert.deepEqual([...waitingFor("cleo", id, [], [ana, ben])], []);
+});
+
+test("someone called from a card's call is rung, and a call between chosen people still comes first", () => {
+  const id = cardCallId("el1");
+  const ana = peer("ana", { id, to: ["ben"] }), cleo = peer("cleo", { id: "c1", to: ["ben"] });
+  const calls = joinableCalls("ben", [ana, cleo]);
+  assert.deepEqual(calls.map((c) => [c.id, c.rings]), [["c1", true], [id, true]]);
+  assert.deepEqual([...waitingFor("ana", id, ["ben"], [peer("ben")])], ["ben"]);
+});
+
+test("a card lists the people in its call once each", () => {
+  const a = cardCallId("a");
+  const people = cardCallPeople([peer("ana", { id: a }), peer("ana", { id: a }), peer("ben", { id: a }), peer("cleo", { id: OPEN_CALL }), peer("dan", { id: cardCallId("b") }), peer("eve")]);
+  assert.deepEqual([...people.keys()].sort(), ["a", "b"]);
+  assert.deepEqual(users(people.get("a")!), ["ana", "ben"]);
+  assert.deepEqual(users(people.get("b")!), ["dan"]);
 });

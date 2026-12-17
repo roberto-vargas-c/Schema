@@ -439,6 +439,8 @@ export interface EmbedElement extends BaseElement {
    * cover and drawing are fetched by whoever looks at it, so people who can't open that board see a locked card. See boardLinks.ts.
    */
   board?: import("./boardLinks").BoardRef;
+  /** A call card: a call anyone on the board can join from the card, named by `title`. See callCard.ts. */
+  call?: boolean;
 }
 
 /** An embed that runs on the board itself: an HTML embed, or another site's page shown live. */

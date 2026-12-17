@@ -10,6 +10,17 @@
 
 export const OPEN_CALL = "open";
 
+/**
+ * A call card on the board (an item, see `EmbedElement.call`) is a call of its own that stays where it was put: anyone on
+ * the board can join it from the card, and several can run side by side. Its call id is the card's id behind this prefix.
+ */
+const CARD_CALL = "card:";
+export const cardCallId = (elementId: string) => `${CARD_CALL}${elementId}`;
+/** The card a call belongs to, or null for the board's open call and calls between chosen people. */
+export const cardOfCall = (id: string | null | undefined) => (id?.startsWith(CARD_CALL) && id.length > CARD_CALL.length ? id.slice(CARD_CALL.length) : null);
+/** True for calls anyone on the board can join: the open call and the ones on cards. */
+export const anyoneCanJoin = (id: string) => id === OPEN_CALL || cardOfCall(id) !== null;
+
 export type CallPeer = { clientId: number; userId?: string; call?: { id?: string; to?: string[] } | null };
 
 /** Presence from before calls had ids is the open call. */
@@ -36,7 +47,7 @@ export function callCircle(meId: string, myTo: string[], members: CallPeer[]): S
 /** The peers in call `id` together with `meId`. */
 export function callMembers<T extends CallPeer>(id: string, meId: string, myTo: string[], peers: T[]): T[] {
   const same = peers.filter((p) => p.call && callIdOf(p.call) === id);
-  if (id === OPEN_CALL) return same;
+  if (anyoneCanJoin(id)) return same;
   const circle = callCircle(meId, myTo, same);
   return same.filter((p) => p.userId && circle.has(p.userId));
 }
@@ -50,7 +61,7 @@ export type JoinableCall<T extends CallPeer> = {
   rings: boolean;
 };
 
-/** The calls `meId` can join: ones they were called into first, then the open call when it is on. */
+/** The calls `meId` can join: ones they were called into first, then the ones anyone can join (the open call, and call cards with people in them). */
 export function joinableCalls<T extends CallPeer>(meId: string, peers: T[]): JoinableCall<T>[] {
   const byId = new Map<string, T[]>();
   for (const p of peers) {
@@ -62,7 +73,7 @@ export function joinableCalls<T extends CallPeer>(meId: string, peers: T[]): Joi
   byId.forEach((same, id) => {
     const callers = same.filter((p) => p.userId !== meId && toOf(p).includes(meId));
     const mine = same.some((p) => p.userId === meId);
-    if (id === OPEN_CALL) {
+    if (anyoneCanJoin(id)) {
       out.push({ id, members: same.filter((p) => p.userId !== meId), to: [], rings: callers.length > 0 && !mine });
       return;
     }
@@ -75,7 +86,7 @@ export function joinableCalls<T extends CallPeer>(meId: string, peers: T[]): Joi
       rings: !mine,
     });
   });
-  return out.sort((a, b) => Number(a.id === OPEN_CALL) - Number(b.id === OPEN_CALL));
+  return out.sort((a, b) => Number(anyoneCanJoin(a.id)) - Number(anyoneCanJoin(b.id)));
 }
 
 /** One entry per person (someone with the board open in two tabs is one person), leaving out `meId` and apps working on the board. */
@@ -93,8 +104,25 @@ export function peopleOnBoard<T extends CallPeer>(meId: string | null, peers: T[
 /** The people called into my call who haven't joined it. */
 export function waitingFor(meId: string, id: string, myTo: string[], peers: CallPeer[]): Set<string> {
   const members = callMembers(id, meId, myTo, peers);
-  const called = id === OPEN_CALL ? new Set([...myTo, ...members.flatMap(toOf)]) : callCircle(meId, myTo, members);
+  const called = anyoneCanJoin(id) ? new Set([...myTo, ...members.flatMap(toOf)]) : callCircle(meId, myTo, members);
   called.delete(meId);
   members.forEach((m) => m.userId && called.delete(m.userId));
   return called;
+}
+
+/**
+ * Who is in each call card's call, by card id, one entry per person (first tab wins). `everyone` is the people on the board
+ * with myself among them, so I show on the card I'm in.
+ */
+export function cardCallPeople<T extends CallPeer>(everyone: T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const p of everyone) {
+    const card = p.call ? cardOfCall(callIdOf(p.call)) : null;
+    if (!card) continue;
+    const list = out.get(card) ?? [];
+    if (p.userId && list.some((x) => x.userId === p.userId)) continue;
+    list.push(p);
+    out.set(card, list);
+  }
+  return out;
 }

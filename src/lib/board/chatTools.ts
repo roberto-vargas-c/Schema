@@ -41,6 +41,7 @@ export const STEP_LABELS: Record<string, string> = {
   add_flowchart: "Drawing a flowchart…", add_mind_map: "Drawing a mind map…", add_task_cards: "Making task cards…",
   add_calendar: "Setting up a calendar…", put_on_calendar: "Putting items on the calendar…", add_frames: "Adding frames…",
   add_stickers: "Adding stickers…", add_connectors: "Connecting items…", add_link: "Adding a link…", add_image: "Adding a picture…",
+  add_widget: "Building a widget…", update_widget: "Changing the widget…", get_widget_code: "Reading the widget's code…",
   add_comment: "Writing a comment…", move_items: "Moving items…", update_items: "Editing items…", delete_items: "Deleting items…",
   web_search: "Searching the web…", web_fetch: "Reading a page…",
   mcp: "Checking your connections…", reply: "Writing the answer…",
@@ -52,7 +53,7 @@ export const stepLabel = (tool: string) => (Object.hasOwn(STEP_LABELS, tool) ? S
 export type ChatLine =
   | { step: string }
   | { ping: 1 }
-  | { done: { reply: string; sources: string[]; actions: string[]; placed: { x: number; y: number } | null; /** The web pages the reply drew on. */ links?: WebSource[] } }
+  | { done: { reply: string; sources: string[]; actions: string[]; placed: { x: number; y: number } | null; /** The web pages the reply drew on. */ links?: WebSource[]; /** Widgets the reply made or changed, to start for the person who asked. */ widgets?: { id: string; key: string }[] } }
   | { error: string };
 
 /** Reads the chat's reply stream: calls onStep for each step and returns the reply; throws the stream's error. */

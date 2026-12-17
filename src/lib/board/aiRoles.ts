@@ -29,7 +29,7 @@ export const AI_ROLES: AiRole[] = [
     name: "Assistant",
     blurb: "Questions and board work",
     tagline: "Answers questions and works on the board, with no particular angle.",
-    examples: ["Summarize the board and list open questions", "Put the open questions in a table", "Turn this into task cards"],
+    examples: ["Summarize the board and list open questions", "Put the open questions in a table", "Build a room area calculator"],
     prompt: "",
   },
   {
