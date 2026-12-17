@@ -88,6 +88,7 @@ import {
 } from "./geometry";
 import { tr } from "@/lib/i18n";
 import { shownPicture } from "@/lib/board/gen";
+import { snipPixels, snipShade, snipTarget, snipView, type SnipTarget } from "@/lib/board/snip";
 import { createWheelClassifier, zoomEase } from "@/lib/board/wheel";
 import { installCulling, withFullDetail, type CullBox } from "./boardDraw";
 
@@ -232,6 +233,8 @@ type Props = {
   onComment: (p: { x: number; y: number }) => void;
   /** The screenshot tool picked a part of the board (board units). */
   onSnip?: (rect: R) => void;
+  /** The part of the board a screenshot was just taken of and is being looked at before it is added: it stays outlined. */
+  snipShown?: R | null;
   overlay?: React.ReactNode;
   /** Called when the user pans or zooms by hand (stops following someone). */
   onManualCamera?: () => void;
@@ -319,6 +322,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const trRef = useRef<Konva.Transformer>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const [gesture, setGesture] = useState<Gesture | null>(null);
+  /** With the screenshot tool: the item under the mouse (none over empty space); null while the mouse is off the board. */
+  const [snipOver, setSnipOver] = useState<{ id: string | null } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const shiftDown = useRef(false);
@@ -1342,6 +1347,27 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return null;
   };
 
+  /**
+   * The item a screenshot would take when clicked here; lines between items don't count. The empty inside of a frame is the frame
+   * (the topmost one there), though the pointer goes through it to the board for everything else.
+   */
+  const snipHit = (t: Konva.Node, p: { x: number; y: number }): BoardElement | undefined => {
+    const id = elementIdFromTarget(t);
+    const el = id ? byId.get(id) : undefined;
+    if (el && el.type !== "connector") return el;
+    let frame: BoardElement | undefined;
+    for (const f of elements) {
+      if (f.type !== "frame" || f.rotation || hiddenIds?.has(f.id) || (frame && f.z < frame.z)) continue;
+      if (p.x >= f.x && p.y >= f.y && p.x <= f.x + f.width && p.y <= f.y + f.height) frame = f;
+    }
+    return frame;
+  };
+  /** What the screenshot tool takes for a dragged box (if any) and the item it started on or points at. */
+  const snipFor = (drag: R | null, hitId: string | null | undefined): SnipTarget => {
+    const hit = hitId ? byId.get(hitId) : undefined;
+    return snipTarget(drag, hit ? { box: worldBox(hit, byId), frame: hit.type === "frame" } : null, snipView(camera, liveSize()), camera.scale);
+  };
+
   const minZ = () => elements.reduce((m, e) => Math.min(m, e.z), 0);
 
   // ── Table cells ──────────────────────────────────────────────────────────
@@ -1416,7 +1442,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     if (tool === "comment") { onComment(p); setTool("select"); return; }
     if (tool === "snip") {
-      setGesture({ kind: "marquee", x0: p.x, y0: p.y, x1: p.x, y1: p.y, additive: false, snip: true, hit: elementIdFromTarget(e.target) ?? undefined });
+      setGesture({ kind: "marquee", x0: p.x, y0: p.y, x1: p.x, y1: p.y, additive: false, snip: true, hit: snipHit(e.target, p)?.id });
       return;
     }
 
@@ -1562,6 +1588,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const eraserRadius = () => (coarsePointer() ? 14 : 9) / camera.scale;
   const [eraserPt, setEraserPt] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => { if (tool !== "eraser") setEraserPt(null); }, [tool]);
+  useEffect(() => { if (tool !== "snip") setSnipOver(null); }, [tool]);
   /** Pen strokes the eraser touches moving from (x0,y0) to (x1,y1), added to `ids`. */
   const eraseAlong = (ids: string[], x0: number, y0: number, x1: number, y1: number): string[] => {
     const r = eraserRadius();
@@ -1596,6 +1623,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     // A touch preview of a picked item stays put until it is dragged (the "place" gesture below).
     if (ghostFor && !(props.placing && e && e.evt.pointerType !== "mouse")) setGhostPt(p);
     if (tool === "eraser") setEraserPt(p);
+    // The screenshot tool outlines what a click here would take. A finger has no hover: its outline comes with the touch itself.
+    if (tool === "snip" && !gesture && e?.evt.pointerType === "mouse") {
+      const id = snipHit(e.target, p)?.id ?? null;
+      if (!snipOver || snipOver.id !== id) setSnipOver({ id });
+    }
     const tapAt = placeTap.current;
     if (tapAt && e && Math.hypot(boxPoint(e.evt).x - tapAt.sx, boxPoint(e.evt).y - tapAt.sy) > TAP_SLOP) placeTap.current = null;
     let connectorEnd: ReturnType<typeof connectorEndAt> | undefined;
@@ -1806,15 +1838,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return;
     }
     if (g.kind === "marquee" && g.snip) {
-      const r = normRect(g.x0, g.y0, g.x1, g.y1);
-      const hit = g.hit ? byId.get(g.hit) : undefined;
-      const sz = liveSize();
-      // A drag takes its box; a click takes the item under it, or the whole view on empty space.
-      const rect = r.width * camera.scale > 8 && r.height * camera.scale > 8 ? r
-        : hit && hit.type !== "connector" ? worldBox(hit, byId)
-          : { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: sz.width / camera.scale, height: sz.height / camera.scale };
-      setTool("select");
-      props.onSnip?.(rect);
+      // A drag takes its box; a click takes the item under it, or the whole view on empty space: what was outlined. The tool
+      // stays on while the picture is looked at, so dragging again takes another.
+      setSnipOver(null);
+      props.onSnip?.(snipFor(normRect(g.x0, g.y0, g.x1, g.y1), g.hit).rect);
       return;
     }
     if (g.kind === "marquee") {
@@ -2359,6 +2386,22 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const lineCursor = gesture?.kind === "tableLine" ? gesture.axis : lineHover;
   const cursor = dupGhost ? "copy" : edgeHover && !gesture ? "pointer" : lineCursor ? (lineCursor === "col" ? "col-resize" : "row-resize") : gesture?.kind === "pan" ? "grabbing" : tool === "hand" || spaceDown ? "grab" : tool === "select" ? "default" : tool === "eraser" ? "none" : "crosshair";
   const s = camera.scale;
+  // The screenshot tool's preview: the box being dragged, else the part a taken picture shows, else what a click here would take.
+  const snipMark: { target: SnipTarget; taken?: boolean; label?: string } | null = (() => {
+    if (tool !== "snip") return null;
+    const say = (t: SnipTarget) => {
+      if (t.of === "area") { const px = snipPixels(t.rect); return `${px.width} × ${px.height} px`; }
+      return t.of === "frame" ? tr("Click to capture this frame") : t.of === "item" ? tr("Click to capture this item") : tr("Click to capture the whole view, or drag over a part");
+    };
+    if (gesture?.kind === "marquee" && gesture.snip) {
+      const target = snipFor(normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1), gesture.hit);
+      return { target, label: target.of === "area" ? say(target) : undefined };
+    }
+    if (props.snipShown) return { target: { rect: props.snipShown, of: "area" }, taken: true };
+    if (!snipOver || gesture) return null;
+    const target = snipFor(null, snipOver.id);
+    return { target, label: say(target) };
+  })();
   // Grid dots shrink with the zoom, and the spacing doubles when they'd get too dense.
   const gridSize = gridStep(s);
   const dotR = Math.max(0.45, Math.min(1.3, 1.1 * Math.sqrt(s)));
@@ -2675,7 +2718,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         ["--cam-y" as string]: `${cssNum(camera.y)}px`,
         ["--cam-s" as string]: cssNum(camera.scale, 6),
       }}
-      onPointerLeave={(e) => { api.setCursor(null); if (!(props.placing && e.pointerType !== "mouse")) setGhostPt(null); setHover(null); setEraserPt(null); setTableHover(null); setEdgeHover(null); }}
+      onPointerLeave={(e) => { api.setCursor(null); if (!(props.placing && e.pointerType !== "mouse")) setGhostPt(null); setHover(null); setEraserPt(null); setTableHover(null); setEdgeHover(null); setSnipOver(null); }}
       onMouseDown={(e) => {
         // Clicking the canvas must not move focus to <body>: that would blur a text editor
         // the click just opened. Release focus from any other field so shortcuts keep working.
@@ -2750,9 +2793,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               </Group>
             );
           })}
-          {gesture?.kind === "marquee" && (
-            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={(gesture.snip ? 2 : 1) / s}
-              dash={gesture.snip ? [8 / s, 5 / s] : undefined} />
+          {gesture?.kind === "marquee" && !gesture.snip && (
+            <Rect {...normRect(gesture.x0, gesture.y0, gesture.x1, gesture.y1)} fill="rgba(20,163,139,0.08)" stroke="#14a38b" strokeWidth={1 / s} />
           )}
           {gesture?.kind === "shape" && (() => {
             // While dragging (or holding a finger down on a phone), the ghost is the real shape at the size it will be put down.
@@ -2911,6 +2953,33 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       {/* Remote cursors */}
       {props.showCursors !== false && <PeerCursors peers={peers} camera={camera} cursorStyle={props.cursorStyle ?? "soothing"} />}
       <LandSpots ref={spotsRef} />
+      {snipMark && (() => {
+        // What the screenshot takes, before it is taken: the rest of the board dims and the part is outlined. Drawn over the
+        // canvas, not on it, so none of it ends up in the picture.
+        const { rect, of } = snipMark.target;
+        const px = (b: R) => ({ left: b.x * s + camera.x, top: b.y * s + camera.y, width: b.width * s, height: b.height * s });
+        // The whole view's outline sits just inside the edges, where it can be seen.
+        const m = of === "view" ? 3 : 0, o = px(rect);
+        return (
+          <div data-testid="snip-mark" data-snip-of={of} className="pointer-events-none absolute inset-0 z-[4] overflow-hidden">
+            {snipShade(rect, snipView(camera, size)).map((b, i) => (
+              <div key={i} className="absolute" style={{ ...px(b), backgroundColor: dark ? "rgba(0,0,0,0.45)" : "rgba(15,23,42,0.32)" }} />
+            ))}
+            <div className="absolute box-border" style={{ left: o.left + m, top: o.top + m, width: Math.max(0, o.width - 2 * m), height: Math.max(0, o.height - 2 * m),
+              border: `2px ${snipMark.taken ? "solid" : "dashed"} #14a38b` }} />
+          </div>
+        );
+      })()}
+      {snipMark?.label && (() => {
+        // Says what a click takes, at the top left of the outline: above it when there is room, else just inside.
+        const r = snipMark.target.rect, top = r.y * s + camera.y, left = r.x * s + camera.x;
+        return (
+          <div data-testid="snip-hint" className="pointer-events-none absolute z-[5] max-w-[calc(100%-16px)] truncate rounded-md bg-slate-900/90 px-2 py-1 text-xs font-medium text-white shadow"
+            style={{ left: Math.max(8, Math.min(size.width - 120, left)), top: top >= 36 ? top - 30 : Math.max(8, top + 8) }}>
+            {snipMark.label}
+          </div>
+        );
+      })()}
       {overlay}
     </div>
   );

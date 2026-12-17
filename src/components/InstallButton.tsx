@@ -39,7 +39,7 @@ export function InstallButton({ className = "" }: { className?: string }) {
         <Download size={16} />{" "}{tr("Install app")}
       </button>
       {help && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 sm:items-center" onClick={() => setHelp(false)}>
+        <div className="m-scrim fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 sm:items-center" onClick={() => setHelp(false)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold">{tr("Install on your iPhone or iPad")}</h2>

@@ -8,12 +8,15 @@ import {
   pictureOf, shownPicture, spotBefore, wordsOf, type GenInput,
 } from "@/lib/board/gen";
 import { FIDELITY, MAX_REFS, RENDER_MAX_SIDE, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, renderCaption, type Fidelity } from "@/lib/board/render";
+import { snipPixels } from "@/lib/board/snip";
 import { worldToScreenStyle } from "../geometry";
 import { ModelPicker, canvas, loadImage, onWhite, pictureAndMask, shrink, toBlob, type Status } from "./RenderPanel";
 import { PluginPanel, Section, type PluginContext } from "./shared";
 import { tr, trn } from "@/lib/i18n";
 
 type RunKind = "render" | "variation" | "upscale";
+/** A screenshot shown before it goes on the board: the part it is of, and its picture once it has been taken. */
+export type SnipShot = { rect: { x: number; y: number; width: number; height: number }; forNode: boolean; picture?: Blob; url?: string; width?: number; height?: number; adding?: boolean };
 type Box = { x: number; y: number; width: number; height: number };
 /** What the + button adds after an item: a node alone, or a node with a note or with reference pictures going into it too. */
 type With = "none" | "note" | "pictures";
@@ -79,11 +82,19 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
   paper: string;
   /** Switches to the screenshot tool. */
   pickArea: () => void;
+  /** Puts the screenshot tool away, once its picture is on the board. */
+  donePicking: () => void;
 }) {
   const opts = useRef(o);
   opts.current = o;
   /** The node the next screenshot goes into, when its camera port started the screenshot tool. */
   const snipFor = useRef<string | null>(null);
+  /** The screenshot being looked at before it is added to the board. */
+  const [shot, setShot] = useState<SnipShot | null>(null);
+  const shotRef = useRef(shot);
+  shotRef.current = shot;
+  /** Counts screenshots taken, so one that finishes after a newer one (or after the tool was put away) is dropped. */
+  const snipRun = useRef(0);
   const live = useRef(ctx);
   live.current = ctx;
   const scale = useRef(o.scale);
@@ -198,23 +209,54 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
     live.current.toast(tr("Drag over the part of the board to use, or click an item, a frame or empty space for the whole view."));
     opts.current.pickArea();
   };
-  /** The screenshot tool was put away without taking one. */
-  const snipCancel = () => { snipFor.current = null; };
+  /** Forgets the picture being looked at, if any. */
+  const snipDrop = () => {
+    snipRun.current++;
+    setShot((was) => { if (was?.url) URL.revokeObjectURL(was.url); return null; });
+  };
+  /** The screenshot tool was put away without adding a picture. */
+  const snipCancel = () => { snipFor.current = null; snipDrop(); };
 
   /**
-   * The screenshot tool picked a part of the board: it becomes a picture of its own, ready to start a flow from (the + shows on
-   * it), or, when a node's camera port asked for it, a picture joined to that node.
+   * The screenshot tool picked a part of the board: its picture is taken and shown first (see SnipPreview), so what goes on the
+   * board is what was seen. Picking another part while one is shown takes that instead.
    */
   const snip = async (rect: Box) => {
-    const target = snipFor.current ? gen(snipFor.current) : undefined;
-    snipFor.current = null;
-    const c = live.current;
+    const run = ++snipRun.current;
+    const forNode = !!(snipFor.current && gen(snipFor.current));
+    setShot((was) => { if (was?.url) URL.revokeObjectURL(was.url); return { rect, forNode }; });
     try {
-      const side = Math.max(rect.width, rect.height);
-      if (side <= 0) return;
-      const raw = await opts.current.capture(rect, Math.min(4, 2560 / side));
+      const { pixelsPerUnit } = snipPixels(rect);
+      if (pixelsPerUnit <= 0) throw new Error(tr("Couldn't take a picture of that part of the board."));
+      const raw = await opts.current.capture(rect, pixelsPerUnit);
       if (!raw) throw new Error(tr("Couldn't take a picture of that part of the board."));
-      const url = await c.upload(await onWhite(raw, opts.current.paper), "screenshot.jpg");
+      const picture = await onWhite(raw, opts.current.paper);
+      const url = URL.createObjectURL(picture);
+      const im = await loadImage(url).catch(() => null);
+      if (run !== snipRun.current) { URL.revokeObjectURL(url); return; }
+      setShot({ rect, forNode, picture, url, width: im?.width, height: im?.height });
+    } catch (e) {
+      if (run !== snipRun.current) return;
+      setShot(null);
+      live.current.toast(e instanceof Error ? e.message : tr("Something went wrong"));
+    }
+  };
+
+  /**
+   * Adds the picture being looked at to the board: a picture of its own, ready to start a flow from (the + shows on it), or, when
+   * a node's camera port asked for it, a picture joined to that node.
+   */
+  const snipAdd = async () => {
+    const s = shotRef.current;
+    if (!s?.picture || s.adding) return;
+    const target = snipFor.current ? gen(snipFor.current) : undefined;
+    const { rect } = s;
+    const c = live.current;
+    setShot({ ...s, adding: true });
+    try {
+      const url = await c.upload(s.picture, "screenshot.jpg");
+      // Put away or retaken while it went up: the picture isn't wanted any more.
+      if (shotRef.current?.picture !== s.picture) return;
       const z = Date.now();
       const meta = { shot: true };
       let pic: ImageElement, extra: BoardElement[] = [];
@@ -229,11 +271,15 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
         pic = makeElement("image", spot.x, spot.y, { width: rect.width, height: rect.height, fill: "transparent", stroke: "transparent", z, meta }) as ImageElement;
       }
       pic.src = url;
+      snipFor.current = null;
+      snipDrop();
+      opts.current.donePicking();
       live.current.api.add([pic, ...extra]);
       live.current.reveal(target ? [target, pic] : [pic]);
       live.current.select([target ? target.id : pic.id]);
       live.current.toast(target ? tr("Screenshot joined to the node.") : tr("Screenshot added. Press + on it to make an AI image from it."));
     } catch (e) {
+      if (shotRef.current?.picture === s.picture) setShot({ ...s, adding: false });
       c.toast(e instanceof Error ? e.message : tr("Something went wrong"));
     }
   };
@@ -357,7 +403,7 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
     live.current.api.updateMany([{ id, patch: { pictures, shown, height: genHeight(g.width, pictures, shown) } as Partial<BoardElement> }]);
   };
 
-  return { status, running, errors, start, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel };
+  return { status, running, errors, start, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel, snipAdd, shot };
 }
 
 export type GenFlowApi = ReturnType<typeof useGenFlow>;
@@ -619,5 +665,52 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
         {status?.enabled && status.signedIn && status.left != null ? " " + tr("{left} of {perDay} pictures left today on the studio's account.", { left: status.left, perDay: status.perDay }) : ""}
       </p>
     </PluginPanel>
+  );
+}
+
+/**
+ * The picture the screenshot tool just took, shown before anything is added to the board: Add puts it on the board (Enter), Cancel
+ * (or Escape, which puts the tool away) drops it, and dragging on the board again takes another instead.
+ */
+export function SnipPreview({ shot, high, onAdd, onCancel }: {
+  shot: SnipShot;
+  /** Sits at the top of the board instead of the bottom, when the part taken is in the lower half of the view. */
+  high?: boolean;
+  onAdd: () => void; onCancel: () => void;
+}) {
+  const add = useRef(onAdd);
+  add.current = onAdd;
+  const ready = !!shot.url && !shot.adding;
+  useEffect(() => {
+    if (!ready) return;
+    const key = (e: KeyboardEvent) => {
+      const a = document.activeElement as HTMLElement | null;
+      if (e.key !== "Enter" || e.repeat || a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a?.isContentEditable) return;
+      e.preventDefault();
+      add.current();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [ready]);
+  return (
+    <div data-testid="snip-preview" role="dialog" aria-label={tr("Screenshot preview")}
+      className={`absolute left-1/2 z-40 flex w-max min-w-[min(20rem,calc(100vw-24px))] max-w-[min(26rem,calc(100vw-24px))] -translate-x-1/2 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-xl ${high ? "top-20" : "bottom-36 sm:bottom-20"}`}>
+      <div className="flex min-h-24 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+        {shot.url
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={shot.url} alt={tr("Screenshot preview")} data-testid="snip-preview-picture" className="max-h-[min(30vh,16rem)] max-w-full object-contain" draggable={false} />
+          : <span className="px-6 py-8 text-sm text-slate-500">{tr("Taking the picture…")}</span>}
+      </div>
+      <div className="flex items-center gap-2 pl-1">
+        <span className="min-w-0 flex-1 text-xs leading-tight text-slate-500">
+          {shot.width && shot.height ? <span className="block font-medium text-slate-700">{shot.width} × {shot.height} px</span> : null}
+          {tr("Drag on the board to take another")}
+        </span>
+        <button className="btn-ghost px-2.5 py-1.5" data-testid="snip-cancel" onClick={onCancel}>{tr("Cancel")}</button>
+        <button className="btn-primary px-2.5 py-1.5" data-testid="snip-add" disabled={!ready} onClick={onAdd}>
+          {shot.adding ? tr("Adding…") : shot.forNode ? tr("Add to node") : tr("Add to board")}
+        </button>
+      </div>
+    </div>
   );
 }

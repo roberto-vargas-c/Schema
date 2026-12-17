@@ -46,7 +46,7 @@ export function ScaleDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <form className="card w-full max-w-sm space-y-4 p-5" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{tr("Set scale")}</h2>

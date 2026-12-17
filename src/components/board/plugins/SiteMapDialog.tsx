@@ -166,7 +166,7 @@ export function SiteMapDialog({ el, onApply, onClose }: {
   const mapBtn = "flex h-8 w-8 items-center justify-center rounded-md bg-white/95 text-slate-700 shadow ring-1 ring-slate-900/10 hover:bg-white disabled:opacity-40";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={() => { if (!busy) onClose(); }}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4" onPointerDown={() => { if (!busy) onClose(); }}>
       <div className="card flex max-w-[96vw] flex-col gap-3 p-4" onPointerDown={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="mr-auto font-semibold">{el.plan?.name ?? tr("Site map")}</h2>

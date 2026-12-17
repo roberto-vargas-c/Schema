@@ -790,7 +790,7 @@ function Drop({ id, open, setOpen, title, trigger, keepFocus, children }: {
         {trigger}<ChevronDown size={12} className="text-slate-400" />
       </button>
       {isOpen && (
-        <div ref={panelRef} className="card absolute left-1/2 top-full z-30 mt-1 max-h-[min(70vh,var(--bar-room,70vh))] -translate-x-1/2 overflow-y-auto p-0
+        <div ref={panelRef} className="card m-pop absolute left-1/2 top-full z-30 mt-1 max-h-[min(70vh,var(--bar-room,70vh))] -translate-x-1/2 overflow-y-auto p-0
           group-data-[up=true]:top-auto group-data-[up=true]:bottom-full group-data-[up=true]:mb-1 group-data-[up=true]:mt-0
           sm:left-0 sm:top-10 sm:mt-0 sm:translate-x-0 sm:group-data-[up=true]:top-auto sm:group-data-[up=true]:bottom-10 sm:group-data-[up=true]:mb-0">
           {children}

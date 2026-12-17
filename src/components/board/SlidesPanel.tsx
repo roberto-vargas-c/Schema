@@ -94,7 +94,7 @@ export function SlidesPanel({
   );
 
   return (
-    <aside data-slides-panel className="absolute right-3 top-16 z-20 flex h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
+    <aside data-slides-panel className="m-panel absolute right-3 top-16 z-20 flex h-[calc(100%-5rem)] w-80 max-w-[calc(100vw-24px)] flex-col rounded-xl border border-slate-200 bg-white shadow-xl">
       <div className="flex items-center gap-2 border-b border-slate-100 p-2 pl-3">
         <h2 className="flex flex-1 items-center gap-2 font-semibold"><Presentation size={16} className="text-brand-600" /> {tr("Slides")}
           <span className="text-xs font-normal text-slate-500">{shown === slides.length ? slides.length : tr("{shown} of {total} shown", { shown, total: slides.length })}</span>
@@ -196,7 +196,7 @@ export function SlidesPanel({
           <button className="btn-outline flex-1 whitespace-nowrap px-2 py-1.5" aria-expanded={adding} onClick={() => setAdding((o) => !o)}><Plus size={15} /> {tr("Add slide")}</button>
           {ai && <button className="btn-outline flex-1 whitespace-nowrap px-2 py-1.5 text-violet-700" onClick={onAi} title={tr("Summarize the board, or what you selected, into a presentation")}><Sparkles size={15} /> {tr("Create with AI")}</button>}
           {adding && (
-            <div className="card absolute bottom-full left-2 right-2 mb-1 max-h-[70vh] space-y-2 overflow-y-auto p-2 shadow-xl" role="dialog" aria-label={tr("Add slide")}>
+            <div className="card m-pop m-pop-up absolute bottom-full left-2 right-2 mb-1 max-h-[70vh] space-y-2 overflow-y-auto p-2 shadow-xl" role="dialog" aria-label={tr("Add slide")}>
               <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs" role="tablist" aria-label={tr("Slide style")}>
                 {SLIDE_THEMES.map((t) => (
                   <button key={t.id} role="tab" aria-selected={theme === t.id} onClick={() => { setTheme(t.id); rememberTheme(t.id); }}

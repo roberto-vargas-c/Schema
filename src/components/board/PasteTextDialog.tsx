@@ -48,7 +48,7 @@ export function PasteTextDialog({ pasted, onPick, onClose }: { pasted: PastedTex
   }, [at, kinds, onPick, onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby="paste-as-title" data-testid="paste-as"
         className="card max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">

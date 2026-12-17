@@ -81,7 +81,7 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
   const open = (f: FolderFile) => (canPreview(f) ? setPreview(f.id) : onOpenPdf && kindOfFile(f) === "pdf" ? onOpenPdf(f) : canEdit ? onDownload(f) : undefined);
 
   return (
-    <aside className="absolute bottom-3 left-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:w-[min(560px,calc(100vw-24px))]"
+    <aside className="m-panel absolute bottom-3 left-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:w-[min(560px,calc(100vw-24px))]"
       onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); onKey(e); }} onWheel={(e) => e.stopPropagation()}
       onDragOver={(e) => { e.stopPropagation(); if (canEdit && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); }}

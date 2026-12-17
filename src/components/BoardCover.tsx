@@ -105,7 +105,7 @@ export function BoardCoverDialog({ boardId, title, share, pictures: given, onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => { if (!busy) onClose(); }}>
+    <div className="m-scrim fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => { if (!busy) onClose(); }}>
       <div role="dialog" aria-label={tr("Board cover")} className="card flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-b-none p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-b-xl sm:p-5"
         onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3">
