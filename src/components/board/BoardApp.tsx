@@ -78,7 +78,9 @@ import { ModelViewer } from "./model3d/ModelViewer";
 import { captureModelView } from "./modelCapture";
 import { MODEL_ACCEPT, MODEL_FORMATS, modelCaption, modelFormatOf, readModelView, unreadableModel, type ModelView } from "@/lib/board/models";
 const DocPanel = dynamic(() => import("./DocPanel").then((m) => m.DocPanel), { ssr: false });
-import { copyItems, dataToDoc, docToData, itemsToCopy } from "./clip";
+import { copyItems, dataToDoc, docToData, itemsBox, itemsToCopy, type DocNode } from "./clip";
+import { PasteTextDialog } from "./PasteTextDialog";
+import { pastedTextItems, readPastedText, type PasteKind, type PastedText } from "@/lib/board/pasteText";
 import { SlidesPanel } from "./SlidesPanel";
 import { AiDeckDialog, deckSlides, type AiDeck } from "./AiDeckDialog";
 import { addSlides, deckOf, editSlide, joinDeck, moveSlide, nextSlideSpot, playable, readingOrder, removeSlides, slidePicture, SLIDE_H, SLIDE_W } from "@/lib/board/slides";
@@ -2005,8 +2007,8 @@ export function BoardApp(p: BoardAppProps) {
 
   // ── Paste ──
   // Files first (screenshots, files copied in the file manager, pictures copied in a browser), then files
-  // copied in Miro (its clipboard only names them, so they're fetched through Miro's API), then pictures in
-  // copied HTML, then a link, then text as sticky notes.
+  // copied in Miro (its clipboard only names them, so they're fetched through Miro's API), then a link,
+  // then text (the person is asked what it becomes) with the pictures in copied HTML.
   const [miroPaste, setMiroPaste] = useState<{ clip: MiroClip; at?: { x: number; y: number }; error?: string } | null>(null);
   const fetchMiroFiles = useCallback(async (clip: MiroClip, token: string | null, at?: { x: number; y: number }) => {
     const files: File[] = [];
@@ -2064,6 +2066,22 @@ export function BoardApp(p: BoardAppProps) {
     return { x: c.x + (cols * (size + gap)) / 2 + 300, y: c.y };
   }, [api, setSelection]);
 
+  /** Pasted text waiting for the person to say what it becomes, with the pictures copied along with it. */
+  const [textPaste, setTextPaste] = useState<{ pasted: PastedText; imgs: string[] } | null>(null);
+  /** Puts pasted text on the board as the picked kind, at the view's center; returns a point to the right of it. */
+  const addPastedText = useCallback((pasted: PastedText, kind: PasteKind) => {
+    const c = canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
+    const { elements: els, docs } = pastedTextItems(pasted, kind, c);
+    ydoc.transact(() => {
+      api.add(els);
+      for (const [id, body] of Object.entries(docs)) dataToDoc(body as DocNode[], ydoc.getXmlFragment(docFragment(id)));
+    });
+    setSelection(els.map((x) => x.id));
+    if (els.length > 1) setToast(kind === "cards" ? tr("Pasted {length} task cards", { length: els.length }) : tr("Pasted {length} sticky notes", { length: els.length }));
+    const box = itemsBox(els);
+    return box ? { x: box.x + box.width + 300, y: c.y } : undefined;
+  }, [api, setSelection, ydoc]);
+
   /** Downloads pictures named in pasted HTML and puts them on the board. */
   const pasteImageLinks = useCallback(async (srcs: string[], at?: { x: number; y: number }) => {
     const files: File[] = [];
@@ -2107,11 +2125,12 @@ export function BoardApp(p: BoardAppProps) {
       // The code of a Claude artifact written as a React component (often a 3D scene): the dialog puts a page around it.
       if (looksLikeReactArtifact(text)) { e.preventDefault(); setEmbedDialog({ tab: "html", draft: { title: "", html: text } }); return; }
       const imgs = clip ? [] : htmlImageSources(html);
-      const notes = pastedNotes(text, html);
-      if (!imgs.length && !notes.length) return;
+      const pasted = readPastedText(text, html);
+      if (!imgs.length && !pasted) return;
       e.preventDefault();
-      const at = notes.length ? addNotes(notes) : undefined;
-      if (imgs.length) pasteImageLinks(imgs, at);
+      // Text: ask what it should become (a note, notes, text, a document, a table, task cards). Pictures copied with it follow.
+      if (pasted) setTextPaste({ pasted, imgs });
+      else pasteImageLinks(imgs);
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -3091,6 +3110,15 @@ export function BoardApp(p: BoardAppProps) {
             setDialog(null);
             setToast(note);
             setTimeout(() => canvasRef.current?.fitContent(), 250);
+          }} />
+      )}
+      {textPaste && canEdit && (
+        <PasteTextDialog pasted={textPaste.pasted} onClose={() => setTextPaste(null)}
+          onPick={(kind) => {
+            const { pasted, imgs } = textPaste;
+            setTextPaste(null);
+            const at = addPastedText(pasted, kind);
+            if (imgs.length) pasteImageLinks(imgs, at);
           }} />
       )}
       {miroPaste && canEdit && (
