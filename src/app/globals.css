@@ -329,6 +329,46 @@ html.dark .doc-editor code { background: #29323e; }
 html.dark .doc-editor blockquote { border-color: #475262; color: #aeb9c7; }
 html.dark .doc-editor hr { border-color: #323c49; }
 
+/* ── The call window ─────────────────────────────────────────────────────
+   Calls follow the theme like the rest of the app: a light window in light mode, the dark one under
+   `html.dark`. Camera pictures and shared screens keep their own dark captions over the video. */
+.call-surface { background: rgba(255, 255, 255, 0.97); color: #0f172a; outline: 1px solid rgba(15, 23, 42, 0.08); }
+.call-muted { color: #64748b; }
+.call-btn { background: rgba(15, 23, 42, 0.08); }
+.call-btn-on { background: rgba(15, 23, 42, 0.2); }
+.call-btn-quiet { background: rgba(15, 23, 42, 0.04); color: #64748b; }
+.call-tile { background: #e2e8f0; }
+.call-tile-name { color: #334155; }
+.call-panel { background: rgba(15, 23, 42, 0.05); }
+.call-pop { background: #ffffff; color: #0f172a; --tw-ring-color: rgba(15, 23, 42, 0.1); }
+.call-input { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
+.call-note-sky { background: #e0f2fe; color: #075985; }
+.call-note-amber { background: #fef3c7; color: #92400e; }
+.call-warn { color: #b45309; }
+.call-error { color: #e11d48; }
+@media (hover: hover) {
+  .call-btn:hover { background: rgba(15, 23, 42, 0.14); }
+  .call-btn-quiet:hover, .call-ghost:hover { background: rgba(15, 23, 42, 0.08); }
+}
+html.dark .call-surface { background: rgba(15, 23, 42, 0.95); color: #ffffff; outline-color: transparent; }
+html.dark .call-muted { color: #cbd5e1; }
+html.dark .call-btn { background: rgba(255, 255, 255, 0.15); }
+html.dark .call-btn-on { background: rgba(255, 255, 255, 0.3); }
+html.dark .call-btn-quiet { background: rgba(255, 255, 255, 0.05); color: #cbd5e1; }
+html.dark .call-tile { background: #1e293b; }
+html.dark .call-tile-name { color: #ffffff; }
+html.dark .call-panel { background: rgba(255, 255, 255, 0.1); }
+html.dark .call-pop { background: #1e293b; color: #ffffff; --tw-ring-color: rgba(255, 255, 255, 0.1); }
+html.dark .call-input { background: #1e293b; color: #ffffff; border-color: rgba(255, 255, 255, 0.15); }
+html.dark .call-note-sky { background: rgba(2, 132, 199, 0.25); color: #e0f2fe; }
+html.dark .call-note-amber { background: rgba(245, 158, 11, 0.2); color: #fef3c7; }
+html.dark .call-warn { color: #fcd34d; }
+html.dark .call-error { color: #fda4af; }
+@media (hover: hover) {
+  html.dark .call-btn:hover { background: rgba(255, 255, 255, 0.25); }
+  html.dark .call-btn-quiet:hover, html.dark .call-ghost:hover { background: rgba(255, 255, 255, 0.15); }
+}
+
 /* Board page: the canvas does its own pinch-zoom and panning, so the page itself must never zoom or scroll.
    Pinching over the top bar or toolbar, or iOS zooming in on a focused text field, used to leave the
    page zoomed in, which cropped the top bar on the right and showed a scroll bar down the side. */

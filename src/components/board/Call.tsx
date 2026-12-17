@@ -682,7 +682,7 @@ function Tile({ name, label, color, avatar, stream, video, muted, mirror, connec
 }) {
   const hasVideo = video && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");
   return (
-    <div data-call-tile data-call-hand={hand || undefined} className={`relative overflow-hidden bg-slate-800 ${hand ? "ring-2 ring-inset ring-amber-400" : ""} ${width ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : width ? "shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}
+    <div data-call-tile data-call-hand={hand || undefined} className={`call-tile relative overflow-hidden ${hand ? "ring-2 ring-inset ring-amber-400" : ""} ${width ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : width ? "shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}
       style={width ? { width, height: Math.round(width * 0.75) } : undefined}>
       {hasVideo ? <MediaView stream={stream!} kind="video" mirror={mirror} /> : (
         <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : width ? Math.round(Math.max(24, Math.min(width * 0.4, 88))) : 36} /></div>
@@ -694,8 +694,8 @@ function Tile({ name, label, color, avatar, stream, video, muted, mirror, connec
       )}
       {reactions && <Floating list={reactions} />}
       {bare === "plain" ? null : bare ? muted && <span className="absolute bottom-1 left-1 rounded-full bg-black/50 p-1 text-rose-300"><MicOff size={11} /></span> : (
-        <div className={`absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3 text-white ${fill ? "px-3 pb-2 text-sm" : "text-[11px]"}`}>
-          {muted && <MicOff size={11} className="shrink-0 text-rose-300" />}
+        <div className={`absolute inset-x-0 bottom-0 flex items-center gap-1 px-1.5 pb-1 pt-3 ${hasVideo ? "bg-gradient-to-t from-black/60 to-transparent text-white" : "call-tile-name"} ${fill ? "px-3 pb-2 text-sm" : "text-[11px]"}`}>
+          {muted && <MicOff size={11} className={`shrink-0 ${hasVideo ? "text-rose-300" : "call-error"}`} />}
           <span className="truncate">{label ?? (trouble ? tr("{name} · can't connect", { name }) : connecting ? tr("{name} · connecting…", { name }) : name)}</span>
         </div>
       )}
@@ -741,7 +741,7 @@ function Ring({ call, c }: { call: CallApi; c: JoinableCall<Peer> }) {
   const who = firstNames(c.members);
   const first = c.members[0];
   return (
-    <div data-call-ring className="pointer-events-auto flex w-72 max-w-[calc(100vw-24px)] items-center gap-3 rounded-2xl bg-slate-900/95 p-3 text-white shadow-2xl">
+    <div data-call-ring className="pointer-events-auto flex w-72 max-w-[calc(100vw-24px)] items-center gap-3 call-surface rounded-2xl p-3 shadow-2xl">
       <span className="relative shrink-0">
         <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/50" />
         <span className="relative block"><Avatar name={first.name} color={first.color} src={first.avatar} size={40} /></span>
@@ -749,9 +749,9 @@ function Ring({ call, c }: { call: CallApi; c: JoinableCall<Peer> }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{c.members.length === 1 ? tr("{who} is calling you", { who }) : tr("{who} are calling you", { who })}</p>
         <div className="mt-2 flex items-center gap-1.5">
-          <button className="flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-medium hover:bg-emerald-500" onClick={() => void call.join(false, c)}><Phone size={13} />{" "}{tr("Answer")}</button>
-          <button className="rounded-full bg-emerald-600 p-1.5 hover:bg-emerald-500" title={tr("Answer with video")} onClick={() => void call.join(true, c)}><Video size={14} /></button>
-          <button className="ml-auto flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-medium hover:bg-rose-500" onClick={() => call.decline(c)}><PhoneOff size={13} />{" "}{tr("Decline")}</button>
+          <button className="flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500" onClick={() => void call.join(false, c)}><Phone size={13} />{" "}{tr("Answer")}</button>
+          <button className="rounded-full bg-emerald-600 p-1.5 text-white hover:bg-emerald-500" title={tr("Answer with video")} onClick={() => void call.join(true, c)}><Video size={14} /></button>
+          <button className="ml-auto flex items-center gap-1 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500" onClick={() => call.decline(c)}><PhoneOff size={13} />{" "}{tr("Decline")}</button>
         </div>
       </div>
     </div>
@@ -792,7 +792,7 @@ function CallPicker({ call, onClose }: { call: CallApi; onClose: () => void }) {
   const everyone = picked.length === call.others.length;
   const alone = call.others.length === 0;
   const go = (video: boolean) => { onClose(); void call.start(video, picked.map((p) => p.userId), everyone); };
-  const row = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800";
+  const row = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-slate-100";
   return (
     <div data-call-picker>
       {alone ? <p className="px-2 py-1.5 text-sm text-slate-500">{tr("Nobody else is on this board right now. Start a call and whoever opens the board can join.")}</p> : (
@@ -814,7 +814,7 @@ function CallPicker({ call, onClose }: { call: CallApi; onClose: () => void }) {
           </div>
         </>
       )}
-      <div className="mt-1 flex gap-1 border-t border-slate-200 px-1 pt-1.5 dark:border-slate-700">
+      <div className="mt-1 flex gap-1 border-t border-slate-200 px-1 pt-1.5">
         <button className="btn-ghost flex-1 justify-center whitespace-nowrap px-2 disabled:opacity-40" disabled={!alone && picked.length === 0} onClick={() => go(false)}><Phone size={16} />{" "}{tr("Voice call")}</button>
         <button className="btn-ghost flex-1 justify-center whitespace-nowrap px-2 disabled:opacity-40" disabled={!alone && picked.length === 0} onClick={() => go(true)}><Video size={16} />{" "}{tr("Video call")}</button>
       </div>
@@ -852,7 +852,7 @@ function AddPeople({ call, dark }: { call: CallApi; dark?: boolean }) {
   const now = useNow(call.waiting.length > 0);
   const inIt = new Set(call.remotes.map((r) => peopleKey(call, r.clientId)));
   const rest = call.others.filter((p) => !inIt.has(p.userId));
-  const muted = dark ? "text-slate-300" : "text-slate-500";
+  const muted = dark ? "call-muted" : "text-slate-500";
   if (rest.length === 0) return <p className={`px-2 py-1.5 text-xs ${muted}`}>{call.others.length ? tr("Everyone on the board is in the call.") : tr("Nobody else is on this board right now.")}</p>;
   return (
     <div data-call-add>
@@ -883,7 +883,7 @@ const peopleKey = (call: CallApi, clientId: number) => call.inCall.find((p) => p
 /** What the phone button in the board's header opens. */
 export function CallMenu({ call, onClose, onCard }: { call: CallApi; onClose: () => void; /** Puts a call card on the board (editors only). */ onCard?: () => void }) {
   const card = onCard && (
-    <div className="mt-1 border-t border-slate-200 pt-1 dark:border-slate-700">
+    <div className="mt-1 border-t border-slate-200 pt-1">
       <button data-call-card-add className="btn-ghost w-full justify-start" title={tr("A call that stays on the board as a card. Anyone on the board can join it from there.")} onClick={() => { onClose(); onCard(); }}>
         <SquarePlus size={16} />{" "}{tr("Put a call card on the board")}
       </button>
@@ -915,8 +915,8 @@ function CallDevicesPanel({ call }: { call: CallApi }) {
   useEffect(() => setCanSpeaker(typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype), []);
   const row = (kind: keyof CallDevices, title: string, list: DeviceOption[], numbered: (n: number) => string, inUse?: string) => (
     <label className="block px-2 py-1.5">
-      <span className="mb-1 block text-xs font-medium text-slate-300">{title}</span>
-      <select data-call-device={kind} className="w-full rounded-md border border-white/15 bg-slate-800 px-2 py-1.5 text-sm text-white outline-none focus:border-emerald-400"
+      <span className="call-muted mb-1 block text-xs font-medium">{title}</span>
+      <select data-call-device={kind} className="call-input w-full rounded-md border px-2 py-1.5 text-sm outline-none focus:border-emerald-400"
         value={chosenDevice(list, picked[kind], inUse)} onChange={(e) => void call.chooseDevice(kind, e.target.value)}>
         <option value="">{tr("System default")}</option>
         {list.map((o, i) => <option key={o.id} value={o.id}>{o.label || numbered(i + 1)}</option>)}
@@ -924,20 +924,20 @@ function CallDevicesPanel({ call }: { call: CallApi }) {
     </label>
   );
   return (
-    <div data-call-devices className="w-72 max-w-full rounded-lg bg-white/10 py-1">
+    <div data-call-devices className="call-panel w-72 max-w-full rounded-lg py-1">
       {row("mic", tr("Microphone"), devices.mics, (n) => tr("Microphone {n}", { n }), call.deviceInUse("mic"))}
       {row("cam", tr("Camera"), devices.cams, (n) => tr("Camera {n}", { n }), call.deviceInUse("cam"))}
       {canSpeaker && devices.speakers.length > 0
         ? row("speaker", tr("Speaker"), devices.speakers, (n) => tr("Speaker {n}", { n }))
-        : <p className="px-2 py-1.5 text-xs text-slate-400">{tr("This browser plays the call through the speaker chosen in the device's own settings.")}</p>}
-      <p className="px-2 pb-1 pt-0.5 text-xs text-slate-400">{tr("Kept for your next calls on this device.")}</p>
+        : <p className="call-muted px-2 py-1.5 text-xs">{tr("This browser plays the call through the speaker chosen in the device's own settings.")}</p>}
+      <p className="call-muted px-2 pb-1 pt-0.5 text-xs">{tr("Kept for your next calls on this device.")}</p>
     </div>
   );
 }
 
 /** A round button on the call bar; they give way a little on the narrowest phones. */
 const BAR = "flex h-9 w-9 min-w-7 items-center justify-center rounded-full";
-const BAR_OFF = "bg-white/15 hover:bg-white/25";
+const BAR_OFF = "call-btn";
 /** Switched on: sharing, or hand up. */
 const BAR_ON = "bg-sky-300 text-slate-900 hover:bg-sky-200";
 
@@ -1083,16 +1083,16 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
           </span>
         </div>
         {info.controls && (
-          <div className="flex items-center gap-1 rounded-full bg-slate-900/95 p-1 text-white shadow-lg">
-            <span className="mr-auto flex items-center gap-1.5 whitespace-nowrap pl-2 text-xs text-slate-300"><span className="h-2 w-2 rounded-full bg-emerald-400" />{" "}{tr("{count} in call", { count })}</span>
-            <button {...own} className={`${ctl} ${j.muted ? "bg-rose-500" : "bg-white/15 hover:bg-white/25"}`} title={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
+          <div className="flex items-center gap-1 call-surface rounded-full p-1 shadow-lg">
+            <span className="mr-auto flex items-center gap-1.5 call-muted whitespace-nowrap pl-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-400" />{" "}{tr("{count} in call", { count })}</span>
+            <button {...own} className={`${ctl} ${j.muted ? "bg-rose-500 text-white" : "call-btn"}`} title={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
               {j.muted ? <MicOff size={14} /> : <Mic size={14} />}
             </button>
-            <button {...own} className={`${ctl} ${j.video ? "bg-white/15 hover:bg-white/25" : "bg-white/5 text-slate-300 hover:bg-white/15"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
+            <button {...own} className={`${ctl} ${j.video ? "call-btn" : "call-btn-quiet"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
               {j.video ? <Video size={14} /> : <VideoOff size={14} />}
             </button>
-            <button {...own} className={`${ctl} bg-white/5 text-slate-300 hover:bg-white/15`} title={tr("Show the call")} onClick={expand}><Maximize2 size={14} /></button>
-            <button {...own} className={`${ctl} bg-rose-600 hover:bg-rose-500`} title={tr("Leave call")} onClick={call.leave}><PhoneOff size={14} /></button>
+            <button {...own} className={`${ctl} call-btn-quiet`} title={tr("Show the call")} onClick={expand}><Maximize2 size={14} /></button>
+            <button {...own} className={`${ctl} bg-rose-600 text-white hover:bg-rose-500`} title={tr("Leave call")} onClick={call.leave}><PhoneOff size={14} /></button>
           </div>
         )}
         {blocked && <span className="absolute -left-1.5 -top-1.5 rounded-full bg-amber-500 p-1 text-white shadow" title={tr("Tap to hear the call")}><Volume2 size={12} /></span>}
@@ -1107,26 +1107,26 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   }
   return (
     <div data-call-dock={large ? "large" : "corner"}
-      className={`pointer-events-auto flex flex-col gap-2 bg-slate-900/95 p-2 text-white shadow-2xl ${large
+      className={`call-surface pointer-events-auto flex flex-col gap-2 p-2 shadow-2xl ${large
         ? "fixed inset-2 z-50 rounded-2xl sm:inset-6 sm:p-3"
         : "max-w-[calc(100vw-24px)] rounded-xl sm:w-auto"}`}>
       {/* Everyone's sound, always playing, whatever is shown. */}
       {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" sink={call.picked.speaker} onBlocked={onBlocked} />)}
       <div className="flex items-center gap-1">
-        <span className="mr-auto flex min-w-0 items-center gap-1.5 px-1 text-xs text-slate-300">
+        <span className="mr-auto flex call-muted min-w-0 items-center gap-1.5 px-1 text-xs">
           <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" /><span className="whitespace-nowrap">{tr("{count} in call", { count })}</span>
           {hands.length > 0 && (
-            <span data-call-hands className="flex min-w-0 items-center gap-1 rounded-full bg-amber-400/20 px-1.5 py-0.5 text-amber-200">
+            <span data-call-hands className="flex min-w-0 items-center gap-1 call-note-amber rounded-full px-1.5 py-0.5">
               <Hand size={12} className="shrink-0" /><span className="truncate">{firstNames(hands)}</span>
             </span>
           )}
         </span>
         {!large && (
-          <button className="rounded-full p-1.5 text-slate-300 hover:bg-white/15" title={tr("Make smaller")} aria-label={tr("Make smaller")} onClick={() => { setAdding(false); setEffects(false); setDevs(false); setMenu(null); setSmall(true); }}>
+          <button className="call-ghost call-muted rounded-full p-1.5" title={tr("Make smaller")} aria-label={tr("Make smaller")} onClick={() => { setAdding(false); setEffects(false); setDevs(false); setMenu(null); setSmall(true); }}>
             <Minimize2 size={15} />
           </button>
         )}
-        <button className="rounded-full p-1.5 text-slate-300 hover:bg-white/15" title={large ? tr("Back to the corner") : tr("Large view")} aria-label={large ? tr("Back to the corner") : tr("Large view")} onClick={() => { setSmall(false); setLarge((v) => !v); }}>
+        <button className="call-ghost call-muted rounded-full p-1.5" title={large ? tr("Back to the corner") : tr("Large view")} aria-label={large ? tr("Back to the corner") : tr("Large view")} onClick={() => { setSmall(false); setLarge((v) => !v); }}>
           {large ? <Shrink size={15} /> : <Expand size={15} />}
         </button>
       </div>
@@ -1159,27 +1159,27 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         </div>
       )}
       {call.screen && (
-        <div data-call-sharing className="flex w-0 min-w-full items-center gap-2 rounded-lg bg-sky-600/25 px-2 py-1.5 text-xs text-sky-100">
+        <div data-call-sharing className="flex w-0 min-w-full items-center gap-2 call-note-sky rounded-lg px-2 py-1.5 text-xs">
           <MonitorUp size={14} className="shrink-0" />
           <span className="min-w-0 flex-1">{tr("You're sharing your screen with everyone in the call.")}</span>
           <button className="shrink-0 whitespace-nowrap rounded-full bg-sky-500 px-2.5 py-1 font-medium text-white hover:bg-sky-400" onClick={() => void call.toggleShare()}>{tr("Stop sharing")}</button>
         </div>
       )}
       {call.remotes.length === 0 && (
-        <p className="max-w-72 px-1 text-xs text-slate-300">
+        <p className="call-muted max-w-72 px-1 text-xs">
           {call.chosen ? tr("Waiting for them to answer. Only the people called can join.") : tr("Waiting for others to join. Everyone on the board sees the call and can join.")}
         </p>
       )}
       {(adding || effects || devs) && (
-        <div className={large ? "absolute bottom-16 right-3 z-10 max-h-[calc(100%-5rem)] overflow-y-auto rounded-xl bg-slate-900 p-1 shadow-2xl ring-1 ring-white/10" : "max-h-[calc(100dvh-17rem)] overflow-y-auto rounded-lg"}>
-          {adding && <div className="w-72 max-w-full rounded-lg bg-white/10 py-1"><AddPeople call={call} dark /></div>}
+        <div className={large ? "absolute bottom-16 right-3 z-10 max-h-[calc(100%-5rem)] overflow-y-auto call-pop rounded-xl p-1 shadow-2xl ring-1" : "max-h-[calc(100dvh-17rem)] overflow-y-auto rounded-lg"}>
+          {adding && <div className="call-panel w-72 max-w-full rounded-lg py-1"><AddPeople call={call} dark /></div>}
           {effects && <CallEffectsPanel call={call} />}
           {devs && <CallDevicesPanel call={call} />}
         </div>
       )}
-      {count > MESH_COMFORT && <p className="px-1 text-xs text-amber-300">{tr("Calls work best with up to {MESH_COMFORT} people.", { MESH_COMFORT })}</p>}
+      {count > MESH_COMFORT && <p className="call-warn px-1 text-xs">{tr("Calls work best with up to {MESH_COMFORT} people.", { MESH_COMFORT })}</p>}
       {stuck.length > 0 && (
-        <div data-call-trouble className="flex w-0 min-w-full items-center gap-2 rounded-lg bg-amber-500/20 px-2 py-1.5 text-xs text-amber-100">
+        <div data-call-trouble className="flex w-0 min-w-full items-center gap-2 call-note-amber rounded-lg px-2 py-1.5 text-xs">
           <span className="min-w-0 flex-1">
             {call.relay
               ? tr("Can't connect to {who}. Still trying…", { who: firstNames(stuck) })
@@ -1194,33 +1194,33 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
           <Volume2 size={14} />{" "}{tr("Tap to hear the call")}
         </button>
       )}
-      {call.error && <p className="px-1 text-xs text-rose-300">{call.error}</p>}
+      {call.error && <p className="call-error px-1 text-xs">{call.error}</p>}
       {/* The call bar: microphone, camera, share screen, reactions, raise hand, more, leave. */}
       <div data-call-bar className="relative flex items-center justify-center gap-1.5">
         {menu === "react" && (
-          <div data-call-reactions role="menu" aria-label={tr("Send a reaction")} className="absolute bottom-full left-1/2 z-20 mb-2 flex max-w-full -translate-x-1/2 overflow-x-auto rounded-full bg-slate-800 p-1 shadow-2xl ring-1 ring-white/10">
+          <div data-call-reactions role="menu" aria-label={tr("Send a reaction")} className="absolute bottom-full left-1/2 z-20 mb-2 flex max-w-full -translate-x-1/2 overflow-x-auto call-pop rounded-full p-1 shadow-2xl ring-1">
             {CALL_REACTIONS.map((e) => (
-              <button key={e} role="menuitem" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xl transition-transform hover:bg-white/15 active:scale-125" onClick={() => call.react(e)}>{e}</button>
+              <button key={e} role="menuitem" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full call-ghost text-xl transition-transform active:scale-125" onClick={() => call.react(e)}>{e}</button>
             ))}
           </div>
         )}
         {menu === "more" && (
-          <div data-call-more role="menu" className="absolute bottom-full right-0 z-20 mb-2 w-56 max-w-full rounded-xl bg-slate-800 p-1 text-sm shadow-2xl ring-1 ring-white/10">
-            <button role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/10" onClick={() => open("effects")}>
-              <Sparkles size={16} className={fxOn(call.fx) ? "text-emerald-400" : ""} />{tr("Backgrounds and masks")}
+          <div data-call-more role="menu" className="absolute bottom-full right-0 z-20 mb-2 call-pop w-56 max-w-full rounded-xl p-1 text-sm shadow-2xl ring-1">
+            <button role="menuitem" className="flex w-full items-center gap-2 call-ghost rounded-lg px-2.5 py-2 text-left" onClick={() => open("effects")}>
+              <Sparkles size={16} className={fxOn(call.fx) ? "text-emerald-500" : ""} />{tr("Backgrounds and masks")}
             </button>
-            <button role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/10" onClick={() => open("adding")}>
+            <button role="menuitem" className="flex w-full items-center gap-2 call-ghost rounded-lg px-2.5 py-2 text-left" onClick={() => open("adding")}>
               <UserPlus size={16} />{tr("Add people to the call")}
             </button>
-            <button role="menuitem" data-call-devices-open className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/10" onClick={() => open("devs")}>
+            <button role="menuitem" data-call-devices-open className="flex w-full items-center gap-2 call-ghost rounded-lg px-2.5 py-2 text-left" onClick={() => open("devs")}>
               <Settings2 size={16} />{tr("Microphone, camera and speaker")}
             </button>
           </div>
         )}
-        <button className={`${BAR} ${j.muted ? "bg-rose-500 hover:bg-rose-400" : BAR_OFF}`} title={j.muted ? tr("Unmute") : tr("Mute")} aria-label={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
+        <button className={`${BAR} ${j.muted ? "bg-rose-500 text-white hover:bg-rose-400" : BAR_OFF}`} title={j.muted ? tr("Unmute") : tr("Mute")} aria-label={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
           {j.muted ? <MicOff size={18} /> : <Mic size={18} />}
         </button>
-        <button className={`${BAR} ${j.video ? BAR_OFF : "bg-rose-500 hover:bg-rose-400"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} aria-label={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
+        <button className={`${BAR} ${j.video ? BAR_OFF : "bg-rose-500 text-white hover:bg-rose-400"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} aria-label={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
           {j.video ? <Video size={18} /> : <VideoOff size={18} />}
         </button>
         {canShare && (
@@ -1228,17 +1228,17 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
             <MonitorUp size={18} />
           </button>
         )}
-        <button data-call-react className={`${BAR} ${menu === "react" ? "bg-white/30" : BAR_OFF}`} aria-expanded={menu === "react"} title={tr("Send a reaction")} aria-label={tr("Send a reaction")} onClick={() => setMenu(menu === "react" ? null : "react")}>
+        <button data-call-react className={`${BAR} ${menu === "react" ? "call-btn-on" : BAR_OFF}`} aria-expanded={menu === "react"} title={tr("Send a reaction")} aria-label={tr("Send a reaction")} onClick={() => setMenu(menu === "react" ? null : "react")}>
           <Smile size={18} />
         </button>
         <button data-call-raise className={`${BAR} ${j.hand ? BAR_ON : BAR_OFF}`} aria-pressed={!!j.hand} title={j.hand ? tr("Lower hand") : tr("Raise hand")} aria-label={j.hand ? tr("Lower hand") : tr("Raise hand")} onClick={call.toggleHand}>
           <Hand size={18} />
         </button>
-        <button className={`${BAR} ${menu === "more" || adding || effects || devs ? "bg-white/30" : BAR_OFF}`} aria-expanded={menu === "more"} title={tr("More")} aria-label={tr("More")}
+        <button className={`${BAR} ${menu === "more" || adding || effects || devs ? "call-btn-on" : BAR_OFF}`} aria-expanded={menu === "more"} title={tr("More")} aria-label={tr("More")}
           onClick={() => { if (adding || effects || devs) { setAdding(false); setEffects(false); setDevs(false); setMenu(null); } else setMenu(menu === "more" ? null : "more"); }}>
           <EllipsisVertical size={18} />
         </button>
-        <button className="flex h-9 w-14 shrink-0 items-center justify-center rounded-full bg-rose-600 hover:bg-rose-500" title={tr("Leave call")} aria-label={tr("Leave call")} onClick={call.leave}><PhoneOff size={18} /></button>
+        <button className="flex h-9 w-14 shrink-0 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-500" title={tr("Leave call")} aria-label={tr("Leave call")} onClick={call.leave}><PhoneOff size={18} /></button>
       </div>
     </div>
   );
