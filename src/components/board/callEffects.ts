@@ -42,15 +42,41 @@ export function readFx(): CallFx {
 export function writeFx(fx: CallFx) { try { localStorage.setItem(FX_KEY, JSON.stringify(fx)); } catch { /* private mode */ } }
 export function readBackgroundImage(): string | null { try { return localStorage.getItem(IMAGE_KEY); } catch { return null; } }
 
+/** The size `w` × `h` takes when its longer side may be at most `max`. Never larger than it was, never under a pixel. */
+export function fitInside(w: number, h: number, max: number): { width: number; height: number } {
+  const k = Math.min(1, max / w, max / h);
+  return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+}
+
+/**
+ * Opens a picture file to draw it. Through an <img> first: that is what phones open their own photos with most
+ * reliably (large ones, turned ones), and it keeps the way up the photo was taken.
+ */
+async function openPicture(file: Blob): Promise<{ img: CanvasImageSource; w: number; h: number; done: () => void }> {
+  const src = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((ok, no) => { img.onload = () => ok(); img.onerror = () => no(new Error("not a picture")); img.src = src; });
+    return { img, w: img.naturalWidth, h: img.naturalHeight, done: () => URL.revokeObjectURL(src) };
+  } catch {
+    URL.revokeObjectURL(src);
+    const bmp = await createImageBitmap(file);
+    return { img: bmp, w: bmp.width, h: bmp.height, done: () => bmp.close() };
+  }
+}
+
 /** Keeps a picture as the person's own background, sized down for the camera. Resolves to it as a data URL. */
 export async function saveBackgroundImage(file: Blob): Promise<string> {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1280 / bmp.width, 1280 / bmp.height);
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close();
-  const url = c.toDataURL("image/jpeg", 0.85);
+  const { img, w, h, done } = await openPicture(file);
+  let url: string;
+  try {
+    if (!w || !h) throw new Error("empty picture");
+    const { width, height } = fitInside(w, h, 1280);
+    const c = document.createElement("canvas");
+    c.width = width; c.height = height;
+    c.getContext("2d")!.drawImage(img, 0, 0, width, height);
+    url = c.toDataURL("image/jpeg", 0.85);
+  } finally { done(); }
   try { localStorage.setItem(IMAGE_KEY, url); } catch { /* too big or private mode: it still works until the page closes */ }
   return url;
 }
@@ -82,6 +108,17 @@ export function isAppleTouch(nav: { userAgent: string; platform?: string; maxTou
   return /iPad|iPhone|iPod/.test(nav.userAgent) || (nav.platform === "MacIntel" && (nav.maxTouchPoints ?? 0) > 1);
 }
 
+/**
+ * What MediaPipe draws on. Left to it everywhere else (a canvas off the page); on iPhone and iPad it gets one that
+ * belongs to the page, which is the path Safari there has had the longest and is the dependable one.
+ */
+const workCanvas = () => (typeof navigator !== "undefined" && typeof document !== "undefined" && isAppleTouch(navigator) ? { canvas: document.createElement("canvas") } : {});
+
+/** The person finder looks at the picture this large on its longer side (it works at 256 × 256 itself). */
+export const SEG_SIDE = 256;
+/** The face finder looks at the picture this large on its longer side. */
+export const FACE_SIDE = 480;
+
 /** Set once the person finder has been moved to the processor, for the rest of the page. */
 let segOnCpu = false;
 
@@ -89,7 +126,7 @@ function segmenter() {
   return (segmenterP ??= vision().then(({ mod, files }) => {
     const make = (delegate: "GPU" | "CPU") => mod.ImageSegmenter.createFromOptions(files, {
       baseOptions: { modelAssetPath: `${BASE}/selfie_segmenter.tflite`, delegate },
-      runningMode: "VIDEO", outputConfidenceMasks: true, outputCategoryMask: false,
+      runningMode: "VIDEO", outputConfidenceMasks: true, outputCategoryMask: false, ...workCanvas(),
     });
     if (segOnCpu || isAppleTouch(navigator)) { segOnCpu = true; return make("CPU"); }
     return make("GPU").catch(() => { segOnCpu = true; return make("CPU"); });
@@ -106,7 +143,7 @@ function segmenterOnCpu(old: ImageSegmenter | null) {
 function faceLandmarker() {
   return (faceP ??= vision().then(({ mod, files }) => onGpuOrCpu((delegate) => mod.FaceLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: `${BASE}/face_landmarker.task`, delegate },
-    runningMode: "VIDEO", numFaces: 1,
+    runningMode: "VIDEO", numFaces: 1, ...workCanvas(),
   }))).catch((e) => { faceP = null; throw e; }));
 }
 
@@ -157,6 +194,17 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
   const maskCanvas = document.createElement("canvas"), mctx = maskCanvas.getContext("2d")!;
   const small = document.createElement("canvas"), sctx = small.getContext("2d")!;
   const scene = document.createElement("canvas"), scctx = scene.getContext("2d")!;
+  // The finders are not given the camera's video itself but a small drawing of the frame. Safari on iPhone can hand
+  // them a camera video as an empty picture, while a drawing of it arrives like any other; it is also far less to work
+  // through on the processor, where the full picture took longer than a frame lasts.
+  const segIn = document.createElement("canvas"), segInCtx = segIn.getContext("2d")!;
+  const faceIn = document.createElement("canvas"), faceInCtx = faceIn.getContext("2d")!;
+  const shrink = (c: HTMLCanvasElement, cx: CanvasRenderingContext2D, w: number, h: number, side: number) => {
+    const { width, height } = fitInside(w, h, side);
+    if (c.width !== width || c.height !== height) { c.width = width; c.height = height; }
+    cx.drawImage(video, 0, 0, width, height);
+    return c;
+  };
   let sceneOf = "";
   let maskPixels: ImageData | null = null, lastAlpha: Float32Array | null = null;
   let picture: HTMLImageElement | null = null, pictureSrc = "";
@@ -166,10 +214,17 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
   const play = () => { if (!stopped && video.paused) void video.play().catch(() => {}); };
   /** Frames in a row where the person finder failed or saw nobody at all. */
   let blank = 0;
+  /** Whether the person finder has found anyone since it started, and whether its not finding anyone has been said. */
+  let everFound = false, toldLost = false;
   const segFailed = (e: unknown) => { console.warn("[call] background", e); if (!stopped) onError("background"); };
   const moveSegToCpu = () => {
     blank = 0;
-    if (segOnCpu) return;
+    if (segOnCpu) {
+      // Already on the processor and still nobody since the start: it isn't working here, so say it once.
+      // (Someone who was found and then walked away is just not in the picture.)
+      if (!everFound && !toldLost && !stopped) { toldLost = true; console.warn("[call] person finder never found anyone"); onError("background"); }
+      return;
+    }
     console.warn("[call] person finder gave nothing on the graphics card, moving to the processor");
     const old = seg; seg = null;
     segmenterOnCpu(old).then((s) => { seg = s; }, segFailed);
@@ -237,7 +292,9 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
   const frame = () => {
     const now = performance.now();
     if (stopped || busy || now < restUntil) return;
-    if (video.readyState < 2 || !video.videoWidth) { play(); return; }
+    // Safari pauses the video when the page was away (another app, the lock screen): start it again.
+    if (video.paused) play();
+    if (video.readyState < 2 || !video.videoWidth) return;
     busy = true;
     try {
       const w = video.videoWidth, h = video.videoHeight;
@@ -247,9 +304,9 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
         let found = false;
         if (seg) {
           try {
-            seg.segmentForVideo(video, now, (r) => {
+            seg.segmentForVideo(shrink(segIn, segInCtx, w, h, SEG_SIDE), now, (r) => {
               const m = r.confidenceMasks?.[0];
-              if (m) { const any = paintMask(m.getAsFloat32Array(), m.width, m.height); found = true; blank = any ? 0 : blank + 1; }
+              if (m) { const any = paintMask(m.getAsFloat32Array(), m.width, m.height); found = true; if (any) everFound = true; blank = any ? 0 : blank + 1; }
               else blank++;
             });
           } catch (e) { blank++; if (blank === 1) console.warn("[call] segmenting failed", e); }
@@ -270,7 +327,7 @@ export function fxTrack(camera: MediaStreamTrack, fx: CallFx, image: string | nu
       }
       if (fx.mask && face) {
         try {
-          const pts = face.detectForVideo(video, now).faceLandmarks?.[0];
+          const pts = face.detectForVideo(shrink(faceIn, faceInCtx, w, h, FACE_SIDE), now).faceLandmarks?.[0];
           if (pts) drawMask(ctx, fx.mask, pts, w, h);
         } catch (e) { console.warn("[call] face failed", e); }
       }
