@@ -1848,7 +1848,8 @@ export function BoardApp(p: BoardAppProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [archOpen, setArchOpen] = useState(false);
   // Plug-ins share the right-hand panel spot with AI assist, comments, voting and history: opening one closes the others.
-  const [plugin, setPlugin] = useState<PluginId | null>(null);
+  // Color swatches is not a plug-in (it opens from a picture's bar) but takes the same spot.
+  const [plugin, setPlugin] = useState<PluginId | "swatches" | null>(null);
   // Each person's pinned plug-ins: buttons of their own in the toolbar and the top of the Plug-ins menu, saved to their account.
   const [pins, setPins] = useState<PluginId[] | null>(p.pinnedPlugins ?? null);
   const pinPlugin = p.pinnedPlugins != null ? (id: PluginId, pin: boolean) => {
@@ -1859,7 +1860,7 @@ export function BoardApp(p: BoardAppProps) {
       setError(pin ? tr("Couldn't pin that plug-in. Try again.") : tr("Couldn't unpin that plug-in. Try again."));
     });
   } : undefined;
-  const openPlugin = (id: PluginId) => { countPluginOpen(id); setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
+  const openPlugin = (id: PluginId | "swatches") => { if (id !== "swatches") countPluginOpen(id); setPlugin(id); setAiOpen(false); setHistoryOpen(false); setCommentsOpen(false); setChatOpen(false); setVoteOpen(false); };
   useEffect(() => { if (aiOpen || historyOpen || commentsOpen || voteOpen || chatOpen) setPlugin(null); }, [aiOpen, historyOpen, commentsOpen, voteOpen, chatOpen]);
   /** Downloads a picture named in pasted HTML (data: links are read in the browser); null when it isn't a picture. */
   const fetchImage = useCallback(async (src: string): Promise<File | null> => {
@@ -2888,7 +2889,7 @@ export function BoardApp(p: BoardAppProps) {
         stickersOpen={stickersOpen} onStickers={() => { setStickersOpen((o) => !o); setArchOpen(false); }} onDoc={addDoc} onFolder={addFolder} onCalendar={addCalendar}
         archOpen={archOpen} onArch={canEdit ? () => { setArchOpen((o) => !o); setStickersOpen(false); } : undefined}
         onTemplates={() => { setTemplatesOpen(true); setStickersOpen(false); setArchOpen(false); }}
-        plugin={plugin} onPlugin={(id) => { openPlugin(id); setStickersOpen(false); setArchOpen(false); }} plugins={p.plugins}
+        plugin={plugin === "swatches" ? null : plugin} onPlugin={(id) => { openPlugin(id); setStickersOpen(false); setArchOpen(false); }} plugins={p.plugins}
         pinned={pins ? pinnedShown(pins, p.plugins) : null} onPin={pinPlugin} onClosePlugin={() => setPlugin(null)}
         browseHref={p.workspaceId ? `/w/${p.workspaceId}/plugins` : null} />
       {templatesOpen && (
@@ -2974,6 +2975,7 @@ export function BoardApp(p: BoardAppProps) {
         members={p.members}
         tableCell={tableCell}
         onCrop={(el) => setCropping(el.id)}
+        onSwatches={presenting ? undefined : () => (plugin === "swatches" ? setPlugin(null) : openPlugin("swatches"))} swatchesOpen={plugin === "swatches"}
         onQuality={reduceSelectedImages}
         onAiCluster={p.ai ? clusterByTheme : undefined}
         onSelect={setSelection}

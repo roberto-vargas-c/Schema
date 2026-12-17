@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRight, Scale, FlipHorizontal2, FlipVertical2, Crop, AlignLeft, AlignCenter, AlignRight,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
-  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, FilePenLine, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook,
+  Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, FilePenLine, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook, Pipette,
   AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2 } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
@@ -24,10 +24,12 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, callCard, onCopyFrameLink, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onSwatches, swatchesOpen, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, callCard, onCopyFrameLink, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
+  /** Opens (or closes) the Color swatches panel for the selected picture: its colors, materials and objects. */
+  onSwatches?: () => void; swatchesOpen?: boolean;
   onQuality?: (q: Quality) => void;
   /** Groups the selection's text by theme with AI; missing when AI isn't set up. */
   onAiCluster?: () => void;
@@ -432,6 +434,12 @@ export function PropertiesBar({
               </select></>)}
           </div>
         </Drop>
+      )}
+      {images.length === 1 && selected.length === 1 && onSwatches && (
+        <button className={`flex h-8 w-8 items-center justify-center rounded-md ${swatchesOpen ? "bg-brand-50 text-brand-700" : "hover:bg-slate-100"}`}
+          title={tr("Color swatches")} aria-label={tr("Color swatches")} aria-pressed={!!swatchesOpen} data-testid="image-swatches" onClick={() => { setOpen(null); onSwatches(); }}>
+          <Pipette size={16} />
+        </button>
       )}
       {only("card") && selected.length === 1 && (() => {
         const c = first as CardElement;
