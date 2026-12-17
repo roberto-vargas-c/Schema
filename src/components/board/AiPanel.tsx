@@ -3,11 +3,13 @@
 import { cellLine } from "@/lib/board/table";
 import { useState } from "react";
 import { Sparkles, X, LayoutGrid, FileText, Lightbulb, Workflow, Network, Presentation } from "lucide-react";
+import { itemColor } from "@/lib/board/itemStyle";
 import { AiChat } from "./AiChat";
 import type { BoardElement } from "@/lib/board/types";
 import { tr, trj, trn } from "@/lib/i18n";
 
-export type AiItem = { id: string; text: string };
+/** A board item for an AI request: its text, with its type and color so the chat can sort and group by them. */
+export type AiItem = { id: string; text: string; type?: string; color?: string };
 type Node = { id: string; label: string; kind: "start_end" | "step" | "decision" | "data"; parent: string };
 export type AiResults = {
   cluster: { clusters: { title: string; ids: string[] }[] };
@@ -21,7 +23,7 @@ export type AiResults = {
 export function textItems(els: BoardElement[]): AiItem[] {
   return els
     .filter((e) => e.type !== "connector" && e.type !== "frame" && e.type !== "image" && !e.privateOwner)
-    .map((e) => ({ id: e.id, text: (e.type === "table" ? (e as unknown as { cells: string[][] }).cells.map((r) => r.map(cellLine).join(" | ")).join("\n") : e.text ?? "").trim() }))
+    .map((e) => ({ id: e.id, type: e.type, color: itemColor(e) || undefined, text: (e.type === "table" ? (e as unknown as { cells: string[][] }).cells.map((r) => r.map(cellLine).join(" | ")).join("\n") : e.text ?? "").trim() }))
     .filter((i) => i.text);
 }
 

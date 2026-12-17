@@ -31,3 +31,49 @@ export const CONVERT = {
   notes: { tool: "add_sticky_notes", ask: "sticky notes (add_sticky_notes): one note per point, each a few words to a sentence, with a short frame title" },
 } as const;
 export type ConvertTo = keyof typeof CONVERT;
+
+/** What the chat says while a reply is on its way, by the tool Claude started on ("mcp": a connection's tool, "reply": the closing answer). English messages, translated where shown. */
+export const STEP_LABELS: Record<string, string> = {
+  read_board: "Reading the board…", get_items: "Looking at items…", list_comments: "Reading comments…",
+  add_shapes: "Drawing shapes…", add_table: "Making a table…", add_sticky_notes: "Writing sticky notes…", add_text: "Writing text…",
+  add_flowchart: "Drawing a flowchart…", add_mind_map: "Drawing a mind map…", add_task_cards: "Making task cards…",
+  add_calendar: "Setting up a calendar…", put_on_calendar: "Putting items on the calendar…", add_frames: "Adding frames…",
+  add_stickers: "Adding stickers…", add_connectors: "Connecting items…", add_link: "Adding a link…", add_image: "Adding a picture…",
+  add_comment: "Writing a comment…", move_items: "Moving items…", update_items: "Editing items…", delete_items: "Deleting items…",
+  mcp: "Checking your connections…", reply: "Writing the answer…",
+};
+/** The label for a step; a tool without one of its own is "Working on the board…". */
+export const stepLabel = (tool: string) => (Object.hasOwn(STEP_LABELS, tool) ? STEP_LABELS[tool] : "Working on the board…");
+
+/** One line of the chat's reply stream (newline-delimited JSON): steps while it works, then the reply or an error. */
+export type ChatLine =
+  | { step: string }
+  | { ping: 1 }
+  | { done: { reply: string; sources: string[]; actions: string[]; placed: { x: number; y: number } | null } }
+  | { error: string };
+
+/** Reads the chat's reply stream: calls onStep for each step and returns the reply; throws the stream's error. */
+export async function readChatStream(body: ReadableStream<Uint8Array>, onStep: (tool: string) => void) {
+  const reader = body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  let done: Extract<ChatLine, { done: unknown }>["done"] | null = null;
+  const line = (l: string) => {
+    if (!l.trim()) return;
+    let m: ChatLine;
+    try { m = JSON.parse(l); } catch { return; }
+    if ("step" in m) onStep(m.step);
+    else if ("error" in m) throw new ChatStreamError(m.error);
+    else if ("done" in m) done = m.done;
+  };
+  for (;;) {
+    const r = await reader.read();
+    buf += dec.decode(r.value ?? new Uint8Array(), { stream: !r.done });
+    const lines = buf.split("\n");
+    buf = r.done ? "" : lines.pop()!;
+    for (const l of lines) line(l);
+    if (r.done) break;
+  }
+  return done;
+}
+/** An error the server sent in the stream, already worded for the person. */
+export class ChatStreamError extends Error {}
