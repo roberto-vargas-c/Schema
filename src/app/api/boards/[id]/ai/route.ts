@@ -10,6 +10,7 @@ import { PER_HOUR, allowAi } from "@/lib/aiLimit";
 import { boardTools } from "@/lib/boardChatTools";
 import { boardAccessForUser } from "@/lib/permissions";
 import { CONVERT } from "@/lib/board/chatTools";
+import { DEFAULT_ROLE, ROLE_IDS } from "@/lib/board/aiRoles";
 import { PDF_AI_MAX_PICTURES, PDF_AI_PAGE_CHARS } from "@/lib/board/pdfText";
 
 const item = z.object({ id: z.string().max(64), text: z.string().max(4000) });
@@ -38,6 +39,8 @@ const body = z.discriminatedUnion("action", [
     turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(8000) })).min(1).max(40),
     items: z.array(item).max(300),
     scope: z.enum(["selection", "board"]),
+    // The role picked in the chat; a role this server doesn't know (an older or newer tab) chats as the general assistant.
+    role: z.enum(ROLE_IDS).catch(DEFAULT_ROLE).default(DEFAULT_ROLE),
   }),
   z.object({ action: z.literal("convert"), text: z.string().trim().min(1).max(8000), to: z.enum(["table", "notes"]) }),
 ]);
@@ -106,7 +109,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       case "pdf-deck": return NextResponse.json(await generateDeckFromDocument(b.pdf, { slides: b.slides, brief: b.brief }));
       case "widget": return NextResponse.json(await generateWidget(b.prompt, b.html));
       case "ask": return NextResponse.json(await askWithConnections(b.question, items, await askServers(r.board.workspaceId)));
-      case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId), member ? boardTools(r.board.id, r.user) : undefined));
+      case "chat": return NextResponse.json(await chatWithConnections(b.turns, items, b.scope, await askServers(r.board.workspaceId), member ? boardTools(r.board.id, r.user) : undefined, b.role));
       case "convert": return NextResponse.json(await convertToBoard(b.text, b.to, boardTools(r.board.id, r.user, [CONVERT[b.to].tool])));
     }
   } catch (e) {
