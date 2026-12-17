@@ -64,6 +64,9 @@ export class Room {
       const conn = this.conns.get(origin as Peer);
       if (conn) {
         added.forEach((id) => conn.awarenessIds.add(id));
+        // A page that reconnects brings its id along before the old connection is gone: it takes the id over once
+        // nobody else holds it, or its signals (call setup) would be dropped for good.
+        updated.forEach((id) => { if (!Array.from(this.conns.values()).some((c) => c.awarenessIds.has(id))) conn.awarenessIds.add(id); });
         removed.forEach((id) => conn.awarenessIds.delete(id));
       }
       const enc = encoding.createEncoder();
