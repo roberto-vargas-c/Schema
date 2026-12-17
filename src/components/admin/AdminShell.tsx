@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Activity, ArrowLeft, Building2, HardDrive, LayoutDashboard, ShieldCheck, Sparkles, Users, type LucideIcon } from "lucide-react";
 import { LogoMark } from "@/components/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { ADMIN_VIEWS, adminHref, type AdminView } from "@/lib/adminRange";
 
 const ICONS: Record<AdminView, LucideIcon> = {
@@ -23,6 +24,7 @@ export function AdminShell({ view, range = "?", title, subtitle, back, actions, 
           <LogoMark size={22} />
           <span className="font-semibold tracking-tight">Schema</span>
           <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500">Admin</span>
+          <ThemeToggle className="ml-auto px-2 py-1 text-xs lg:hidden" />
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 py-2 lg:mt-4 lg:flex-col lg:px-3" aria-label="Stats">
           {ADMIN_VIEWS.map((v) => {
@@ -35,8 +37,9 @@ export function AdminShell({ view, range = "?", title, subtitle, back, actions, 
             );
           })}
         </nav>
-        <div className="hidden px-5 lg:absolute lg:bottom-5 lg:block">
-          <Link href="/w" className="text-xs text-slate-500 hover:text-slate-800">← Back to Schema</Link>
+        <div className="hidden px-3 lg:absolute lg:inset-x-0 lg:bottom-4 lg:block">
+          <ThemeToggle className="w-full px-3 py-1.5 text-sm" />
+          <Link href="/w" className="mt-1 block px-3 py-1 text-xs text-slate-500 hover:text-slate-800">← Back to Schema</Link>
         </div>
       </aside>
       </div>

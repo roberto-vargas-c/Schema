@@ -296,6 +296,13 @@ html.dark .stroke-slate-200 { stroke: #323c49; }
 html.dark .stroke-slate-300 { stroke: #445061; }
 html.dark .fill-slate-100 { fill: #232b36; }
 html.dark .fill-slate-200 { fill: #3a4554; }
+html.dark .fill-slate-400 { fill: #8c98a9; }
+html.dark .stroke-slate-400 { stroke: #8c98a9; }
+html.dark .fill-white { fill: #1c232d; }
+/* The stats pages: the chart's tooltip sits a step above the panel, the palest heatmap step stays visible, reds stay readable. */
+html.dark .admin-tip { background-color: #343e4c; }
+html.dark .bg-brand-100 { background-color: rgba(20, 163, 139, 0.3); }
+html.dark .text-rose-600 { color: #fb7185; }
 html.dark .ring-white { --tw-ring-color: #1c232d; }
 html.dark .ring-slate-200 { --tw-ring-color: #323c49; }
 html.dark .ring-amber-200 { --tw-ring-color: rgba(245, 158, 11, 0.35); }
