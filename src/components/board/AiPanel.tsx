@@ -28,7 +28,7 @@ export function textItems(els: BoardElement[]): AiItem[] {
 }
 
 export function AiPanel({
-  enabled, boardId, q, selected, all, pdf, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onPlaced, onDeck, onClose,
+  enabled, boardId, q, selected, all, pdf, web, mcpServers, mcpHref, onCluster, onSummary, onIdeas, onDiagram, onAnswer, onPlaced, onDeck, onClose,
 }: {
   /** The PDF that is selected, if one is: Summarize reads it (and Create a presentation uses it). */
   pdf?: { name: string; busy: boolean; onSummarize: () => void };
@@ -37,6 +37,8 @@ export function AiPanel({
   enabled: boolean; boardId: string; q: string; selected: BoardElement[]; all: BoardElement[];
   /** The workspace's MCP servers Ask can use, and the page that manages them (null for guests). */
   mcpServers: string[]; mcpHref: string | null;
+  /** The chat can search the web. */
+  web?: boolean;
   onAnswer: (r: AiResults["ask"]) => void;
   /** The chat put something on the board at this point. */
   onPlaced: (at: { x: number; y: number }) => void;
@@ -84,7 +86,7 @@ export function AiPanel({
       {!enabled ? (
         <p className="p-4 text-sm text-slate-600">{trj("AI isn't set up on this server yet. An admin needs to add an Anthropic API key ({key}).", { key: <code>ANTHROPIC_API_KEY</code> })}</p>
       ) : tab === "chat" ? (
-        <AiChat boardId={boardId} q={q} selected={selected} all={all} mcpServers={mcpServers} mcpHref={mcpHref} onAnswer={onAnswer} onPlaced={onPlaced} />
+        <AiChat boardId={boardId} q={q} selected={selected} all={all} web={!!web} mcpServers={mcpServers} mcpHref={mcpHref} onAnswer={onAnswer} onPlaced={onPlaced} />
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 text-sm">
           <section className="space-y-2">

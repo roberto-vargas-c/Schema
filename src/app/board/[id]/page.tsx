@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
 import { BoardApp } from "@/components/board/BoardApp";
 import { aiEnabled } from "@/lib/ai";
+import { webResearchOn } from "@/lib/board/research";
 import { gifSearchEnabled } from "@/lib/gifSearch";
 import { boardAccessForUser, memberScope, visibleFoldersWhere } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
@@ -71,6 +72,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         members={members}
         realtimeUrl={process.env.NEXT_PUBLIC_REALTIME_URL || "ws://localhost:1234"}
         ai={aiEnabled()}
+        aiWeb={webResearchOn()}
         mcpServers={mcp.map((m) => m.name)}
         gifSearch={gifSearchEnabled()}
         sidebar={sidebar}

@@ -102,6 +102,7 @@ A collaborative online whiteboard for architecture teams, with workspaces and te
 - Chat with Claude about the board (the AI panel's Chat tab), with the tools of the workspace's MCP connections (see *MCP connections* below)
 - Turn a description into a flowchart (start/end, steps, decisions with Yes/No, documents) or a mind map
 - Results land on empty space next to your work, and Undo removes them
+- Research in the chat: Claude can search the web and read pages while it answers (Anthropic's web search and web fetch tools, at most 5 searches and 5 pages a reply), and each reply lists the pages it cited or read; "Add to board" keeps them as lines under the answer. The *Researcher* role is tuned for it (primary sources, findings in a table with a Source column, key pages as links). Web search must be on for the API key's organization in the Claude Console and is billed by Anthropic per search; set `AI_WEB_RESEARCH=off` to keep the chat to the board (`src/lib/board/research.ts`)
 - Only the text of the items you use is sent to Anthropic. Requests use `claude-opus-5-5` (change with `AI_MODEL`) with server-side fallbacks on, so if a request is declined by a model's safety filters, the API retries it on a fallback model. Each person can make `AI_REQUESTS_PER_HOUR` requests an hour (default 60)
 
 **MCP connections** (Workspace → MCP connections; Ask needs an Anthropic API key)

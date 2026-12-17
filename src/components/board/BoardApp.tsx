@@ -139,6 +139,8 @@ export type BoardAppProps = {
   realtimeUrl: string;
   /** The server has an Anthropic API key, so AI assist works. */
   ai?: boolean;
+  /** The chat in the AI panel can search the web. */
+  aiWeb?: boolean;
   /** Names of the workspace's MCP servers that Ask in AI assist can use (Workspace → MCP connections). */
   mcpServers?: string[];
   /** GIF search in the sticker picker (the server has a KLIPY key). */
@@ -3033,7 +3035,7 @@ export function BoardApp(p: BoardAppProps) {
       {aiOpen && canEdit && !presenting && (
         <AiPanel enabled={!!p.ai} boardId={p.boardId} q={q} selected={selected} all={elements}
           pdf={aiPdf && { name: aiPdf.name, busy: pdfAiBusy, onSummarize: () => void summarizePdf() }}
-          mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
+          web={!!p.aiWeb} mcpServers={p.mcpServers ?? []} mcpHref={p.workspaceId ? `/w/${p.workspaceId}/mcp` : null}
           onCluster={aiCluster} onSummary={aiSummary} onIdeas={aiIdeas} onDiagram={aiDiagram} onAnswer={aiAnswer}
           onPlaced={(at) => setCamera((cam) => ({ ...cam, x: Math.max(40, (window.innerWidth - 400) * 0.15) - at.x * cam.scale, y: 140 - at.y * cam.scale }))}
           onDeck={() => setAiDeckOpen(true)} onClose={() => setAiOpen(false)} />
