@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   X, Crosshair, Download, Upload, Trash2, Search, ChevronLeft, ChevronRight, FileText, FileImage, FileVideo, FileSpreadsheet,
-  Presentation, FileArchive, FileAudio, FileCode2, File as FileIcon, Box, DraftingCompass, Lock, Loader2, FolderOpen, Check,
+  Presentation, FileArchive, FileAudio, FileCode2, File as FileIcon, Box, DraftingCompass, Lock, Loader2, FolderOpen, Check, Pencil,
 } from "lucide-react";
 import { FOLDER_COLORS, type FolderElement, type FolderFile } from "@/lib/board/types";
-import { canPreview, extOf, folderSummary, formatBytes, isLight, kindOfFile, KIND_COLOR, shade, type FileKind } from "@/lib/board/folder";
+import { baseLength, canPreview, extOf, folderSummary, formatBytes, isLight, kindOfFile, KIND_COLOR, renamedFile, shade, type FileKind } from "@/lib/board/folder";
 import { tr } from "@/lib/i18n";
 
 const ICON: Record<FileKind, typeof FileIcon> = {
@@ -22,7 +22,7 @@ const when = (iso: string) => {
 
 /**
  * Side panel for a folder on the board: its files as tiles, to preview (pictures and videos), download one by one or all as a .zip,
- * and, for editors, to add (drop or pick), remove, rename and recolor. Downloads follow the board's rule: editors only.
+ * and, for editors, to add (drop or pick), rename and remove files, and rename and recolor the folder. Downloads follow the board's rule: editors only.
  */
 export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, onAddFiles, onDownload, onDownloadAll, onOpenPdf }: {
   el: FolderElement;
@@ -44,6 +44,8 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  /** The file being renamed and what has been typed so far. */
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const pick = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => setTitle(el.title), [el.title]);
@@ -76,6 +78,18 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
     const t = title.trim().slice(0, 80) || tr("Folder");
     if (t !== el.title) onUpdate({ title: t });
     setTitle(t);
+  };
+  // The box goes away on Enter and Esc, which can blur it too: only the first of those counts.
+  const renameDone = useRef(true);
+  const startRename = (f: FolderFile) => { renameDone.current = false; setRenaming({ id: f.id, name: f.name }); };
+  const endRename = (save: boolean) => {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    const f = renaming && files.find((x) => x.id === renaming.id);
+    setRenaming(null);
+    if (!save || !f || !renaming) return;
+    const name = renamedFile(f.name, renaming.name);
+    if (name !== f.name) onUpdate({ files: files.map((x) => (x.id === f.id ? { ...x, name } : x)) });
   };
   const color = el.fill || FOLDER_COLORS[0];
   const open = (f: FolderFile) => (canPreview(f) ? setPreview(f.id) : onOpenPdf && kindOfFile(f) === "pdf" ? onOpenPdf(f) : canEdit ? onDownload(f) : undefined);
@@ -184,6 +198,12 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
                         <Download size={14} />
                       </button>
                     )}
+                    {canEdit && (
+                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white" title={tr("Rename")} aria-label={tr("Rename {name}", { name: f.name })}
+                        onClick={() => startRename(f)}>
+                        <Pencil size={14} />
+                      </button>
+                    )}
                     {canEdit && (confirmDelete === f.id ? (
                       <button className="rounded-md bg-red-600 px-2 py-1 text-xs font-medium text-white shadow" onClick={() => {
                         onUpdate({ files: files.filter((x) => x.id !== f.id) }); setConfirmDelete(null);
@@ -194,6 +214,14 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
                       </button>
                     ))}
                   </div>
+                  {/* Renaming: a box over the name (the tile itself is a button, so it can't hold one). */}
+                  {canEdit && renaming?.id === f.id && (
+                    <input value={renaming.name} autoFocus maxLength={120} aria-label={tr("File name")}
+                      onFocus={(e) => e.currentTarget.setSelectionRange(0, baseLength(f.name))}
+                      onChange={(e) => setRenaming({ id: f.id, name: e.target.value })} onBlur={() => endRename(true)}
+                      onKeyDown={(e) => { if (e.key === "Enter") endRename(true); else if (e.key === "Escape") endRename(false); }}
+                      className="absolute bottom-[21px] left-1.5 right-1.5 rounded-md border border-brand-500 bg-white px-1 py-0.5 text-sm font-medium text-slate-800 outline-none ring-2 ring-brand-500/20" />
+                  )}
                 </li>
               );
             })}
