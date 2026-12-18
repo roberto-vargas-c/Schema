@@ -9,6 +9,7 @@ import { forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Shape, Text as KText, Label as KLabel, Tag } from "react-konva";
 import Konva from "konva";
 import { LAND_IMPACT, LAND_MS, LAND_STAGGER_MS, LAND_TOTAL_MS, landGrow, landPose, landUnits, sparkles, type LandUnit } from "@/lib/board/landing";
+import { SELECT_PULSE_MS, newlySelected, pulseUnits, selectPose } from "@/lib/board/selectPulse";
 import type { KonvaEventObject } from "konva/lib/Node";
 import { DD } from "konva/lib/DragAndDrop";
 import {
@@ -931,6 +932,53 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [landing]);
+
+  // ── Selecting ─────────────────────────────────────────────────────────────
+  // What gets selected is answered with an outline that closes onto it (see selectPulse). The outlines are plain Konva
+  // shapes on the light layer above the board, added and removed here without a render, so selecting redraws nothing of
+  // the board itself. Each one follows its item, which can be dragged while it plays.
+  const pulseGroupRef = useRef<Konva.Group>(null);
+  const pulses = useRef<{ shape: Konva.Shape; node?: Konva.Node; start: number }[]>([]);
+  const pulseAnim = useRef<Konva.Animation | null>(null);
+  const prevSelection = useRef(selection);
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
+  useEffect(() => {
+    const fresh = newlySelected(prevSelection.current, selection);
+    prevSelection.current = selection;
+    const stage = stageRef.current, group = pulseGroupRef.current;
+    if (!fresh.length || !stage || !group || !landMotionRef.current || presenting || document.hidden) return;
+    const units = pulseUnits(fresh.map((id) => byId.get(id))
+      // An item that is still landing, or being typed in, has its own motion or none.
+      .filter((e): e is BoardElement => !!e && e.type !== "connector" && e.id !== editingId && !landingIds.has(e.id))
+      .map((e) => ({ id: e.id, box: bounds(e), rotation: e.rotation })));
+    if (!units.length) return;
+    const now = performance.now();
+    for (const u of units) {
+      const shape = new Konva.Shape({ listening: false, perfectDrawEnabled: false, x: u.box.x, y: u.box.y, rotation: u.rotation,
+        w: u.box.width, h: u.box.height, p: 0, dark: darkRef.current, sceneFunc: selectPulseScene });
+      group.add(shape);
+      pulses.current.push({ shape, node: u.id ? stage.findOne(`#${u.id}`) ?? undefined : undefined, start: now + u.delay });
+    }
+    pulseAnim.current ??= new Konva.Animation(() => {
+      const t = performance.now();
+      pulses.current = pulses.current.filter((pl) => {
+        const p = (t - pl.start) / SELECT_PULSE_MS;
+        if (p >= 1) { pl.shape.destroy(); return false; }
+        if (pl.node?.getStage()) pl.shape.setAttrs({ x: pl.node.x(), y: pl.node.y(), rotation: pl.node.rotation() });
+        pl.shape.setAttr("p", p);
+        return true;
+      });
+      if (!pulses.current.length) pulseAnim.current?.stop();
+    }, group.getLayer());
+    if (!pulseAnim.current.isRunning()) pulseAnim.current.start();
+  }, [selection]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    pulseAnim.current?.stop();
+    pulseAnim.current = null;
+    pulses.current.forEach((pl) => pl.shape.destroy());
+    pulses.current = [];
+  }, []);
 
   const startEditRef = useRef<(id: string) => void>(() => {});
   const placeHereRef = useRef<() => void>(() => {});
@@ -2780,6 +2828,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               </Fragment>
             );
           }))}
+          {/* The outlines that answer a selection; its children are added in code, never by React. */}
+          <Group ref={pulseGroupRef} listening={false} />
           {selection.map((id) => {
             const el = byId.get(id);
             if (!el || el.type === "connector" || (canEdit && !el.locked)) return null;
@@ -2992,6 +3042,31 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     </div>
   );
 });
+
+/**
+ * The outline that closes onto an item as it is selected, with a faint wash of the selection color over the item (see
+ * selectPose). The shape sits at the item's corner with its rotation; sizes on screen stay the same at any zoom.
+ */
+function selectPulseScene(ctx: Konva.Context, shape: Konva.Shape) {
+  const a = shape.attrs as { w: number; h: number; p: number; dark: boolean };
+  const s = shape.getStage()?.scaleX() || 1;
+  if (!(a.p > 0) || a.p >= 1) return;
+  const pose = selectPose(a.p), pad = pose.pad / s;
+  const c = (ctx as unknown as { _context: CanvasRenderingContext2D })._context;
+  const box = (grow: number, radius: number) => {
+    c.beginPath();
+    if (typeof c.roundRect === "function") c.roundRect(-grow, -grow, a.w + grow * 2, a.h + grow * 2, radius);
+    else c.rect(-grow, -grow, a.w + grow * 2, a.h + grow * 2);
+  };
+  const color = a.dark ? "45,212,191" : "15,133,115";
+  c.save();
+  if (pose.wash > 0) { box(0, 2 / s); c.fillStyle = `rgba(${color},${pose.wash.toFixed(3)})`; c.fill(); }
+  box(pad, 2 / s + pad * 0.6);
+  c.lineWidth = pose.width / s;
+  c.strokeStyle = `rgba(${color},${pose.ring.toFixed(3)})`;
+  c.stroke();
+  c.restore();
+}
 
 /**
  * The shadow under an item that is coming down onto the board: the item's outline (a rounded box or an oval), blurred,
