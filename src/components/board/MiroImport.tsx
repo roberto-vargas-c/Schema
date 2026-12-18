@@ -102,7 +102,8 @@ export function MiroAccount({ miro, onConnected }: { miro: ReturnType<typeof use
 const SKIPPED_NAMES: Record<string, [string, string]> = {
   paint: ["drawing", "drawings"], connector: ["connector", "connectors"], mindmap_node: ["mind map node", "mind map nodes"],
   table: ["table", "tables"], table_text: ["table text", "table texts"], data_table_format: ["table", "tables"], preview: ["link preview", "link previews"],
-  doc_format: ["doc", "docs"], comment: ["comment", "comments"], kanban: ["kanban", "kanbans"], unsupported: ["other item", "other items"],
+  doc_format: ["doc", "docs"], comment: ["comment", "comments"], kanban: ["kanban", "kanbans"], usm: ["story map", "story maps"],
+  emoji: ["emoji", "emojis"], stamp: ["stamp", "stamps"], mockup: ["mockup", "mockups"], code: ["code block", "code blocks"], document: ["document", "documents"], unsupported: ["other item", "other items"],
 };
 /** "112 drawings and 5 connectors", from the import's skipped counts. */
 export function describeSkipped(skipped: Record<string, number> | undefined): string {
@@ -305,6 +306,7 @@ export function MiroDialog({ boardId, q, at, onImport, onClose }: {
       const notes = [
         tr("Imported {length} items from “{name}”.", { length: els.length, name: j.name }),
         skipped ? tr("Skipped {skipped}", { skipped }) + (j.skipped?.paint ? " " + tr("(Miro doesn't share freehand drawings with apps)") : "") + "." : "",
+        describeSkipped(j.standIns) ? tr("{v0} brought over as the closest item Schema has, empty (Miro doesn't share what's in them).", { v0: describeSkipped(j.standIns) }) : "",
         describeSkipped(j.placeholders) ? tr("{v0} kept as labelled boxes (Miro doesn't share what's in them).", { v0: describeSkipped(j.placeholders) }) : "",
         j.imageFailures ? trn(j.imageFailures, "{n} image couldn't be copied.", "{n} images couldn't be copied.") : "",
         j.documentFailures ? trn(j.documentFailures, "{n} document couldn't be copied ({firstError}).", "{n} documents couldn't be copied ({firstError}).", { firstError: docs.firstError }) : "",
