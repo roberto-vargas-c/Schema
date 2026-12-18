@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TROUBLE_MS, inTrouble, linkStep, type LinkHealth } from "../src/lib/board/callRetry";
-import { chosenDevice, deviceConstraint, deviceLists } from "../src/lib/board/callDevices";
+import { chosenDevice, deviceConstraint, deviceLists, speakerSink } from "../src/lib/board/callDevices";
 
 const link = (over: Partial<LinkHealth> = {}): LinkHealth => ({ caller: true, connected: false, answered: false, downSince: 0, actedAt: 0, tries: 0, ...over });
 
@@ -61,4 +61,22 @@ test("the saved device is shown while it is there, else the one in use, else the
 test("a chosen device is asked for exactly", () => {
   assert.deepEqual(deviceConstraint({ echoCancellation: true }, "m2"), { echoCancellation: true, deviceId: { exact: "m2" } });
   assert.deepEqual(deviceConstraint({ echoCancellation: true }, undefined), { echoCancellation: true });
+});
+
+test("a headset's microphone brings its own earphones, unless a speaker was picked", () => {
+  const d = (kind: string, deviceId: string, label: string, groupId: string) => ({ kind, deviceId, label, groupId });
+  const lists = deviceLists([
+    d("audioinput", "m1", "Microphone Array (Realtek)", "g1"), d("audioinput", "m2", "Headset (Pixel Buds Pro) (Bluetooth)", "g2"),
+    d("audiooutput", "s1", "Speakers (Realtek)", "g1"), d("audiooutput", "s2", "Headphones (Pixel Buds Pro) (Bluetooth)", "g2"), d("audiooutput", "s3", "Headset (Pixel Buds Pro) (Bluetooth)", "g2"),
+    d("audiooutput", "s4", "Monitor", "g3"),
+  ]);
+  // The call side of the headset, not its music side.
+  assert.equal(speakerSink(lists, undefined, "m2"), "s3");
+  // A built-in microphone leaves the sound on the system's speaker.
+  assert.equal(speakerSink(lists, undefined, "m1"), "");
+  assert.equal(speakerSink(lists, undefined, undefined), "");
+  // A picked speaker wins while it is there; the system's, once asked for, stays.
+  assert.equal(speakerSink(lists, "s4", "m2"), "s4");
+  assert.equal(speakerSink(lists, "gone", "m2"), "s3");
+  assert.equal(speakerSink(lists, "default", "m2"), "");
 });

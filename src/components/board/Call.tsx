@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, EllipsisVertical, Expand, Hand, Mic, MicOff, Minimize2, Maximize2, MonitorUp, MoveDiagonal2, Phone, PhoneOff, RefreshCw, Settings2, Shrink, Smile, Sparkles, SquarePlus, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
+import { Check, ChevronUp, EllipsisVertical, Expand, Hand, Mic, MicOff, Minimize2, Maximize2, MonitorUp, MoveDiagonal2, Phone, PhoneOff, RefreshCw, Settings2, Shrink, Smile, Sparkles, SquarePlus, UserPlus, Video, VideoOff, Volume2 } from "lucide-react";
 import { Avatar } from "@/components/Avatar";
 import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
@@ -9,7 +9,7 @@ import { CallEffectsPanel } from "./CallEffectsPanel";
 import { NO_FX, fxOn, fxTrack, readBackgroundImage, readFx, saveBackgroundImage, writeFx, type CallFx, type FxTrack } from "./callEffects";
 import { bubbleInfo, bubbleStartWidth, bubbleTiles, clampBubble, clampTileWidth, isBubbleDrag, type Point } from "@/lib/board/callBubble";
 import { CALL_REACTIONS, REACTION_GAP_MS, REACTION_MS, addReaction, callSlots, isCallReaction, raisedHands, type CallReaction } from "@/lib/board/callLive";
-import { NO_DEVICES, chosenDevice, deviceConstraint, deviceLists, readDevices, writeDevices, type CallDevices, type DeviceLists, type DeviceOption } from "@/lib/board/callDevices";
+import { NO_DEVICES, SYSTEM_SPEAKER, chosenDevice, deviceConstraint, deviceLists, readDevices, speakerSink, writeDevices, type CallDevices, type DeviceLists, type DeviceOption } from "@/lib/board/callDevices";
 import { inTrouble, linkStep, type LinkStep } from "@/lib/board/callRetry";
 import { OPEN_CALL, anyoneCanJoin, callCircle, callIdOf, callMembers, joinableCalls, peopleOnBoard, waitingFor, type JoinableCall } from "@/lib/board/callGroup";
 
@@ -539,7 +539,8 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
    * this device. The others in the call notice nothing but the new sound or picture.
    */
   const chooseDevice = useCallback(async (kind: keyof CallDevices, id: string) => {
-    const next = { ...pickedRef.current, [kind]: id || undefined };
+    // The system's speaker, once asked for, is kept as a choice: an empty one follows the headset in use.
+    const next = { ...pickedRef.current, [kind]: id || (kind === "speaker" ? SYSTEM_SPEAKER : undefined) };
     pickedRef.current = next; setPicked(next); writeDevices(next);
     const s = localRef.current;
     if (kind === "speaker" || !joinedRef.current || !s) return;
@@ -575,6 +576,9 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     try { return t?.getSettings().deviceId; } catch { return undefined; }
   }, []);
 
+  /** The speaker the call plays through ("" is the system's own). `local` changes with the microphone. */
+  const sink = useMemo(() => speakerSink(devices, picked.speaker, deviceInUse("mic")), [devices, picked.speaker, deviceInUse, local]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Leave cleanly when the page goes away.
   useEffect(() => {
     const bye = () => { if (joinedRef.current) leave(); };
@@ -608,7 +612,7 @@ export function useCall(boardId: string, share: string | null, signal: BoardSign
     /** Starts over with everyone I'm not connected to. */
     retry,
     /** The microphones, cameras and speakers there are, the ones picked, and the switch. */
-    devices, picked, chooseDevice, deviceInUse,
+    devices, picked, chooseDevice, deviceInUse, sink,
     /** True in a call only the people called can join. */
     chosen: !!joinedId && !anyoneCanJoin(joinedId),
     /** The background and mask on my camera. */
@@ -907,9 +911,44 @@ export function CallMenu({ call, onClose, onCard }: { call: CallApi; onClose: ()
   );
 }
 
+/** Plays two short notes through the speaker the call uses, to check that it can be heard. */
+async function testSound(sink: string): Promise<void> {
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return;
+  const ctx = new Ctx();
+  const el = new Audio() as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+  try {
+    const out = ctx.createMediaStreamDestination();
+    [[523.25, 0], [659.25, 0.28]].forEach(([hz, at]) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = hz;
+      const t = ctx.currentTime + at;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.25, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.connect(gain).connect(out);
+      osc.start(t); osc.stop(t + 0.55);
+    });
+    // Through an element, like the call's own sound, so it comes out of the same speaker.
+    el.srcObject = out.stream;
+    if (el.setSinkId) await el.setSinkId(sink).catch(() => {});
+    await el.play();
+    await new Promise((r) => setTimeout(r, 1000));
+  } catch { /* nothing to play it with */ } finally {
+    el.pause(); el.srcObject = null;
+    void ctx.close().catch(() => {});
+  }
+}
+
 /** Pick the microphone, the camera and the speaker for the call. */
 function CallDevicesPanel({ call }: { call: CallApi }) {
   const { devices, picked } = call;
+  const [testing, setTesting] = useState(false);
+  const test = () => {
+    if (testing) return;
+    setTesting(true);
+    void testSound(call.sink).finally(() => setTesting(false));
+  };
   // Not every browser can send a call's sound to another speaker (iPhones can't).
   const [canSpeaker, setCanSpeaker] = useState(false);
   useEffect(() => setCanSpeaker(typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype), []);
@@ -928,8 +967,14 @@ function CallDevicesPanel({ call }: { call: CallApi }) {
       {row("mic", tr("Microphone"), devices.mics, (n) => tr("Microphone {n}", { n }), call.deviceInUse("mic"))}
       {row("cam", tr("Camera"), devices.cams, (n) => tr("Camera {n}", { n }), call.deviceInUse("cam"))}
       {canSpeaker && devices.speakers.length > 0
-        ? row("speaker", tr("Speaker"), devices.speakers, (n) => tr("Speaker {n}", { n }))
+        ? row("speaker", tr("Speaker"), devices.speakers, (n) => tr("Speaker {n}", { n }), call.sink)
         : <p className="call-muted px-2 py-1.5 text-xs">{tr("This browser plays the call through the speaker chosen in the device's own settings.")}</p>}
+      <div className="px-2 py-1.5">
+        <button data-call-test-sound className="call-btn flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm disabled:opacity-60" disabled={testing} onClick={test}>
+          <Volume2 size={15} />{testing ? tr("Playing…") : tr("Play a test sound")}
+        </button>
+        <p className="call-muted pt-1 text-xs">{tr("If you can't hear it, pick another speaker.")}</p>
+      </div>
       <p className="call-muted px-2 pb-1 pt-0.5 text-xs">{tr("Kept for your next calls on this device.")}</p>
     </div>
   );
@@ -940,6 +985,16 @@ const BAR = "flex h-9 w-9 min-w-7 items-center justify-center rounded-full";
 const BAR_OFF = "call-btn";
 /** Switched on: sharing, or hand up. */
 const BAR_ON = "bg-sky-300 text-slate-900 hover:bg-sky-200";
+
+/** The small arrow on the microphone and camera buttons: opens their settings. */
+function DeviceCaret({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
+  return (
+    <button data-call-device-caret className={`absolute -right-1 -top-1 flex h-[18px] w-[18px] items-center justify-center rounded-full shadow ring-1 ring-black/10 ${on ? "bg-sky-300 text-slate-900" : "call-caret"}`}
+      aria-expanded={on} title={label} aria-label={label} onClick={onClick}>
+      <ChevronUp size={12} strokeWidth={2.5} />
+    </button>
+  );
+}
 
 /** The call while I'm in it: everyone's tiles and the controls. */
 export function CallDock({ call, me }: { call: CallApi; me: { name: string; color: string; avatar?: string | null } | null }) {
@@ -1049,7 +1104,7 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         }}
         onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved) expand(); }}
         onPointerCancel={() => { drag.current = null; }}>
-        {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" sink={call.picked.speaker} onBlocked={onBlocked} />)}
+        {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" sink={call.sink} onBlocked={onBlocked} />)}
         <div className="relative flex gap-1 rounded-xl shadow-2xl ring-1 ring-black/10">
           {shown.map((r) => (
             <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
@@ -1111,7 +1166,7 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         ? "fixed inset-2 z-50 rounded-2xl sm:inset-6 sm:p-3"
         : "max-w-[calc(100vw-24px)] rounded-xl sm:w-auto"}`}>
       {/* Everyone's sound, always playing, whatever is shown. */}
-      {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" sink={call.picked.speaker} onBlocked={onBlocked} />)}
+      {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" sink={call.sink} onBlocked={onBlocked} />)}
       <div className="flex items-center gap-1">
         <span className="mr-auto flex call-muted min-w-0 items-center gap-1.5 px-1 text-xs">
           <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" /><span className="whitespace-nowrap">{tr("{count} in call", { count })}</span>
@@ -1217,12 +1272,18 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
             </button>
           </div>
         )}
-        <button className={`${BAR} ${j.muted ? "bg-rose-500 text-white hover:bg-rose-400" : BAR_OFF}`} title={j.muted ? tr("Unmute") : tr("Mute")} aria-label={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
-          {j.muted ? <MicOff size={18} /> : <Mic size={18} />}
-        </button>
-        <button className={`${BAR} ${j.video ? BAR_OFF : "bg-rose-500 text-white hover:bg-rose-400"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} aria-label={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
-          {j.video ? <Video size={18} /> : <VideoOff size={18} />}
-        </button>
+        <span className="relative flex min-w-7">
+          <button className={`${BAR} ${j.muted ? "bg-rose-500 text-white hover:bg-rose-400" : BAR_OFF}`} title={j.muted ? tr("Unmute") : tr("Mute")} aria-label={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
+            {j.muted ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+          <DeviceCaret on={devs} label={tr("Microphone and speaker settings")} onClick={() => open("devs")} />
+        </span>
+        <span className="relative flex min-w-7">
+          <button className={`${BAR} ${j.video ? BAR_OFF : "bg-rose-500 text-white hover:bg-rose-400"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} aria-label={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
+            {j.video ? <Video size={18} /> : <VideoOff size={18} />}
+          </button>
+          <DeviceCaret on={devs} label={tr("Camera settings")} onClick={() => open("devs")} />
+        </span>
         {canShare && (
           <button data-call-share className={`${BAR} ${call.screen ? BAR_ON : BAR_OFF}`} aria-pressed={!!call.screen} title={call.screen ? tr("Stop sharing") : tr("Share your screen")} aria-label={call.screen ? tr("Stop sharing") : tr("Share your screen")} onClick={() => { setMenu(null); void call.toggleShare(); }}>
             <MonitorUp size={18} />
