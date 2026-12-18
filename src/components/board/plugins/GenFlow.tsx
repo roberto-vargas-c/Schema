@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Camera, Copy, Film, ImageUp, Maximize2, Plus, Sparkles, SquareArrowOutUpRight, StickyNote, SwatchBook, Trash2 } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ConnectorElement, type GenElement, type GenPicture, type ImageElement, type VideoElement } from "@/lib/board/types";
 import {
@@ -165,6 +166,37 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
     } catch (e) {
       live.current.toast(e instanceof Error ? e.message : tr("Something went wrong"));
     }
+  };
+
+  /** The node a wire pulled out of `sourceId` would plug into at board point `p`: the topmost one there that it doesn't feed yet. */
+  const nodeAt = (sourceId: string, p: { x: number; y: number }, reach = 0): GenElement | undefined => {
+    const els = live.current.elements;
+    const fed = new Set(els.filter((e): e is ConnectorElement => e.type === "connector" && (e as ConnectorElement).from?.id === sourceId).map((k) => k.to?.id));
+    return els.filter((e): e is GenElement => isGen(e) && e.id !== sourceId && !e.locked && !fed.has(e.id)
+      && p.x >= e.x - reach && p.x <= e.x + e.width + reach && p.y >= e.y - reach && p.y <= e.y + e.height + reach)
+      .sort((a, b) => b.z - a.z)[0];
+  };
+
+  /** A wire pulled out of the + button and dropped on a node: the item now goes into that node. */
+  const join = (sourceId: string, nodeId: string) => {
+    const source = find(sourceId), node = gen(nodeId);
+    if (!source || !node || source.id === node.id) return;
+    live.current.api.add([flowLink(source, node)]);
+  };
+
+  /** A wire pulled out of the + button and dropped on the board: a new node there, fed by the item. */
+  const startAt = (sourceId: string, at: { x: number; y: number }) => {
+    const source = find(sourceId);
+    if (!source) return;
+    const { min, max } = sizes();
+    const width = Math.round(Math.min(max, Math.max(min, source.type === "gen" ? source.width : Math.max(source.width, source.height))));
+    const height = genHeight(width, []);
+    const spot = freeSpot({ x: at.x, y: at.y - height / 2, width, height }, live.current.elements, width * 0.06);
+    const z = Date.now();
+    const node = makeElement("gen", spot.x, spot.y, { width, height, z }) as GenElement;
+    live.current.api.add([node, flowLink(source, node, undefined, z + 1)]);
+    live.current.reveal([source, node]);
+    live.current.select([node.id]);
   };
 
   /** A node's ports: a note for the prompt, the picture to work from, or reference pictures. */
@@ -403,7 +435,7 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
     live.current.api.updateMany([{ id, patch: { pictures, shown, height: genHeight(g.width, pictures, shown) } as Partial<BoardElement> }]);
   };
 
-  return { status, running, errors, start, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel, snipAdd, shot };
+  return { status, running, errors, start, nodeAt, join, startAt, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel, snipAdd, shot };
 }
 
 export type GenFlowApi = ReturnType<typeof useGenFlow>;
@@ -453,7 +485,49 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
       setHidden(false);
     };
   }, [id]);
+  /**
+   * A wire being pulled out of the + button, in window pixels: from the button to the pointer, or to the port of the node it
+   * is over (`over`, with the box to light up around that node).
+   */
+  const [pull, setPull] = useState<{ x0: number; y0: number; x: number; y: number; over?: { x: number; y: number; width: number; height: number } } | null>(null);
+  const pulling = useRef<{ sx: number; sy: number; ax: number; ay: number; s: number; moved: boolean; target?: string; at?: { x: number; y: number } } | null>(null);
+  /** The click that ends a pull doesn't open the fan. */
+  const pulled = useRef(false);
+  useEffect(() => { pulling.current = null; setPull(null); }, [id]);
   if (!el || hidden || !canFeed(el)) return null;
+  const pullStart = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const s = parseFloat(getComputedStyle(e.currentTarget).getPropertyValue("--cam-s")) || 1;
+    pulling.current = { sx: e.clientX, sy: e.clientY, ax: r.left + r.width / 2, ay: r.top + r.height / 2, s, moved: false };
+    pulled.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const pullMove = (e: React.PointerEvent) => {
+    const p = pulling.current;
+    if (!p) return;
+    if (!p.moved && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 6) return;
+    p.moved = true;
+    setOpen(false);
+    // The button's middle sits 32 pixels right of the item's edge; from there window pixels turn into board units.
+    const ox = el.x + el.width, oy = el.y + el.height / 2;
+    const at = { x: ox + (e.clientX - (p.ax - 32)) / p.s, y: oy + (e.clientY - p.ay) / p.s };
+    const target = flow.nodeAt(el.id, at, 12 / p.s);
+    p.target = target?.id; p.at = at;
+    const win = (x: number, y: number) => ({ x: p.ax - 32 + (x - ox) * p.s, y: p.ay + (y - oy) * p.s });
+    const port = target ? win(target.x, target.y + target.height / 2) : { x: e.clientX, y: e.clientY };
+    setPull({ x0: p.ax, y0: p.ay, ...port, over: target && { ...win(target.x, target.y), width: target.width * p.s, height: target.height * p.s } });
+  };
+  const pullEnd = (e: React.PointerEvent, drop: boolean) => {
+    const p = pulling.current;
+    pulling.current = null;
+    setPull(null);
+    if (!p?.moved) return;
+    pulled.current = true;
+    if (!drop) return;
+    if (p.target) flow.join(el.id, p.target);
+    else if (p.at && Math.hypot(e.clientX - p.ax, e.clientY - p.ay) > 48) flow.startAt(el.id, p.at);
+  };
   const node = isGen(el) ? el : null;
   const cy = el.y + el.height / 2;
   const L = node ? genLayout(node) : null;
@@ -493,11 +567,14 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
           style={{ ...worldToScreenStyle(el.x + L.button.x, el.y + L.button.y), width: cam(L.button.width), height: cam(L.button.height) }} />
       )}
       {/* The + button and the branch of choices it opens */}
-      <button data-testid="node-plus" title={tr("Add an AI image after this")} aria-label={tr("Add an AI image after this")} aria-expanded={open} onClick={() => setOpen(!open)}
-        className="pointer-events-auto absolute flex h-8 w-8 items-center justify-center rounded-lg bg-brand-600 text-white shadow-md transition hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-100"
+      <button data-testid="node-plus" title={tr("Add an AI image after this, or drag onto one to join it")} aria-label={tr("Add an AI image after this")} aria-expanded={open}
+        onClick={() => { if (pulled.current) { pulled.current = false; return; } setOpen(!open); }}
+        onPointerDown={pullStart} onPointerMove={pullMove} onPointerUp={(e) => pullEnd(e, true)} onPointerCancel={(e) => pullEnd(e, false)}
+        className="pointer-events-auto absolute flex h-8 w-8 touch-none items-center justify-center rounded-lg bg-brand-600 text-white shadow-md transition hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-100"
         style={worldToScreenStyle(el.x + el.width, cy, 16, -16)}>
         <Plus size={18} className={`transition-transform ${open ? "rotate-45" : ""}`} />
       </button>
+      {pull && createPortal(<PulledWire {...pull} />, document.body)}
       {open && (
         <div className="absolute h-0 w-0" style={worldToScreenStyle(el.x + el.width, cy, 48, 0)}>
           <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1" aria-hidden>
@@ -514,6 +591,20 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
         </div>
       )}
     </div>
+  );
+}
+
+/** The wire being pulled out of a + button, over everything: dashed while it is in the air, solid with a lit node once it would plug in. */
+function PulledWire({ x0, y0, x, y, over }: { x0: number; y0: number; x: number; y: number; over?: Box }) {
+  const k = Math.max(40, Math.abs(x - x0) * 0.5);
+  return (
+    <svg data-testid="pulled-wire" className="pointer-events-none fixed inset-0 z-[70] h-full w-full" aria-hidden>
+      {over && <rect x={over.x - 4} y={over.y - 4} width={over.width + 8} height={over.height + 8} rx={14} fill="rgba(20,163,139,0.08)" stroke={FLOW_LINE} strokeWidth={2.5} />}
+      <path d={`M${x0},${y0} C${x0 + k},${y0} ${x - k},${y} ${x},${y}`} fill="none" stroke={FLOW_LINE} strokeOpacity={0.2} strokeWidth={8} strokeLinecap="round" />
+      <path d={`M${x0},${y0} C${x0 + k},${y0} ${x - k},${y} ${x},${y}`} fill="none" stroke={FLOW_LINE} strokeWidth={2.5} strokeLinecap="round" strokeDasharray={over ? undefined : "7 6"} />
+      <circle cx={x} cy={y} r={over ? 7 : 5} fill="#ffffff" stroke={FLOW_LINE} strokeWidth={2.5} />
+      {over && <circle cx={x} cy={y} r={3} fill={FLOW_LINE} />}
+    </svg>
   );
 }
 

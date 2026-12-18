@@ -84,7 +84,7 @@ function Chip({ hex, onCopy, onRemove, small, accent }: { hex: string; onCopy: (
 type Tab = "colors" | "materials" | "objects";
 
 /**
- * Color swatches plug-in, in three tabs. Colors: the dominant colors of a picture on the board, an eyedropper that picks
+ * Color swatches, in three tabs (opened from a selected picture's bar; it was a plug-in once and keeps a plug-in's panel). Colors: the dominant colors of a picture on the board, an eyedropper that picks
  * colors from anywhere on the board, and swatches (paint chips that show their HEX and RGB) placed from either; picked colors
  * also show in the board's color pickers as "Board colors". Materials and Objects: what an AI sees in the picture, as texture
  * swatches for the material board and as cutouts of its furniture (see PictureFinds).

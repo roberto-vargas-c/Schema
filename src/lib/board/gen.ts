@@ -89,11 +89,18 @@ export type GenInput = { el: BoardElement; via: ConnectorElement; use: "image" |
  */
 export function genInputs(g: GenElement, elements: BoardElement[]) {
   const byId = new Map(elements.map((e) => [e.id, e]));
+  return inputsFrom(g, elements.filter((e): e is ConnectorElement => e.type === "connector"), byId);
+}
+
+/** The item a connector brings from and the item it goes into: along its arrow (or, with no arrow heads, from its start). */
+const wireEnds = (k: ConnectorElement) => (k.arrowStart && !k.arrowEnd ? [k.to?.id, k.from?.id] : [k.from?.id, k.to?.id]);
+
+function inputsFrom(g: GenElement, connectors: ConnectorElement[], byId: Map<string, BoardElement>) {
   const found: { el: BoardElement; via: ConnectorElement; kind: "picture" | "video" | "words" }[] = [];
   const seen = new Set<string>();
-  const links = elements.filter((e): e is ConnectorElement => e.type === "connector").sort((a, b) => a.z - b.z);
+  const links = connectors.slice().sort((a, b) => a.z - b.z);
   for (const k of links) {
-    const [src, dst] = k.arrowStart && !k.arrowEnd ? [k.to?.id, k.from?.id] : [k.from?.id, k.to?.id];
+    const [src, dst] = wireEnds(k);
     if (!src || dst !== g.id || src === g.id || seen.has(src)) continue;
     const el = byId.get(src), kind = feedKind(el);
     if (!el || !kind) continue;
@@ -109,6 +116,63 @@ export function genInputs(g: GenElement, elements: BoardElement[]) {
     references: inputs.filter((i) => i.use === "reference").map((i) => i.el),
     notes: inputs.filter((i) => i.use === "words").map((i) => (i.el.type === "embed" ? (i.el as EmbedElement).title ?? "" : wordsOf(i.el))).filter(Boolean),
   };
+}
+
+/** What a line into a node brings: the picture to work from, a reference, words, or nothing yet (an empty note, say). */
+export type WireFeed = "image" | "reference" | "words" | "empty";
+/**
+ * A wire: the node it goes into, what it brings, and its place among the node's wires (`of` of them) counted from the top
+ * (`row`) and from the left (`col`) by where they come from, so they plug in side by side and don't cross on the way.
+ */
+export type FlowWire = { node: GenElement; feed: WireFeed; row: number; col: number; of: number };
+
+/**
+ * The lines that go into AI image nodes, by connector id: each joins an item to a node, pointing at the node. They are drawn
+ * as wires (see FlowWire) showing what they bring. Empty on a board with no node.
+ */
+export function flowWires(elements: BoardElement[]): Map<string, FlowWire> {
+  const wires = new Map<string, FlowWire>();
+  if (!elements.some((e) => e.type === "gen")) return wires;
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const into = new Map<string, ConnectorElement[]>();
+  for (const e of elements) {
+    if (e.type !== "connector") continue;
+    const k = e as ConnectorElement;
+    const [src, dst] = wireEnds(k);
+    const node = dst ? byId.get(dst) : undefined;
+    if (!isGen(node) || !src || src === dst || !byId.has(src)) continue;
+    wires.set(k.id, { node, feed: "empty", row: 0, col: 0, of: 1 });
+    into.set(node.id, [...(into.get(node.id) ?? []), k]);
+  }
+  for (const [id, links] of into) {
+    for (const i of inputsFrom(byId.get(id) as GenElement, links, byId).inputs) wires.get(i.via.id)!.feed = i.use;
+    const source = (k: ConnectorElement) => byId.get(wireEnds(k)[0]!)!;
+    const ranked = (at: (e: BoardElement) => number) => links.slice().sort((a, b) => at(source(a)) - at(source(b)) || a.z - b.z);
+    ranked((e) => e.y + e.height / 2).forEach((k, i) => Object.assign(wires.get(k.id)!, { row: i, of: links.length }));
+    ranked((e) => e.x + e.width / 2).forEach((k, i) => { wires.get(k.id)!.col = i; });
+  }
+  return wires;
+}
+
+/**
+ * A wire's curve with its end moved to its own place on the node's side: wires into one node plug in side by side, spread
+ * around the middle of the side they arrive at. `points` are the eight numbers of the curve as routed to that middle.
+ */
+export function pluggedIn(points: number[], wire: FlowWire): number[] {
+  if (wire.of < 2 || points.length < 8) return points;
+  const across = Math.abs(points[4] - points[6]) >= Math.abs(points[5] - points[7]); // arrives from the left or the right
+  const side = across ? wire.node.height : wire.node.width;
+  const step = Math.min((26 * wire.node.width) / GEN_WIDTH, (side * 0.6) / (wire.of - 1));
+  const d = ((across ? wire.row : wire.col) - (wire.of - 1) / 2) * step;
+  const p = points.slice();
+  if (across) { p[5] += d; p[7] += d; } else { p[4] += d; p[6] += d; }
+  return p;
+}
+
+/** Whether a connector between these two items is a wire into an AI image node (it is then always drawn as a smooth curve). */
+export function isFlowWire(c: ConnectorElement, from: BoardElement | undefined, to: BoardElement | undefined): boolean {
+  if (!from || !to || from.id === to.id) return false;
+  return (c.arrowStart && !c.arrowEnd ? from : to).type === "gen";
 }
 
 /** The whole prompt of a node: the notes joined to it, then its own words. */
@@ -129,10 +193,10 @@ export function freeSpot(box: Box, elements: BoardElement[], margin: number): Bo
   return at;
 }
 
-/** A line of a flow: an angled arrow in the brand color, from the right side of what goes in to the left side of the node it goes into. */
+/** A line of a flow: a curved wire in the brand color, from the right side of what goes in to the left side of the node it goes into. */
 export function flowLink(from: BoardElement, to: BoardElement, feeds?: "image" | "reference", z = Date.now()): ConnectorElement {
   return Object.assign(makeElement("connector", 0, 0, { z }) as ConnectorElement, {
-    width: 0, height: 0, stroke: FLOW_LINE, weight: 2, arrowEnd: true, arrowStart: false, style: "elbow" as const,
+    width: 0, height: 0, stroke: FLOW_LINE, weight: 2, arrowEnd: true, arrowStart: false, style: "curved" as const,
     from: { id: from.id, side: "r" as const, x: from.x + from.width, y: from.y + from.height / 2 },
     to: { id: to.id, side: "l" as const, x: to.x, y: to.y + to.height / 2 },
     ...(feeds && { meta: { feeds } }),

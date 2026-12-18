@@ -17,6 +17,10 @@ export type AppStatus = {
   connected: boolean;
   /** The connected account, when there is one to name. */
   detail: string | null;
+  /** Where this app's Connect button goes, when it connects from here by signing in (and this server is set up for it). */
+  connectHref?: string;
+  /** What to say when a Connect just sent the person back without a connection. */
+  connectError?: string;
 };
 
 const APP_ICONS: Record<AppStatus["id"], LucideIcon> = { keystone: Box, magnific: Sparkles, miro: Network, tmdb: Clapperboard };
@@ -139,8 +143,12 @@ export function PluginMarketplace({ wid, canManage, added: initialAdded, apps }:
                     {a.connected
                       ? <span className="flex min-w-0 items-center gap-1 text-emerald-700"><Check size={15} className="shrink-0" /><span className="truncate">{tr("Connected")}{a.detail ? ` · ${a.detail}` : ""}</span></span>
                       : <span className="text-slate-500">{tr("Not connected")}</span>}
-                    <Link href={`/w/${wid}/profile`} className="shrink-0 text-xs text-brand-700 hover:underline">{tr("Your connections")}</Link>
+                    {!a.connected && a.connectHref
+                      // a plain link: the route redirects to the app's own sign-in page and comes back here
+                      ? <a href={a.connectHref} className="btn-primary shrink-0 px-2.5 py-1 text-sm">{tr("Connect to {name}", { name: a.name })}</a>
+                      : <Link href={`/w/${wid}/profile`} className="shrink-0 text-xs text-brand-700 hover:underline">{tr("Your connections")}</Link>}
                   </div>
+                  {!a.connected && a.connectError && <p className="text-xs text-rose-600" role="alert">{a.connectError}</p>}
                 </li>
               );
             })}

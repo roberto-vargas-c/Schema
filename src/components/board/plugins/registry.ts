@@ -1,7 +1,7 @@
-import { Clapperboard, ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Pipette, Sparkles, type LucideIcon } from "lucide-react";
+import { Box, Clapperboard, ClipboardList, Layers, LayoutGrid, Library, MapPinned, Network, Palette, Sparkles, type LucideIcon } from "lucide-react";
 
 /** The board's plug-ins: tools for architects that open in a panel of their own from the Plug-ins button. */
-export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render" | "movies" | "swatches";
+export type PluginId = "bubbles" | "rooms" | "trace" | "site" | "materials" | "crit" | "precedents" | "render" | "movies" | "keystone";
 
 /** The shelves of the plug-in marketplace, in the order they are shown. */
 export type PluginCategory = "program" | "drawing" | "site" | "materials" | "review" | "visualize" | "media";
@@ -54,6 +54,17 @@ export const PLUGINS: PluginInfo[] = [
     ],
   },
   {
+    id: "keystone", name: "Keystone", icon: Box, category: "program", learnMore: "/extensions",
+    description: "Bring a Keystone project onto the board: its live 3D model with the parts you choose, its room program as tables, and its boards.",
+    points: [
+      "Pick any project of your Keystone account",
+      "The live 3D model with or without structure, facade, landscape and surroundings",
+      "The room program and its areas by group as board tables",
+      "A shortcut to send the project's boards and views here",
+    ],
+    needs: "Your own Keystone account",
+  },
+  {
     id: "rooms", name: "Room schedule", icon: ClipboardList, category: "program", learnMore: "/extensions#room-schedule",
     description: "Name measured rooms and keep a schedule of their areas, checked against the program.",
     points: [
@@ -88,17 +99,6 @@ export const PLUGINS: PluginInfo[] = [
       "A textured starter library: wood, stone, brick, metal, glass…",
       "Codes M01, M02… on every swatch",
       "A finishes schedule with how often each is used",
-    ],
-  },
-  {
-    id: "swatches", name: "Color swatches", icon: Pipette, category: "materials", learnMore: "/extensions#color-swatches",
-    description: "Pull a palette from any picture, pick colors anywhere on the board with an eyedropper, and add them as swatches with HEX and RGB. With AI, pull a picture's materials out as texture swatches and cut out its furniture.",
-    points: [
-      "The 5 to 8 main colors of a photo, render or sample, as a strip under it",
-      "An eyedropper for anything on the board, with a magnifier on phones",
-      "Every swatch shows its HEX and RGB; tap to copy",
-      "Picked colors join the color menus as board colors",
-      "A picture's materials as texture swatches, and its furniture as cutouts",
     ],
   },
   {

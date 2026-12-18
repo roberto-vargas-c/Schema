@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { tr } from "@/lib/i18n";
 
 export type KeystoneProject = { id: string; name: string; city: string | null };
-type State = { configured: boolean; connected: boolean; account?: { name: string | null }; projects: KeystoneProject[]; error?: string };
+type State = { configured: boolean; connected: boolean; account?: { name: string | null }; projects: KeystoneProject[]; error?: string; url?: string | null };
 
 /** The person's Keystone projects and Connect Keystone (in a popup, as in the embed dialog). null while loading. */
 export function useKeystoneProjects() {

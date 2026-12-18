@@ -95,10 +95,13 @@ export function inPeriod(c: Pick<CalendarElement, "view" | "start" | "weekStart"
   return d.slice(0, 7) === c.start.slice(0, 7);
 }
 
-/** Heights (board units) of the title band and the weekday names row, for a calendar this wide. */
+/**
+ * Heights (board units) of the title band and the weekday names row. They grow and shrink with the calendar, so its words
+ * stay in proportion however large it is drawn (a very wide, short calendar goes by its height, so the days keep their room).
+ */
 export function bands(c: Pick<CalendarElement, "width" | "height">) {
-  const head = Math.max(36, Math.min(84, c.width * 0.05));
-  const names = Math.max(20, Math.min(36, c.width * 0.024));
+  const head = Math.max(36, Math.min(c.width * 0.05, c.height * 0.11));
+  const names = Math.max(20, Math.min(c.width * 0.024, c.height * 0.0525));
   return { head, names };
 }
 
@@ -122,11 +125,15 @@ export function dayAt(c: CalendarElement, pt: { x: number; y: number }): Cell | 
   return null;
 }
 
-/** Room at the top of each day for its number. */
-export const dayNumberBand = (cell: { width: number; height: number }) => Math.max(18, Math.min(30, cell.height * 0.2, cell.width * 0.16));
+/** Room at the top of each day for its number: in proportion to the day (30 on a new calendar's 200-wide days). */
+export const dayNumberBand = (cell: { width: number; height: number }) => Math.max(18, Math.min(cell.height * 0.2, cell.width * 0.15));
+/** The size of a day's number. */
+export const dayNumberSize = (cell: { width: number; height: number }) => Math.max(11, dayNumberBand(cell) * 0.62);
+/** The height of a chip (a task card due, a Google event) listed on a day; its words are 0.6 of it. */
+export const dayChipHeight = (cell: { width: number; height: number }) => Math.max(14, dayNumberBand(cell) * 0.73);
 /** Room inside a day for items, relative to the day's corner. */
 export function dayInner(cell: Cell) {
-  const p = Math.max(4, Math.min(8, cell.width * 0.04)), top = dayNumberBand(cell);
+  const p = Math.max(4, cell.width * 0.04), top = dayNumberBand(cell);
   return { x: cell.x + p, y: cell.y + top, width: cell.width - p * 2, height: cell.height - top - p };
 }
 

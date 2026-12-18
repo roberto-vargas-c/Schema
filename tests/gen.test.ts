@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeElement, type BoardElement, type ConnectorElement, type GenElement, type ImageElement } from "../src/lib/board/types";
-import { canFeed, flowLink, freeSpot, genBusy, genHeight, genInputs, genLayout, genPrompt, nodeAfter, shownPicture, spotBefore } from "../src/lib/board/gen";
+import { connectorPath, connectorTarget } from "../src/components/board/geometry";
+import { flowWires, isFlowWire, pluggedIn, canFeed, flowLink, freeSpot, genBusy, genHeight, genInputs, genLayout, genPrompt, nodeAfter, shownPicture, spotBefore } from "../src/lib/board/gen";
 
 const picture = (x: number, y: number, src = "/api/assets/a") => Object.assign(makeElement("image", x, y, { width: 300, height: 200 }), { src }) as ImageElement;
 const note = (text: string, x = 0, y = 0) => makeElement("sticky", x, y, { text });
@@ -91,4 +92,47 @@ test("a run that never ended stops showing after a while", () => {
   const g = node(0, 0, { busy: { by: "Ana", at: 1000 } });
   assert.equal(genBusy(g, 60_000), true);
   assert.equal(genBusy(g, 1000 + 5 * 60_000), false);
+});
+
+test("lines into a node are wires that say what they bring", () => {
+  const g = makeElement("gen", 600, 0) as GenElement;
+  const a = picture(0, 0), b = picture(0, 900);
+  const n = makeElement("sticky", 0, 300, { text: "a timber pavilion" });
+  const blank = makeElement("sticky", 0, 600);
+  const out = makeElement("sticky", 1200, 0, { text: "after" });
+  const links = [flowLink(a, g, undefined, 1), flowLink(b, g, undefined, 2), flowLink(n, g, undefined, 3), flowLink(blank, g, undefined, 4)];
+  const away = flowLink(g, out, undefined, 5); // leaves the node: an ordinary connector
+  const loose = Object.assign(flowLink(a, g, undefined, 6), { from: { x: 0, y: 0 } }) as ConnectorElement; // starts on nothing
+  const wires = flowWires([g, a, b, n, blank, out, ...links, away, loose]);
+  assert.deepEqual(links.map((k) => wires.get(k.id)?.feed), ["image", "reference", "words", "empty"]);
+  assert.equal(wires.get(links[0].id)?.node.id, g.id);
+  assert.equal(wires.has(away.id), false);
+  assert.equal(wires.has(loose.id), false);
+  assert.equal(flowWires([a, n, flowLink(a, n)]).size, 0);
+});
+
+test("a wire into a node is a smooth curve whatever style it was drawn with, and a node takes a line dropped anywhere on it", () => {
+  const g = makeElement("gen", 600, 0, { width: 360, height: 300 }) as GenElement;
+  const a = picture(0, 0);
+  const byId = new Map<string, BoardElement>([[g.id, g], [a.id, a]]);
+  const elbow = Object.assign(flowLink(a, g), { style: "elbow" as const });
+  assert.equal(connectorPath(elbow, byId).bezier, true);
+  assert.equal(connectorPath(Object.assign(flowLink(g, a), { style: "elbow" as const }), byId).bezier, false);
+  assert.equal(isFlowWire(Object.assign(flowLink(g, a), { arrowStart: true, arrowEnd: false }), g, a), true);
+  assert.equal(connectorTarget([a, g], { x: 780, y: 150 }, 1).id, g.id);
+  assert.equal(connectorTarget([a, g], { x: a.x + a.width / 2, y: a.y + a.height / 2 }, 1).id, undefined);
+});
+
+test("wires into one node plug in side by side, in the order they come from", () => {
+  const g = makeElement("gen", 600, 0, { width: 360, height: 300 }) as GenElement;
+  const top = picture(0, 0), mid = picture(0, 400), low = picture(0, 800);
+  const links = [flowLink(low, g, undefined, 1), flowLink(top, g, undefined, 2), flowLink(mid, g, undefined, 3)];
+  const els = [g, top, mid, low, ...links];
+  const wires = flowWires(els), byId = new Map(els.map((e) => [e.id, e]));
+  const ends = links.map((k) => pluggedIn(connectorPath(k, byId).points, wires.get(k.id)!)[7]);
+  assert.ok(ends[1] < ends[2] && ends[2] < ends[0]);
+  assert.equal(ends[2], g.y + g.height / 2);
+  const one = flowLink(top, g);
+  const pts = connectorPath(one, byId).points;
+  assert.deepEqual(pluggedIn(pts, flowWires([g, top, one]).get(one.id)!), pts);
 });
