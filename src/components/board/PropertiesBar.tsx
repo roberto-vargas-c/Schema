@@ -10,7 +10,7 @@ import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCell
 import { TableStyleThumb } from "./TableStyleThumb";
 import { useDarkMode } from "@/components/ThemeToggle";
 import { changeTracks, applyTableStyle, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, tableDesign, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
-import { FONTS, fontFamily, STYLED_TEXT_TYPES, VALIGN_TYPES, textAlignOf, textValignOf, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
+import { FONTS, fontFamily, STYLED_TEXT_TYPES, takesTextColor, textColorOf, textColorPatch, VALIGN_TYPES, textAlignOf, textValignOf, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
 import { copyText, useBoardColors } from "./boardColors";
 import { hexText, rgbOf, rgbText, swatchPatch } from "@/lib/board/palette";
@@ -61,7 +61,7 @@ export function PropertiesBar({
   /** A calendar is selected: step through months or weeks, go back to today, switch view, open its agenda. */
   calendar?: { view: "month" | "week"; label: string; showsToday: boolean; step: (dir: number) => void; goToday: () => void; setView: (v: "month" | "week") => void; onOpen: () => void };
 }) {
-  const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | null>(null);
+  const [wheelFor, setWheelFor] = useState<"fill" | "stroke" | "text" | null>(null);
   const boardColors = useBoardColors(all);
   const [copied, setCopied] = useState<string | null>(null);
   const dark = useDarkMode();
@@ -239,6 +239,14 @@ export function PropertiesBar({
     );
   };
   const STROKES = ["#111827", "#dc2626", "#0f8573", "#2563eb", "#db2777", "#ea580c"];
+  // Text color: for every selected item that has words of its own. A text's color is its line color, so a selection of
+  // only texts keeps the one row it always had.
+  const inked = only("text") ? [] : selected.filter(takesTextColor);
+  const TEXT_COLORS = ["#111827", "#ffffff", "#64748b", ...STROKES.slice(1)];
+  const ink0 = inked[0] ? textColorOf(inked[0]) : undefined;
+  // A text always has a color; "automatic" is marked only when nothing selected was given one.
+  const inkAuto = inked.every((e) => e.type !== "text" && !e.textColor);
+  const setInk = (c: string | undefined) => api.updateMany(inked.map((e) => ({ id: e.id, patch: textColorPatch(e, c) as Partial<BoardElement> })));
   const images = selected.filter((s): s is ImageElement => s.type === "image");
   const croppableVideo = selected.length === 1 && selected[0].type === "video" ? (selected[0] as VideoElement) : null;
   // Align / distribute: works on the selection's bounding box; connectors follow their ends.
@@ -331,12 +339,23 @@ export function PropertiesBar({
           {sep}
         </>
       )}
-      {(showFill || showStroke || !only("connector")) && (
+      {(showFill || showStroke || inked.length > 0 || !only("connector")) && (
         <Drop id="color" open={open} setOpen={setOpen} title={tr("Color and transparency")}
           trigger={<span className="relative block h-5 w-5 rounded-full border border-slate-300" style={{ background: showFill ? first.fill : "transparent", boxShadow: showStroke ? `inset 0 0 0 3px ${first.stroke}` : undefined }} />}>
           <div className="w-64 space-y-1 p-1">
             {showFill && (<>{label(tr("Fill"))}<div className="flex flex-wrap items-center gap-1.5 px-2">{fillColors.map((c) => sw(c, first.fill === c, () => setAll({ fill: c })))}{custom("fill", fillColors)}</div></>)}
             {showStroke && (<>{label(only("text") ? tr("Text color") : tr("Line color"))}<div className="flex flex-wrap items-center gap-1.5 px-2">{STROKES.map((c) => sw(c, first.stroke === c, () => setAll({ stroke: c })))}{custom("stroke", STROKES)}</div></>)}
+            {inked.length > 0 && (<>{label(tr("Text color"))}
+              <div className="flex flex-wrap items-center gap-1.5 px-2" data-testid="text-colors">
+                <button title={tr("Automatic text color")} aria-label={tr("Automatic text color")} onClick={() => setInk(undefined)}
+                  className={`relative h-6 w-6 overflow-hidden rounded-full border bg-white ${inkAuto ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}>
+                  <span className="absolute left-1/2 top-[-2px] h-[28px] w-[1.5px] -translate-x-1/2 rotate-45 bg-red-500" />
+                </button>
+                {TEXT_COLORS.map((c) => sw(c, !inkAuto && ink0 === c, () => setInk(c)))}
+                <button title={tr("More colors")} onClick={() => setWheelFor((w) => (w === "text" ? null : "text"))}
+                  className={`h-6 w-6 rounded-full border ${(!inkAuto && !!ink0 && !TEXT_COLORS.includes(ink0)) || wheelFor === "text" ? "ring-2 ring-brand-500 ring-offset-1" : "border-slate-300"}`}
+                  style={{ background: !inkAuto && ink0 && ink0.startsWith("#") && !TEXT_COLORS.includes(ink0) ? ink0 : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }} />
+              </div></>)}
             {boardColors.length > 0 && (showFill || showStroke) && (<>{label(tr("Board colors"))}
               <div className="flex flex-wrap items-center gap-1.5 px-2">
                 {boardColors.map((c) => (
@@ -346,7 +365,9 @@ export function PropertiesBar({
                     style={{ background: c }} />
                 ))}
               </div></>)}
-            {wheelFor && <div className="px-2 pt-2"><ColorWheel value={first[wheelFor].startsWith("#") ? first[wheelFor] : "#111827"} onChange={(c) => setAll({ [wheelFor]: c })} /></div>}
+            {wheelFor === "text"
+              ? inked.length > 0 && <div className="px-2 pt-2"><ColorWheel value={ink0?.startsWith("#") ? ink0 : "#111827"} onChange={setInk} /></div>
+              : wheelFor && <div className="px-2 pt-2"><ColorWheel value={first[wheelFor].startsWith("#") ? first[wheelFor] : "#111827"} onChange={(c) => setAll({ [wheelFor]: c })} /></div>}
             {drawingsOnly && thickness(true)}
             {!only("connector") && (<>{label(tr("Transparency"))}
               <label className="flex items-center gap-2 px-2 pb-1 text-xs text-slate-500">
