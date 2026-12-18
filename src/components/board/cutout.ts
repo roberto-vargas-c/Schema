@@ -4,8 +4,8 @@ import { cropAround, hintsFor, maskUsable, shapeMask, type FoundObject } from "@
 
 /**
  * Cutting objects out of pictures, in this browser: no picture is sent anywhere for it and it costs nothing. The model
- * (MediaPipe's interactive segmenter) runs in a worker, public/mediapipe/cutout-worker.js, which downloads it (29 MB, once;
- * the browser keeps it) the first time something is cut out.
+ * (MediaPipe's interactive segmenter) runs in workers, public/mediapipe/cutout-worker.js, a few at a time (see cutLanes); the
+ * model is downloaded (29 MB, once; the browser keeps it) the first time something is cut out.
  */
 
 /** Longest side, in pixels, of what the model looks at; it works at a fixed size inside, so more only costs memory. */
@@ -14,27 +14,74 @@ const MODEL_SIDE = 1024;
 const CUTOUT_SIDE = 1600;
 
 type Answer = { id: number; mask?: Float32Array; width?: number; height?: number; error?: string };
-let worker: Worker | null = null;
+type Job = { bitmap: ImageBitmap; hints: ReturnType<typeof hintsFor>; done: (a: Answer) => void };
+/** A worker of the pool and the job it is on; each holds its own copy of the model and cuts one object at a time. */
+type Lane = { worker: Worker; job: Job | null };
+
+/**
+ * How many objects are cut out at the same time: one object takes a processor core for some seconds whatever its size, so
+ * several workers are what makes a picture full of objects quick. One core is left for the board, and devices short on memory
+ * (each worker holds the model) get two at most.
+ */
+export function cutLanes() {
+  if (typeof navigator === "undefined") return 1;
+  const cores = navigator.hardwareConcurrency || 2;
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+  return Math.max(1, Math.min(memory <= 4 ? 2 : 4, cores - 1));
+}
+
+const lanes: Lane[] = [];
+const queue: Job[] = [];
+/** True once the model is downloaded and kept by the browser, so every worker can load it without downloading it again. */
+let warm = false;
+let warming = false;
+/** Downloads the model's parts here, once, before any worker starts: started together they would each download all of it. */
+function warmUp() {
+  if (warm || warming) return;
+  warming = true;
+  Promise.all([0, 1].map((i) => fetch(`/mediapipe/interactive_segmentation.task.${i}`).then((r) => r.arrayBuffer())))
+    .catch(() => { /* the workers say what is wrong when they ask for it themselves */ })
+    .finally(() => { warm = true; warming = false; pump(); });
+}
 let nextId = 1;
-const waiting = new Map<number, (a: Answer) => void>();
+
+function drop(lane: Lane, error: string) {
+  const i = lanes.indexOf(lane);
+  if (i >= 0) lanes.splice(i, 1);
+  lane.worker.terminate();
+  lane.job?.done({ id: 0, error });
+  lane.job = null;
+  pump();
+}
+
+function newLane(): Lane {
+  const lane: Lane = { worker: new Worker("/mediapipe/cutout-worker.js"), job: null };
+  lane.worker.onmessage = (ev: MessageEvent<Answer>) => {
+    const job = lane.job;
+    lane.job = null;
+    job?.done(ev.data);
+    pump();
+  };
+  // the worker could not start or died: its job hears, and the next cutout starts a new one
+  lane.worker.onerror = () => drop(lane, "worker");
+  lanes.push(lane);
+  return lane;
+}
+
+/** Hands waiting jobs to idle workers, starting workers up to cutLanes() once the model is downloaded. */
+function pump() {
+  if (!warm) return warmUp();
+  while (queue.length) {
+    const lane = lanes.find((l) => !l.job) ?? (lanes.length < cutLanes() ? newLane() : null);
+    if (!lane) return;
+    const job = queue.shift()!;
+    lane.job = job;
+    lane.worker.postMessage({ id: nextId++, bitmap: job.bitmap, ...job.hints }, [job.bitmap]);
+  }
+}
 
 function ask(bitmap: ImageBitmap, hints: ReturnType<typeof hintsFor>): Promise<Answer> {
-  if (!worker) {
-    worker = new Worker("/mediapipe/cutout-worker.js");
-    worker.onmessage = (ev: MessageEvent<Answer>) => { waiting.get(ev.data.id)?.(ev.data); waiting.delete(ev.data.id); };
-    worker.onerror = () => {
-      // the worker could not start or died: everyone waiting hears, and the next cutout starts a new one
-      for (const done of waiting.values()) done({ id: 0, error: "worker" });
-      waiting.clear();
-      worker?.terminate();
-      worker = null;
-    };
-  }
-  const id = nextId++;
-  return new Promise((resolve) => {
-    waiting.set(id, resolve);
-    worker!.postMessage({ id, bitmap, ...hints }, [bitmap]);
-  });
+  return new Promise((done) => { queue.push({ bitmap, hints, done }); pump(); });
 }
 
 export type Cutout = {
