@@ -19,6 +19,8 @@ const fields = z.object({
   count: z.coerce.number().int().min(1).max(4).default(1),
   aspect: z.string().regex(/^\d{1,2}:\d{1,2}$/).default("1:1"),
   model: z.enum(RENDER_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
+  /** "1" when the last reference picture is a sheet of several (more references than the model reads at a time). */
+  sheet: z.literal("1").optional(),
 });
 
 /**
@@ -58,7 +60,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const parsed = fields.safeParse(Object.fromEntries(["action", "prompt", "style", "fidelity", "count", "aspect", "model"].flatMap((k) => {
+  const parsed = fields.safeParse(Object.fromEntries(["action", "prompt", "style", "fidelity", "count", "aspect", "model", "sheet"].flatMap((k) => {
     const v = form.get(k);
     return typeof v === "string" && v !== "" ? [[k, v]] : [];
   })));
@@ -100,7 +102,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       : f.action === "edit" ? await repaint({ image: image!, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count, model }, creds)
       : await render({
         image, references: f.action === "render" ? references : [], aspect: f.aspect, count: f.count,
-        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary", model,
+        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary", model, sheet: !!f.sheet && references.length > 0,
       }, creds);
     const each = costOf(creds.provider, kind, withReference, model);
     const cost = { credits: each.credits != null ? each.credits * images.length : null, cents: each.cents != null ? each.cents * images.length : null };

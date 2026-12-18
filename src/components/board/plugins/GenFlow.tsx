@@ -8,10 +8,10 @@ import {
   FLOW_LINE, GEN_ASPECTS, GEN_MAX_PICTURES, canFeed, feedKind, flowLink, freeSpot, genBusy, genHeight, genInputs, genLayout, genPrompt, isGen, nodeAfter,
   pictureOf, shownPicture, spotBefore, wordsOf, type GenInput,
 } from "@/lib/board/gen";
-import { FIDELITY, MAX_REFS, RENDER_MAX_SIDE, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, renderCaption, type Fidelity } from "@/lib/board/render";
+import { FIDELITY, MAX_REFS, REFS_MAX, RENDER_MAX_SIDE, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, renderCaption, type Fidelity } from "@/lib/board/render";
 import { snipPixels } from "@/lib/board/snip";
 import { worldToScreenStyle } from "../geometry";
-import { ModelPicker, canvas, loadImage, onWhite, pictureAndMask, shrink, toBlob, type Status } from "./RenderPanel";
+import { ModelPicker, canvas, loadImage, onWhite, packReferences, pictureAndMask, shrink, toBlob, type Status } from "./RenderPanel";
 import { PluginPanel, Section, type PluginContext } from "./shared";
 import { tr, trn } from "@/lib/i18n";
 
@@ -344,9 +344,12 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
         text = genPrompt(g, inp.notes);
         const base = inp.base ? await pictureBlob(inp.base, RENDER_MAX_SIDE) : null;
         const takes = magnific ? modelFor("render", g.model).refs + (base ? 0 : 1) : MAX_REFS;
-        const refs = (await Promise.all(inp.references.slice(0, takes).map((e) => pictureBlob(e, 1024).catch(() => null)))).filter((b): b is Blob => !!b);
+        // past what the model reads at a time, the references share one picture (a sheet)
+        const read = (await Promise.all(inp.references.slice(0, REFS_MAX).map((e) => pictureBlob(e, 1024).catch(() => null)))).filter((b): b is Blob => !!b);
+        const { files: refs, sheet } = await packReferences(read, takes, (b) => b);
         if (!base && !text && !refs.length) throw new Error(tr("Join a picture or a note to this node, or write what to make."));
-        if (inp.references.length > takes) c.toast(trn(takes, "This model takes {n} reference picture; the others were left out.", "This model takes {n} reference pictures; the others were left out."));
+        if (inp.references.length > REFS_MAX) c.toast(tr("Only the first {n} references go in.", { n: REFS_MAX }));
+        if (sheet) form.set("sheet", "1");
         form.set("action", "render");
         if (base) form.set("image", base, "image.jpg");
         refs.forEach((r, i) => form.append("reference", r, `reference-${i + 1}.jpg`));
@@ -681,7 +684,10 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
           </ul>
         )}
         {inp.references.length > takes && (
-          <p className="text-[11px] text-amber-700">{trn(takes, "This model takes {n} reference picture; the others are left out.", "This model takes {n} reference pictures; the others are left out.")}</p>
+          <p className="text-[11px] text-slate-500">
+            {trn(takes, "{model} reads {n} reference picture at a time, so the references go in together as one sheet.", "{model} reads {n} reference pictures at a time, so the last ones go in together as one sheet.", { model: magnific ? model.name : tr("This model") })}
+            {inp.references.length > REFS_MAX ? " " + tr("Only the first {n} references go in.", { n: REFS_MAX }) : ""}
+          </p>
         )}
         <div className="grid grid-cols-2 gap-1">
           <button className="btn-outline px-1 text-xs" onClick={() => flow.addInput(node.id, "note")}><StickyNote size={13} /> {tr("Note")}</button>
