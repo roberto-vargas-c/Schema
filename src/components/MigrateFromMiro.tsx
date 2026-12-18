@@ -96,6 +96,7 @@ function MigrateDialog({ workspaceId, folderId, onClose }: { workspaceId: string
         const notes = [
           trn(docs.elements.length, "{n} item", "{n} items"),
           skipped ? tr("skipped {skipped}", { skipped }) + (j.skipped?.paint ? " " + tr("(Miro doesn't share freehand drawings with apps)") : "") : "",
+          describeSkipped(j.standIns) ? tr("{v0} brought over empty, as the closest item Schema has", { v0: describeSkipped(j.standIns) }) : "",
           describeSkipped(j.placeholders) ? tr("{v0} kept as labelled boxes", { v0: describeSkipped(j.placeholders) }) : "",
           copied.failed ? trn(copied.failed, "{n} picture couldn't be copied ({firstError})", "{n} pictures couldn't be copied ({firstError})", { firstError: copied.firstError }) : "",
           docs.failed ? trn(docs.failed, "{n} document couldn't be copied ({firstError})", "{n} documents couldn't be copied ({firstError})", { firstError: docs.firstError }) : "",

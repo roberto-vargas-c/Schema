@@ -20,6 +20,8 @@ export type MiroBoardRead = {
   skipped: Record<string, number>;
   /** Items kept as labelled boxes because Miro doesn't share what's in them. */
   placeholders: Record<string, number>;
+  /** Items brought over as the closest Schema item, empty, because Miro doesn't share what's in them. */
+  standIns: Record<string, number>;
   truncated: boolean;
 };
 
@@ -88,7 +90,7 @@ export async function readMiroBoard(token: string, miroBoardId: string): Promise
 
   const result = mapMiroBoard(items, connectors, { refs, groups, mindmap });
   return {
-    elements: result.elements, images: result.images, documents: result.documents, skipped: result.skipped, placeholders: result.placeholders, truncated: items.length >= MAX_ITEMS,
+    elements: result.elements, images: result.images, documents: result.documents, skipped: result.skipped, placeholders: result.placeholders, standIns: result.standIns, truncated: items.length >= MAX_ITEMS,
   };
 }
 
