@@ -82,7 +82,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
         tips={isMember && access.canEdit && asOnboarding(pins?.onboarding) !== "done"}
         embedOrigin={process.env.EMBED_ORIGIN ?? ""}
-        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket(), modelMaxBytes: uploadLimit(MODEL_TYPES[0], !!mediaBucket()) }}
+        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket(), modelMaxBytes: uploadLimit(MODEL_TYPES[0], !!mediaBucket()), keepMaxBytes: uploadLimit("image/png", !!mediaBucket(), true) }}
         details={isMember ? {
           folderId: board.folderId, createdBy: creator?.name ?? null,
           createdAt: board.createdAt.toISOString(), updatedAt: board.updatedAt.toISOString(),
