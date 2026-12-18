@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LAND_IMPACT, LAND_TOTAL_MS, landGrow, landPose, landUnits, sparkles } from "../src/lib/board/landing";
+import { COPY_DROP_MS, LAND_IMPACT, LAND_TOTAL_MS, PEEL_MS, RIPPLE_MS, copyDropPose, landGrow, landPose, landUnits, peelPose, sparkles } from "../src/lib/board/landing";
 
 const item = (id: string, type = "image", x = 0, extra: object = {}) => ({ id, type, box: { x, y: 0, width: 100, height: 80 }, ...extra });
 
@@ -82,4 +82,37 @@ test("sparkles leave the box's edge, flying outward", () => {
     assert.ok(Math.hypot(p.dx, p.dy) <= 30);
   }
   assert.deepEqual(sparkles(100, 200).slice(4).map((p) => [p.fx, p.fy]), [[0, 0.5], [1, 0.5]]);
+});
+
+test("a copy pulled off an item fades to see-through while the original swells and comes back", () => {
+  assert.deepEqual(peelPose(0, 0.1), { solid: 1, scale: 1 });
+  assert.deepEqual(peelPose(1, 0.1), { solid: 0, scale: 1 });
+  assert.deepEqual(peelPose(3, 0.1), { solid: 0, scale: 1 });
+  let last = 1, high = 1;
+  for (let p = 0; p <= 1.0001; p += 0.01) {
+    const { solid, scale } = peelPose(p, 0.1);
+    assert.ok(solid <= last + 1e-12 && solid >= 0); last = solid;
+    assert.ok(scale >= 1);
+    high = Math.max(high, scale);
+  }
+  assert.ok(high > 1.02 && high < 1.05, `swell ${high}`);
+  assert.ok(PEEL_MS <= 200);
+});
+
+test("a dropped copy starts as it was dragged, dips, and ends solid at its size, as fast as a landing", () => {
+  const start = copyDropPose(0, 0.1, 0.45);
+  assert.equal(start.scale, 1);
+  assert.equal(start.opacity, 0.45);
+  assert.equal(start.shadow, 0);
+  assert.deepEqual(copyDropPose(1, 0.1, 0.45), { scale: 1, opacity: 1, lift: 0, shadow: 0 });
+  let low = 1, high = 1, lastO = 0;
+  for (let p = 0; p <= 1.0001; p += 0.01) {
+    const q = copyDropPose(p, 0.1, 0.45);
+    low = Math.min(low, q.scale); high = Math.max(high, q.scale);
+    assert.ok(q.opacity >= lastO); lastO = q.opacity;
+    assert.ok(q.shadow >= 0 && q.shadow <= 1);
+  }
+  assert.ok(low < 0.985 && low > 0.96, `dip ${low}`);
+  assert.ok(high < 1.01, `overshoot ${high}`);
+  assert.ok(Math.max(COPY_DROP_MS, RIPPLE_MS) < 400);
 });
