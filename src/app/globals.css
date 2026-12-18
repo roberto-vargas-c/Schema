@@ -409,6 +409,7 @@ html.dark .doc-editor hr { border-color: #323c49; }
 .call-btn { background: rgba(15, 23, 42, 0.08); }
 .call-btn-on { background: rgba(15, 23, 42, 0.2); }
 .call-btn-quiet { background: rgba(15, 23, 42, 0.04); color: #64748b; }
+.call-caret { background: #fff; color: #334155; }
 .call-tile { background: #e2e8f0; }
 .call-tile-name { color: #334155; }
 .call-panel { background: rgba(15, 23, 42, 0.05); }
@@ -427,6 +428,7 @@ html.dark .call-muted { color: #cbd5e1; }
 html.dark .call-btn { background: rgba(255, 255, 255, 0.15); }
 html.dark .call-btn-on { background: rgba(255, 255, 255, 0.3); }
 html.dark .call-btn-quiet { background: rgba(255, 255, 255, 0.05); color: #cbd5e1; }
+html.dark .call-caret { background: #475569; color: #f1f5f9; }
 html.dark .call-tile { background: #1e293b; }
 html.dark .call-tile-name { color: #ffffff; }
 html.dark .call-panel { background: rgba(255, 255, 255, 0.1); }
