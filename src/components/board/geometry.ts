@@ -1,4 +1,5 @@
 import type { BoardElement, ConnectorElement, ConnectorEnd, ConnectorSide, PenElement } from "@/lib/board/types";
+import { isFlowWire } from "@/lib/board/gen";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Camera = { x: number; y: number; scale: number };
@@ -93,7 +94,8 @@ export function connectorTarget(
     const toEdge = inside
       ? Math.min(p.x - r.x, r.x + r.width - p.x, p.y - r.y, r.y + r.height - p.y)
       : Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.width), Math.max(r.y - p.y, 0, p.y - r.y - r.height));
-    if (toEdge <= edge) return { near: e, id: e.id };
+    // An AI image node takes a line dropped anywhere on it: the whole node is the target, not only its outline.
+    if (toEdge <= edge || (inside && e.type === "gen")) return { near: e, id: e.id };
     // Inside an element but away from its outline: the end is free, and nothing below it is taken either.
     if (inside) { near = e; break; }
   }
@@ -245,6 +247,8 @@ function cleanRoute(route: Route, c: ConnectorElement, a: BoardElement | undefin
 export function connectorPath(c: ConnectorElement, byId: Map<string, BoardElement>): Route {
   const a = c.from.id ? byId.get(c.from.id) : undefined;
   const b = c.to.id ? byId.get(c.to.id) : undefined;
+  // A wire into an AI image node is a smooth curve whatever style it was drawn with, so a flow reads as one.
+  if (c.style !== "curved" && isFlowWire(c, a, b)) c = { ...c, style: "curved" };
   const fa = a ? c.from.side : undefined, fb = b ? c.to.side : undefined;
   const asGiven = routeWith(c, a, b, fa, fb);
   if ((!fa && !fb) || cleanRoute(asGiven, c, a, b)) return asGiven;
