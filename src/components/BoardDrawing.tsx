@@ -5,7 +5,7 @@ import { forDark, SURFACE } from "@/lib/board/darkMode";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { cloudPath, SYMBOL_BY_ID } from "@/lib/board/arch";
 import { stickerUrl } from "@/lib/board/stickers";
-import { bands, cells, periodLabel, today } from "@/lib/board/calendar";
+import { bands, cells, dayNumberBand, dayNumberSize, periodLabel, today } from "@/lib/board/calendar";
 import { tipColor, type PenTip } from "@/lib/board/penTips";
 import {
   fontFamily, textStyleCss, type BoardElement, type CalendarElement, type CardElement, type ConnectorElement, type DocElement, type EmbedElement, type FolderElement, type GenElement,
@@ -246,6 +246,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       const { head, names } = bands(c);
       const days = cells(c);
       const now = today();
+      const band = days[0] ? dayNumberBand(days[0]) : 30, num = days[0] ? dayNumberSize(days[0]) : 16;
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={10} fill={P.paper} stroke={P.rule} strokeWidth={2} />
@@ -254,8 +255,8 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
           {days.map((d) => (
             <g key={d.day}>
               <rect x={el.x + d.x} y={el.y + d.y} width={d.width} height={d.height} fill={d.inMonth ? "none" : P.header} stroke={P.line} strokeWidth={1.5} />
-              {d.day === now && <circle cx={el.x + d.x + 20} cy={el.y + d.y + 18} r={13} fill="#0f8573" />}
-              <text x={el.x + d.x + 20} y={el.y + d.y + 24} textAnchor="middle" fontSize={16} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? P.ink : P.faint}
+              {d.day === now && <circle cx={el.x + d.x + band * 0.66} cy={el.y + d.y + band * 0.6} r={band * 0.43} fill="#0f8573" />}
+              <text x={el.x + d.x + band * 0.66} y={el.y + d.y + band * 0.6 + num * 0.35} textAnchor="middle" fontSize={num} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? P.ink : P.faint}
                 fontFamily="ui-sans-serif, system-ui, sans-serif">{Number(d.day.slice(8))}</text>
             </g>
           ))}
