@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PRODUCT_NAME, PRODUCT_TAGLINE } from "@/lib/brand";
 import { RegisterSW } from "@/components/RegisterSW";
+import { LeaveMotion } from "@/components/LeaveMotion";
 import { LoadingScreen, RouteLoader } from "@/components/LoadingScreen";
 import { THEME_SCRIPT } from "@/components/ThemeToggle";
 import { SHARE_DEFAULTS } from "@/lib/shareMeta";
@@ -38,6 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <RouteLoader />
         <LoadingScreen />
         <RegisterSW />
+        <LeaveMotion />
       </body>
     </html>
   );

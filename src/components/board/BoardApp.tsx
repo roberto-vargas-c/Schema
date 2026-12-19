@@ -2799,7 +2799,7 @@ export function BoardApp(p: BoardAppProps) {
       )}
 
       {privateOn && !presenting && (
-        <div className="absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-full bg-violet-600 px-3 py-1.5 text-xs font-medium text-white shadow">
+        <div className="m-toast absolute bottom-16 left-1/2 z-10 -translate-x-1/2 rounded-full bg-violet-600 px-3 py-1.5 text-xs font-medium text-white shadow">
           {tr("Private mode is on: new notes stay hidden from others until it's turned off")}
         </div>
       )}
@@ -2956,14 +2956,14 @@ export function BoardApp(p: BoardAppProps) {
       )}
       {!placing && coarsePointer && canEdit && SHAPE_HINT[tool] && (
         // Touch has no hover cursor to say what happens next, so say it once a shape tool is picked.
-        <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
+        <div className="m-pop pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
           <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700 shadow-lg">
             {tr("Tap or drag on the board to add {v0}", { v0: tr(SHAPE_HINT[tool]) })}
           </div>
         </div>
       )}
       {placing && (
-        <div className="pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
+        <div className="m-pop pointer-events-none absolute left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem)] z-20 -translate-x-1/2">
           <div className="pointer-events-auto flex items-center gap-2 whitespace-nowrap rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-sm text-slate-700 shadow-lg">
             <span>{coarsePointer ? tr("Drag it to move, tap it to place") : tr("Click to place · Esc to cancel")}</span>
             {coarsePointer && (
@@ -3000,7 +3000,7 @@ export function BoardApp(p: BoardAppProps) {
         <PenMenuButton tip={tool === "eraser" ? "eraser" : activeTip} color={penColor} onOpen={() => setPenMenuOpen(true)} />
       ))}
       {tool === "connector" && (
-        <div className="absolute left-3 top-[4.25rem] z-10 flex gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:left-16 sm:top-1/2 sm:ml-2 sm:-translate-y-1/2 sm:flex-col">
+        <div className="m-pop absolute left-3 top-[4.25rem] z-10 flex gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg sm:left-16 sm:top-1/2 sm:ml-2 sm:-translate-y-1/2 sm:flex-col sm:[--m-x:-6px] sm:[--m-y:0px] sm:[--m-origin:left]">
           {CONNECTOR_STYLES.map(([id, label, d]) => (
             <button key={id} title={tr(label)} onClick={() => {
               setConnectorStyle(id);

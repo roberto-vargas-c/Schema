@@ -252,7 +252,7 @@ function BoardPicker({ boards, currentId, workspaceId, showTabs, fallback, class
   const openIds = new Set(boards.tabs.map((t) => t.id));
   const others = (found ?? []).filter((b) => !openIds.has(b.id));
   return (
-    <div ref={ref} className={`card z-40 flex max-h-[min(70vh,32rem)] flex-col p-1.5 ${className}`}>
+    <div ref={ref} className={`card m-pop z-40 flex max-h-[min(70vh,32rem)] flex-col p-1.5 ${className}`}>
       {showTabs && boards.tabs.length > 0 && (
         <>
           <p className="px-2 pb-1 pt-1 text-xs font-medium text-slate-500">Open boards</p>

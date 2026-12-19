@@ -244,6 +244,28 @@ html.dark .drop-pod-count { color: #5eead4; }
 @media (hover: hover) { .m-lift:hover { translate: 0 -2px; box-shadow: 0 10px 24px -12px rgb(15 23 42 / 0.25); } }
 .m-lift:active { scale: 0.985; }
 
+/* Leaving. A menu, panel, dialog or toast that closes is shown for a moment longer as a lifeless copy
+   (src/components/LeaveMotion.tsx), which goes back the way it came, a little quicker than it arrived. The copy must not
+   play its arrival again, and neither must anything inside it. The duration matches LEAVE_MS there. */
+@keyframes m-leave { to { opacity: 0; transform: translate(var(--m-x, 0px), var(--m-y, -4px)) scale(0.97); } }
+@keyframes m-leave-rise { to { opacity: 0; transform: translateY(var(--m-rise, 8px)); } }
+@keyframes m-leave-fade { to { opacity: 0; } }
+@keyframes m-leave-sheet { to { transform: translateY(100%); } }
+.m-leaving, .m-leaving * { animation: none !important; transition: none !important; pointer-events: none !important; }
+.m-leaving { animation: m-leave 130ms ease-in forwards !important; }
+.m-leaving.m-toast { animation-name: m-leave-rise !important; }
+.m-leaving.m-scrim { animation-name: m-leave-fade !important; }
+@media (max-width: 639.98px) {
+  .m-leaving.m-panel { animation-name: m-leave-rise !important; }
+  .m-leaving.m-scrim.items-end > * { animation: m-leave-sheet 130ms ease-in forwards !important; }
+}
+.reduce-motion .m-leaving, .m-leaving.reduce-motion { animation-name: m-leave-fade !important; }
+.reduce-motion .m-leaving.m-scrim.items-end > * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .m-leaving { animation-name: m-leave-fade !important; }
+  .m-leaving.m-scrim.items-end > * { animation: none !important; }
+}
+
 .reduce-motion :is(.m-pop, .m-panel, .m-scrim > *, .m-scrim.items-end > *, .m-rise, .m-toast, .m-page, .m-turn, .m-stagger > *) {
   animation: m-fade var(--duration-fast) ease-out;
 }
