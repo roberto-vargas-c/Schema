@@ -21,6 +21,8 @@ export type CullBox = Rect & {
   nx: number; ny: number;
   /** The node can draw outside its item's box (text that runs on below it): its real extent is measured once, when first drawn. */
   measure?: boolean;
+  /** A line between items: always drawn. It is redrawn from where its items are while they are dragged, and bends outside its box. */
+  line?: boolean;
 };
 
 /** Text smaller than this on screen (CSS px) is left out; so is a shadow whose blur and offset are under SHADOW_MIN. */
@@ -65,8 +67,8 @@ const state = new WeakMap<Konva.Layer, { region: Rect | null }>();
 
 /**
  * Makes `layer` skip, on each redraw, its children that are outside what is being drawn. `boxes` gives the box of each
- * child by node id (children without one are always drawn), or null to draw everything, e.g. during a drag, when nodes
- * are not where their items say. Returns the undo.
+ * child by node id (children without one are always drawn), or null to draw everything, e.g. during a resize, when nodes
+ * are not the size their items say. While items are dragged, their boxes move with their nodes. Returns the undo.
  */
 export function installCulling(layer: Konva.Layer, boxes: () => Map<string, CullBox> | null): () => void {
   patchKonva();
@@ -82,18 +84,25 @@ export function installCulling(layer: Konva.Layer, boxes: () => Map<string, Cull
       // Shadows, frame titles, badges and thick lines reach a little outside an item's box.
       const pad = 48 + 32 / s;
       const x0 = (r.x - stage.x()) / s - pad, y0 = (r.y - stage.y()) / s - pad;
+      const moving = Konva.DD.isDragging;
       const x1 = (r.x + r.width - stage.x()) / s + pad, y1 = (r.y + r.height - stage.y()) / s + pad;
       const seen = all.filter((n) => {
         const b = map.get(n.attrs.id);
-        if (!b || b.nx !== n.attrs.x || b.ny !== n.attrs.y) return true;
-        if (b.measure) {
+        if (!b || b.line) return true;
+        // A dragged item is its box, moved by as much as its node has moved.
+        let dx = 0, dy = 0;
+        if (b.nx !== n.attrs.x || b.ny !== n.attrs.y) {
+          if (!moving) return true;
+          dx = n.attrs.x - b.nx; dy = n.attrs.y - b.ny;
+        } else if (b.measure) {
           b.measure = false;
           const m = n.getClientRect({ relativeTo: this });
           const mx = Math.min(b.x, m.x), my = Math.min(b.y, m.y);
           b.width = Math.max(b.x + b.width, m.x + m.width) - mx; b.height = Math.max(b.y + b.height, m.y + m.height) - my;
           b.x = mx; b.y = my;
         }
-        return b.x < x1 && b.x + b.width > x0 && b.y < y1 && b.y + b.height > y0;
+        if (b.measure) return true;
+        return b.x + dx < x1 && b.x + dx + b.width > x0 && b.y + dy < y1 && b.y + dy + b.height > y0;
       });
       if (seen.length === all.length) return orig.apply(this, a);
       this.children = seen;

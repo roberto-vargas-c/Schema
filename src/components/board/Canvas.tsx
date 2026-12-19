@@ -330,6 +330,28 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const penWidth = props.penWidth ?? TIP_BY_ID[penTip].defaultWidth;
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
+  /**
+   * The canvas node of an item, by id. Asking Konva (`stage.findOne("#id")`) walks every node on the board each time, and a
+   * drag of many items asks for every one of them on every pointer move: on a big board that froze the page. Item nodes are
+   * the direct children of the layers, so they are listed once and looked up from there; the list is dropped whenever React
+   * has changed what is on the canvas.
+   */
+  const nodeIndex = useRef<Map<string, Konva.Node> | null>(null);
+  useLayoutEffect(() => { nodeIndex.current = null; });
+  const nodeOf = (id: string): Konva.Node | undefined => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    let m = nodeIndex.current;
+    if (!m) {
+      m = nodeIndex.current = new Map();
+      for (const layer of stage.children) for (const n of layer.children) {
+        const nid = n.attrs.id as string | undefined;
+        if (nid && !m.has(nid)) m.set(nid, n);
+      }
+    }
+    const hit = m.get(id);
+    return hit && hit.attrs.id === id && hit.getStage() === stage ? hit : undefined;
+  };
   /** Holds the in-place text editor, so a live zoom moves and scales it together with the canvas. */
   const editLayerRef = useRef<HTMLDivElement>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -493,6 +515,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const liveRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
   const byId = useMemo(() => new Map(elements.map((e) => [e.id, e])), [elements]);
+  /** The selection as a set: every drawn item asks whether it is selected on every render. */
+  const selected = useMemo(() => new Set(selection), [selection]);
   const editing = editingId ? byId.get(editingId) : undefined;
   /** While exporting, the rects whose items must be drawn even if they are off screen ("all": the whole board). */
   const [exportRects, setExportRects] = useState<R[] | "all" | null>(null);
@@ -517,6 +541,24 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     return () => ro.disconnect();
   }, []);
 
+  // Konva's selection box measures every selected item again each time any one of them changes. When many change in
+  // one go (a drop, an undo, clearing the selection, someone else moving them) that is every item times every item, and
+  // the board stood still for seconds. With more than a few items the box is measured once, after the last change, still
+  // before the next frame is drawn.
+  useEffect(() => {
+    const tr = trRef.current;
+    if (!tr) return;
+    const update = tr.update;
+    let queued = false;
+    tr.update = function (this: Konva.Transformer) {
+      if (this.nodes().length <= 8) { update.call(this); return; }
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => { queued = false; if (this.getStage()) update.call(this); });
+    };
+    return () => { tr.update = update; };
+  }, []);
+
   // ── Transformer follows selection ─────────────────────────────────────────
   useEffect(() => {
     const tr = trRef.current;
@@ -528,7 +570,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         // An item still landing gets its handles once it is on the board.
         return e && e.type !== "connector" && !e.locked && id !== editingId && !landingIds.has(id);
       })
-      .map((id) => stage.findOne(`#${id}`))
+      .map((id) => nodeOf(id))
       .filter(Boolean) as Konva.Node[];
     tr.nodes(canEdit && !presenting && !onVote ? nodes : []);
     tr.getLayer()?.batchDraw();
@@ -757,7 +799,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const layer = mainLayerRef.current;
     if (!layer) return;
     // Items around the view stay mounted, ready to scroll in, but only the ones on the canvas are drawn.
-    const uncull = installCulling(layer, () => (DD.isDragging || trRef.current?.isTransforming() ? null : cullBoxes.current));
+    const uncull = installCulling(layer, () => (trRef.current?.isTransforming() ? null : cullBoxes.current));
     if (stageRef.current) stageRef.current.attrs.lod = true;
     const origHit = layer.drawHit;
     layer.drawHit = function (this: Konva.Layer, ...a: Parameters<Konva.Layer["drawHit"]>) {
@@ -974,7 +1016,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const shape = new Konva.Shape({ listening: false, perfectDrawEnabled: false, x: u.box.x, y: u.box.y, rotation: u.rotation,
         w: u.box.width, h: u.box.height, p: 0, dark: darkRef.current, sceneFunc: selectPulseScene });
       group.add(shape);
-      pulses.current.push({ shape, node: u.id ? stage.findOne(`#${u.id}`) ?? undefined : undefined, start: now + u.delay });
+      pulses.current.push({ shape, node: u.id ? nodeOf(u.id) ?? undefined : undefined, start: now + u.delay });
     }
     pulseAnim.current ??= new Konva.Animation(() => {
       const t = performance.now();
@@ -2073,7 +2115,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     ds.start.set(id, { x: el.x, y: el.y });
     if (el.type === "frame") {
       const fb = bounds(el);
-      const kids = elements.filter((o) => o.id !== id && o.type !== "connector" && o.type !== "frame" && !selection.includes(o.id) && contains(fb, bounds(o)));
+      const kids = elements.filter((o) => o.id !== id && o.type !== "connector" && o.type !== "frame" && !selected.has(o.id) && contains(fb, bounds(o)));
       ds.children.set(id, kids.map((k) => k.id));
       kids.forEach((k) => ds.start.set(k.id, { x: k.x, y: k.y }));
       if (kids.length) setPinned((p) => new Set([...(p ?? []), ...kids.map((k) => k.id)]));
@@ -2081,7 +2123,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (el.type === "calendar" && !ds.dup) {
       // A calendar takes along the items on its days (those of other months too) and anything else lying on it.
       const fb = bounds(el);
-      const kids = allElements.filter((o) => o.id !== id && !selection.includes(o.id) && !o.locked
+      const kids = allElements.filter((o) => o.id !== id && !selected.has(o.id) && !o.locked
         && (o.meta?.day?.cal === id || (o.type !== "connector" && o.type !== "frame" && o.type !== "calendar" && contains(fb, bounds(o)))));
       ds.children.set(id, kids.map((k) => k.id));
       kids.forEach((k) => ds.start.set(k.id, { x: k.x, y: k.y }));
@@ -2092,7 +2134,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   const onDragMove = (id: string, evt?: MouseEvent | PointerEvent | TouchEvent) => {
     const ds = dragState.current;
-    const node = stageRef.current?.findOne(`#${id}`);
+    const node = nodeOf(id);
     // Smart guides: a single dragged item snaps to the edges and centers of other items. Ctrl/⌘ drags freely, and so does Alt
     // when it wasn't held at the start (an Alt-drag duplicates, so Alt stays down the whole time and snapping stays on).
     const free = !!evt && ((evt.altKey && !ds?.dup) || evt.ctrlKey || evt.metaKey);
@@ -2110,12 +2152,16 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (ds && kids?.length && node && s) {
       const dx = node.x() - s.x, dy = node.y() - s.y;
       for (const k of kids) {
-        const kn = stageRef.current?.findOne(`#${k}`);
+        const kn = nodeOf(k);
         const ks = ds.start.get(k);
         if (kn && ks) kn.position({ x: ks.x + dx, y: ks.y + dy });
       }
     }
-    followConnectors();
+    // Konva tells every dragged item about each pointer move, one after the other: the lines are redrawn once, after the last.
+    if (!followQueued.current) {
+      followQueued.current = true;
+      queueMicrotask(() => { followQueued.current = false; followRef.current(); });
+    }
   };
 
   /**
@@ -2128,7 +2174,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!ds || !stage) return;
     const live = new Map<string, { x: number; y: number }>();
     for (const mid of ds.start.keys()) {
-      const n = stage.findOne(`#${mid}`);
+      const n = nodeOf(mid);
       if (n) live.set(mid, { x: n.x(), y: n.y() });
     }
     liveRef.current = live;
@@ -2139,25 +2185,38 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (!live.has(c.from.id ?? "") && !live.has(c.to.id ?? "")) continue;
       // While duplicating, a line to an item left behind stays on the original; lines between copied items move with the copy.
       if (ds.dup && !ds.dup.src.some((s) => s.id === c.id)) continue;
-      const arrow = stage.findOne(`#${c.id}`);
+      const arrow = nodeOf(c.id);
       if (!arrow) continue;
       const { points, bezier } = connectorPath(c, at);
       arrow.setAttrs({ points, bezier });
     }
   };
 
+  const followQueued = useRef(false);
+  const followRef = useRef(followConnectors);
+  followRef.current = followConnectors;
+  /**
+   * Where the dragged items were dropped. Konva ends the drag of every selected item in turn: their new places are saved
+   * together once the last has ended, as one change (one undo step, one message to the others on the board), not one each.
+   */
+  const dropped = useRef<{ id: string; patch: Partial<BoardElement> }[]>([]);
+  const saveDropped = (patches: { id: string; patch: Partial<BoardElement> }[]) => {
+    if (!dropped.current.length) queueMicrotask(() => { const all = dropped.current; dropped.current = []; api.updateMany(all); });
+    dropped.current.push(...patches);
+  };
+
   const onDragEnd = (id: string) => {
-    setGuides([]);
+    if (guides.length) setGuides([]);
     const stage = stageRef.current;
     const ds = dragState.current;
-    const node = stage?.findOne(`#${id}`);
+    const node = nodeOf(id);
     if (!node) return;
     if (ds?.dup) { endDuplicate(id, node); return; }
     if (cancellingItems.current) {
       // A pinch took over: the item and what it carries go back to where the drag started, and nothing is saved.
       for (const k of [id, ...(ds?.children.get(id) ?? [])]) {
         const ks = ds?.start.get(k);
-        if (ks) stage?.findOne(`#${k}`)?.position(ks);
+        if (ks) nodeOf(k)?.position(ks);
       }
       followConnectors();
       if (ds?.children.get(id)?.length) setPinned(null);
@@ -2177,13 +2236,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     const s0 = ds?.start.get(id);
     for (const k of ds?.children.get(id) ?? []) {
-      const kn = stage?.findOne(`#${k}`);
+      const kn = nodeOf(k);
       const ks = ds?.start.get(k);
       if (kn) patches.push({ id: k, patch: { x: kn.x(), y: kn.y() } });
       // A child that wasn't drawn (off screen) moves by the same amount as the frame.
       else if (ks && s0) patches.push({ id: k, patch: { x: ks.x + node.x() - s0.x, y: ks.y + node.y() - s0.y } });
     }
-    api.updateMany(patches);
+    saveDropped(patches);
     if (ds?.children.get(id)?.length) setPinned(null);
     ds?.children.delete(id);
     ds?.start.delete(id);
@@ -2209,7 +2268,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       dup.dropped = true;
       const s0 = ds.start.get(id);
       const dx = s0 ? node.x() - s0.x : 0, dy = s0 ? node.y() - s0.y : 0;
-      for (const [k, at] of ds.start) stage?.findOne(`#${k}`)?.position(at);
+      for (const [k, at] of ds.start) nodeOf(k)?.position(at);
       followConnectors();
       liveRef.current = null;
       setDupGhost(null);
@@ -2267,7 +2326,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
 
   const onTransformEnd = (id: string) => {
     setGuides([]);
-    const node = stageRef.current?.findOne(`#${id}`);
+    const node = nodeOf(id);
     const el = byId.get(id);
     if (!node || !el) return;
     if (cancellingItems.current) {
@@ -2557,7 +2616,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       const b = worldBox(e, byId);
       // A curved or angled connector swings outside the box around its two ends.
       const grow = e.type === "connector" ? Math.max(b.width, b.height) * 0.3 + 80 : 0;
-      m.set(e.id, { x: b.x - grow, y: b.y - grow, width: b.width + grow * 2, height: b.height + grow * 2, nx: e.x, ny: e.y });
+      m.set(e.id, { x: b.x - grow, y: b.y - grow, width: b.width + grow * 2, height: b.height + grow * 2, nx: e.x, ny: e.y, line: e.type === "connector" || undefined });
     }
     return m;
   }, [drawn, byId, exportRects]);
@@ -2584,9 +2643,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (!dupGhost || !stage || !landMotionRef.current || dupGhost.size > PEEL_MAX || drawnCount.current > LAND_LIFT_MAX_DRAWN) return;
     const cam = cameraRef.current;
     const parts = [...dupGhost].flatMap((id) => {
-      const node = stage.findOne(`#${id}`);
+      const node = nodeOf(id);
       if (!node) return [];
-      const el = byId.get(id), left = stage.findOne(`#${id}~left`);
+      const el = byId.get(id), left = nodeOf(`${id}~left`);
       // The dragged copy is already drawn see-through; `to` is that, and it starts from the item as it was.
       return [{ node, left, to: node.opacity(), grow: el && left ? landGrow(Math.max(el.width, el.height) * cam.scale) : 0 }];
     });
@@ -2671,7 +2730,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (raw.type !== "table" || raw.locked || raw.rotation || hiddenIds?.has(raw.id) || editingId === raw.id) return null;
     const t = tableLive(raw) as TableElement;
     const { xs, ys } = tableGrid(t);
-    const sel = selection.includes(t.id);
+    const sel = selected.has(t.id);
     // Picked cells are tinted and outlined; a cell that was only clicked along with its table has a dashed outline.
     const pick = sel && props.tableCell?.id === t.id && selection.length === 1 ? props.tableCell : null;
     const block = pickRange(pick, t);
@@ -2716,7 +2775,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const tableEdges = canEdit && tool === "select" && !presenting && !onVote && !spaceDown && !gesture ? elements.map((raw) => {
     if (raw.type !== "table" || raw.locked || hiddenIds?.has(raw.id) || editingId === raw.id) return null;
     const sel = selection.length === 1 && selection[0] === raw.id;
-    if (!sel && (tableHover !== raw.id || selection.includes(raw.id))) return null;
+    if (!sel && (tableHover !== raw.id || selected.has(raw.id))) return null;
     const t = raw as TableElement;
     const { rows, cols } = tableGrid(t);
     const ui = edgeControls(t.width, t.height, s, coarsePointer());
@@ -2776,7 +2835,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (props.showConnectors === false) return null;
       const c = el as ConnectorElement;
       const { points: pts, bezier, dash } = connectorView(c);
-      const sel = selection.includes(c.id);
+      const sel = selected.has(c.id);
       const wire = bezier && pts.length >= 8 ? wires.get(c.id) : undefined;
       const arrow = wire ? (
         <FlowWire key={c.id} id={c.id} points={pts} wire={wire} weight={c.weight} selected={sel} dark={dark} busy={genBusy(wire.node)}
@@ -2801,7 +2860,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     }
     return (
       <ElementNode key={el.id} el={el} dark={dark} showAuthor={props.showAuthors} measure={measureLabel(el)} pdfMarks={el.type === "image" ? props.pdfMarksOf?.(el as ImageElement) : undefined}
-        zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selection.includes(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id} ghost={ghost}
+        zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} editingCell={editingId === el.id ? editingCell : null} selected={selected.has(el.id)} editing={editingId === el.id && el.type !== "frame" ? true : editingId === el.id} ghost={ghost}
         draggable={!coming && canEdit && tool === "select" && !spaceDown && !el.locked && editingId !== el.id && !onVote && !presenting && pickedCells?.t.id !== el.id}
         hidden={hiddenIds?.has(el.id) ?? false} due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined} room={el.type === "embed" ? props.callRooms?.get(el.id) : undefined}
         onDragStart={stable.onDragStart} onDragMove={stable.onDragMove} onDragEnd={stable.onDragEnd} onTransformEnd={stable.onTransformEnd} onDblClick={stable.onDblClick} />
