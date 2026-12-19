@@ -207,7 +207,7 @@ const ordinals = (from: number, n: number) => {
  * The instruction an instruction-following model gets for a render: what the drawing is (when there is one), the look, how closely to
  * follow it, what the reference pictures (sent after the drawing) are for, and the brief.
  */
-export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fidelity; refs: number; drawing?: boolean; variation: boolean }) {
+export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fidelity; refs: number; drawing?: boolean; variation: boolean; sheet?: boolean }) {
   const look = styleById(o.style)?.prompt;
   const keep = FIDELITY.find((f) => f.id === o.fidelity)!.prompt;
   if (o.variation) {
@@ -221,11 +221,13 @@ export function renderPrompt(o: { prompt: string; style?: string; fidelity: Fide
       ? `Match the materials, colors, light and mood of the ${ordinals(2, o.refs)}, but not their buildings or layout.`
       : `Use the ${ordinals(1, o.refs)} as references for the design, materials, light and mood.`
     : "";
+  // more references than the model reads: the last picture holds several of them
+  const sheet = o.refs && o.sheet ? "The last image is a sheet of several separate reference pictures side by side: take from each of them, and do not copy the sheet's grid layout." : "";
   return clean(`${drawing
     ? `The first image is an architectural sketch, massing model, plan or photo from a design team's board.
       Turn it into ${look ?? "a photorealistic architectural visualization"}. ${keep}`
     : `Create ${look ?? "a photorealistic architectural visualization"}.`}
-    ${refs}
+    ${refs} ${sheet}
     ${o.prompt ? `Design brief: ${o.prompt}.` : ""}
     Show no text, labels, annotations, watermarks or drawing borders.`);
 }
@@ -240,6 +242,8 @@ type RenderIn = {
   prompt: string; style?: string; fidelity: Fidelity; variation: boolean; aspect: string; count: number;
   /** A Magnific model id from RENDER_MODELS; Mystic when left out or when it can't render. */
   model?: string;
+  /** The last reference is a sheet of several pictures side by side. */
+  sheet?: boolean;
 };
 
 /**

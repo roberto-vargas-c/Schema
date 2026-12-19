@@ -247,7 +247,7 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
       <Path data={fr} fillLinearGradientStartPoint={{ x: 0, y: front }} fillLinearGradientEndPoint={{ x: 0, y: h }}
         fillLinearGradientColorStops={[0, shade(color, 0.14), 1, color]} shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.14} shadowBlur={8} shadowOffsetY={-2} />
       <Line points={[r, front + 1, w - r, front + 1]} stroke="#ffffff" strokeWidth={1.5} opacity={0.45} listening={false} />
-      <Text x={18} y={h - titleSize * 1.25 - 34} width={w - 36} text={el.title || tr("Folder")} fontSize={titleSize} fontStyle="700" fill={ink}
+      <Text x={18} y={h - titleSize * 1.25 - 34} width={w - 36} text={el.title || tr("Folder")} fontSize={titleSize} fontStyle="700" fill={el.textColor ?? ink}
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
       <Text x={18} y={h - 30} width={w - 36} text={files.length ? folderSummary(el) : tr("Empty folder")} fontSize={12.5} fill={sub}
         wrap="none" ellipsis listening={false} fontFamily={fontFamily()} />
@@ -259,6 +259,8 @@ function FolderShape({ el, dark }: { el: FolderElement; dark: boolean }) {
 function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: boolean; due?: Map<string, DueChip[]>; gevents?: Map<string, GoogleEvent[]> }) {
   const P = dark ? SURFACE.dark : SURFACE.light;
   const accent = dark ? "#2dd4bf" : "#0f8573";
+  // Its own words (the month, the day numbers) take the color chosen for it; what sits on its days keeps its own.
+  const ink = el.textColor ?? P.ink;
   const { head, names } = bands(el);
   const days = cells(el);
   const now = todayOf();
@@ -278,7 +280,7 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
     <>
       <Rect width={el.width} height={el.height} fill={P.paper} stroke={P.rule} strokeWidth={1.5 * line} cornerRadius={10 * line}
         shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={dark ? 0.35 : 0.08} shadowBlur={14 * line} shadowOffsetY={4 * line} />
-      <Text x={head * 0.4} y={0} height={head} verticalAlign="middle" text={periodLabel(el)} fontSize={titleSize} fontStyle="700" fill={P.ink}
+      <Text x={head * 0.4} y={0} height={head} verticalAlign="middle" text={periodLabel(el)} fontSize={titleSize} fontStyle="700" fill={ink}
         listening={false} fontFamily={fontFamily()} />
       {el.title && (
         <Text x={el.width / 2} y={0} width={el.width / 2 - head * 0.4} height={head} align="right" verticalAlign="middle" text={el.title}
@@ -321,7 +323,7 @@ function CalendarShape({ el, dark, due, gevents }: { el: CalendarElement; dark: 
             )}
             <Text x={band * 0.12} y={band * 0.12} width={numSize * (num.length > 1 ? 1.9 : 1.6)} height={numSize * 1.5} align="center" verticalAlign="middle"
               text={num} fontSize={numSize} fontStyle={isToday ? "700" : "600"}
-              fill={isToday ? "#ffffff" : c.inMonth ? P.ink : P.faint} />
+              fill={isToday ? "#ffffff" : c.inMonth ? ink : P.faint} />
             {shown.map((d, i) => (
               <Group key={d.key} x={4 * u} y={band + 2 * u + i * (chipH + gap)}>
                 <Rect width={c.width - 8 * u} height={chipH} cornerRadius={4 * u} fill={d.bg} />
@@ -464,7 +466,7 @@ function ModelShape({ el, small, P, onOpen }: { el: ModelElement; small: boolean
         : <Text text="⬢" width={w} height={area.h} align="center" verticalAlign="middle" fontSize={Math.min(w, area.h) * 0.3} fill={P.line} listening={false} />}
       <Rect y={h - bar} width={w} height={bar} fill={P.header} cornerRadius={[0, 0, 8, 8]} listening={false} />
       <Text x={u * 0.8} y={h - bar} width={Math.max(0, w * 0.62 - u)} height={bar} verticalAlign="middle" text={el.name || tr("3D model")} fontSize={u} fontStyle="600"
-        fill={P.ink} wrap="none" ellipsis listening={false} />
+        fill={el.textColor ?? P.ink} wrap="none" ellipsis listening={false} />
       <Text x={w * 0.62} y={h - bar} width={Math.max(0, w * 0.38 - u * 0.8)} height={bar} verticalAlign="middle" align="right" text={modelCaption(el.format, el.size)}
         fontSize={u * 0.85} fill={P.faint} wrap="none" ellipsis listening={false} />
       <Group x={w - r - u * 0.7} y={r + u * 0.7} onClick={open} onTap={open} name="model-open">
@@ -777,7 +779,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
           {/* The title: at the frame's left, centered over it or at its right. One that is wider than the frame runs on from its left. */}
           {!editing && <Text name="outside" y={-24} text={el.text || tr("Frame")} fontSize={15} fontStyle={fontStyleOf(el, "600")}
             {...(textAlignOf(el) === "left" ? {} : { width: el.width, align: textAlignOf(el), wrap: "none" })}
-            textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)} fill={dark ? "#94a3b8" : "#475569"} listening={false} />}
+            textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)} fill={el.textColor ?? (dark ? "#94a3b8" : "#475569")} listening={false} />}
         </Group>
       );
     case "pen": {
@@ -830,7 +832,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
           <Rect x={pad + 6} y={pad + 14} width={14} height={2.5} fill="#fff" listening={false} />
           <Rect x={pad + 6} y={pad + 19} width={9} height={2.5} fill="#fff" listening={false} />
           <Text x={pad} y={pad + 44} width={el.width - pad * 2} text={d.title || tr("Untitled document")} fontSize={18} fontStyle="700"
-            fill={P.ink} wrap="word" ellipsis height={46} lineHeight={1.2} listening={false} />
+            fill={el.textColor ?? P.ink} wrap="word" ellipsis height={46} lineHeight={1.2} listening={false} />
           <Text x={pad} y={pad + 96} width={el.width - pad * 2} height={Math.max(0, el.height - pad * 2 - 96)} text={el.text || tr("Double-click to write")}
             fontSize={13} lineHeight={1.45} fill={el.text ? P.muted : P.faint} wrap="word" ellipsis listening={false} />
         </Group>
@@ -931,7 +933,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
         <Group {...common}>
           <Rect width={el.width} height={el.height} fill="rgba(0,0,0,0)" />
           <Path data={cloudPath(el.width, el.height)} stroke={el.stroke} strokeWidth={2.5} lineJoin="round" />
-          <Label el={{ ...el, fill: "#ffffff" }} editing={editing} />
+          <Label el={{ ...el, fill: dark ? "#000000" : "#ffffff" }} editing={editing} />
         </Group>
       );
     case "card": {
@@ -948,7 +950,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
           {!editing && (
             <Text x={18} y={12} width={el.width - 30} height={el.height - 46} text={el.text || tr("Untitled task")} fontSize={el.fontSize ?? 16}
               fontStyle={fontStyleOf(el, "600")} textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)}
-              align={textAlignOf(el)} verticalAlign={textValignOf(el)} fill={P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
+              align={textAlignOf(el)} verticalAlign={textValignOf(el)} fill={el.textColor ?? P.ink} wrap="word" ellipsis lineHeight={1.25} listening={false} />
           )}
           <KLabel x={18} y={el.height - 30} listening={false}>
             <Tag fill={st.bg} cornerRadius={9} />
@@ -1003,7 +1005,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
                 text={look.caps && r === 0 ? cell.toUpperCase() : cell} fontSize={look.caps && r === 0 ? fs * 0.82 : fs} letterSpacing={look.caps && r === 0 ? fs * 0.05 : 0}
                 lineHeight={1.25} verticalAlign={textValignOf(el)}
                 fontStyle={fontStyleOf(styles[r][c])} textDecoration={textDecorationOf(styles[r][c])} fontFamily={fontFamily(el.font)}
-                align={styles[r][c].align} fill={paints[r]?.[c]?.ink ?? P.ink} ellipsis wrap="word" listening={false} />
+                align={styles[r][c].align} fill={paints[r]?.[c]?.ink ?? el.textColor ?? P.ink} ellipsis wrap="word" listening={false} />
             )
           )))}
         </Group>
@@ -1201,7 +1203,7 @@ function CallCard({ el: e, P, room }: { el: EmbedElement; P: typeof SURFACE.ligh
         shadowColor="#0f172a" shadowForStrokeEnabled={false} shadowOpacity={0.1} shadowBlur={12} shadowOffsetY={4} />
       <Rect {...L.icon} cornerRadius={12} fill={live ? CALL_CARD_ACCENT : P.header} listening={false} />
       <Path x={L.icon.x + 10} y={L.icon.y + 10} data={PHONE_ICON} scaleX={20 / 24} scaleY={20 / 24} stroke={live ? "#ffffff" : P.muted} strokeWidth={2} lineJoin="round" lineCap="round" listening={false} />
-      <Text {...L.title} verticalAlign="middle" text={e.title || tr("Call room")} fontSize={15} fontStyle="600" fill={P.ink} wrap="none" ellipsis listening={false} />
+      <Text {...L.title} verticalAlign="middle" text={e.title || tr("Call room")} fontSize={15} fontStyle="600" fill={e.textColor ?? P.ink} wrap="none" ellipsis listening={false} />
       {live && <Ellipse x={L.sub.x + 4} y={L.sub.y + L.sub.height / 2} radiusX={4} radiusY={4} fill={CALL_CARD_ACCENT} listening={false} />}
       <Text {...L.sub} x={L.sub.x + (live ? 13 : 0)} width={Math.max(0, L.sub.width - (live ? 13 : 0))} verticalAlign="middle" text={sub} fontSize={12} fill={live ? CALL_CARD_ACCENT : P.muted} wrap="none" ellipsis listening={false} />
       {L.faces.map((box, i) => <CallFace key={people[i].key} who={people[i]} box={box} ring={P.paper} />)}
@@ -1268,7 +1270,7 @@ function BoardLinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light
         <Rect y={bar / 2 - 13} width={26} height={26} cornerRadius={7} fill={locked ? P.rule : LINK_ACCENT} />
         <Path x={5} y={bar / 2 - 8} data={locked ? LOCK_ICON : BOARD_ICON} scaleX={16 / 24} scaleY={16 / 24} stroke="#ffffff" strokeWidth={2.2} lineJoin="round" lineCap="round" />
         <Text x={36} y={sub ? bar / 2 - 17 : 0} height={sub ? 18 : bar} width={Math.max(0, e.width - 76)} verticalAlign="middle"
-          text={locked ? tr("Locked board") : info ? title : tr("Loading…")} fontSize={15} fontStyle="600" fill={locked ? P.muted : P.ink} wrap="none" ellipsis />
+          text={locked ? tr("Locked board") : info ? title : tr("Loading…")} fontSize={15} fontStyle="600" fill={locked ? P.muted : e.textColor ?? P.ink} wrap="none" ellipsis />
         {sub && <Text x={36} y={bar / 2 + 2} height={16} width={Math.max(0, e.width - 76)} text={sub} fontSize={12} fill={P.muted} wrap="none" ellipsis />}
         {!locked && <Text x={e.width - 46} y={0} width={22} height={bar} align="center" verticalAlign="middle" text="↗" fontSize={16} fill={P.faint} />}
       </Group>
@@ -1294,7 +1296,7 @@ function RunCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
       <Rect x={1} y={H} width={Math.max(0, e.width - 2)} height={Math.max(0, bodyH - 1)} fill={P.header} cornerRadius={[0, 0, 9, 9]} listening={false} />
       <Text x={12} y={0} height={H} verticalAlign="middle" text={e.html ? "</>" : "◉"} fontSize={12} fontStyle="700" fill="#0f8573" listening={false} />
       <Text x={40} y={0} width={Math.max(0, e.width - 52 - byW - room)} height={H} verticalAlign="middle" text={e.title || (e.html ? tr("HTML embed") : hostOf(e.url))}
-        fontSize={13} fontStyle="600" fill={P.ink} wrap="none" ellipsis listening={false} />
+        fontSize={13} fontStyle="600" fill={e.textColor ?? P.ink} wrap="none" ellipsis listening={false} />
       {byW > 0 && <Text x={e.width - byW - room - 4} y={0} width={byW} height={H} verticalAlign="middle" align="right" text={by} fontSize={11} fill={P.faint}
         wrap="none" ellipsis listening={false} />}
       {bodyH > 70 && <Text x={0} y={H} width={e.width} height={bodyH} align="center" verticalAlign="middle" lineHeight={1.5}
@@ -1326,7 +1328,7 @@ function GoogleCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light })
         <Path data={GOOGLE_ICONS[g.kind] ?? GOOGLE_ICONS.file} stroke="#ffffff" strokeWidth={1.5} lineCap="round" lineJoin="round" />
       </Group>
       <Text x={40} y={13} width={Math.max(0, e.width - 40 - (live ? 78 : 44))} text={e.title || tr(kind.label)} fontSize={14} fontStyle="600"
-        fill={P.ink} wrap="none" ellipsis listening={false} />
+        fill={e.textColor ?? P.ink} wrap="none" ellipsis listening={false} />
       {big >= 1 && (
         <Group x={e.width / 2 - 11 * big} y={H + bodyH / 2 - 11 * big - 16} scaleX={big} scaleY={big} opacity={0.9} listening={false}>
           <Rect width={22} height={22} cornerRadius={5} fill={kind.color} />
@@ -1378,7 +1380,7 @@ function MovieCard({ el: e, movie: m, P }: { el: EmbedElement; movie: Movie; P: 
         </Group>
       )}
       <Text x={t.x} y={t.y} width={t.width} height={38} text={m.year ? `${m.title} (${m.year})` : m.title} fontSize={15} fontStyle="600"
-        fill={P.ink} wrap="word" ellipsis lineHeight={1.2} listening={false} />
+        fill={e.textColor ?? P.ink} wrap="word" ellipsis lineHeight={1.2} listening={false} />
       {chips.map(({ r, label, x, y, w }) => (
         <Group key={r.source} x={t.x + x} y={L.ratingsY + y} listening={false}>
           <Rect width={w} height={20} cornerRadius={4} fill={RATING_CHIP[r.source].bg} />
@@ -1390,7 +1392,7 @@ function MovieCard({ el: e, movie: m, P }: { el: EmbedElement; movie: Movie; P: 
         <Group key={row.label} y={row.y} listening={false}>
           <Text x={t.x} width={L.labelW - 6} text={row.label} fontSize={12} fill={P.faint} wrap="none" ellipsis />
           <Text x={t.x + L.labelW} width={t.width - L.labelW} height={row.lines * 15} text={row.value} fontSize={12} lineHeight={1.25}
-            fill={P.ink} wrap="word" ellipsis />
+            fill={e.textColor ?? P.ink} wrap="word" ellipsis />
         </Group>
       ))}
     </>
@@ -1404,7 +1406,7 @@ function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
       <>
         <Rect width={e.width} height={e.height} fill={P.paper} stroke={P.rule} strokeWidth={Math.max(0.5, e.height / 30)} cornerRadius={e.height / 2} />
         <Text width={e.width} height={e.height} padding={e.height * 0.25} align="center" verticalAlign="middle" text={`↗ ${e.title || hostOf(e.url)}`}
-          fontSize={e.height * 0.46} fontStyle="600" fill={LINK_ACCENT} wrap="none" ellipsis listening={false} />
+          fontSize={e.height * 0.46} fontStyle="600" fill={e.textColor ?? LINK_ACCENT} wrap="none" ellipsis listening={false} />
       </>
     );
   }
@@ -1452,7 +1454,7 @@ function LinkCard({ el: e, P }: { el: EmbedElement; P: typeof SURFACE.light }) {
         </>
       )}
       <Text x={textX} y={16} width={textW} text={e.title || e.url} fontSize={15} fontStyle="600"
-        fill={P.ink} wrap="word" ellipsis height={40} listening={false} />
+        fill={e.textColor ?? P.ink} wrap="word" ellipsis height={40} listening={false} />
       <Text x={textX} y={60} width={textW} text={claude ? tr("Claude doesn't let other sites show this artifact, so it can't run on the board. Double-click to open it in a new tab.") : e.description ?? ""} fontSize={12} fill={P.muted}
         ellipsis wrap="word" height={Math.max(0, e.height - 92)} listening={false} />
       <Text x={textX} y={e.height - 26} width={textW} text={claude ? `↗ ${tr("Opens in Claude")}` : e.site || hostOf(e.url)} fontSize={11} fill={claude ? LINK_ACCENT : P.faint}

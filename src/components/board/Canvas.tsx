@@ -8,7 +8,8 @@ import { DARK_BOARD, darkInk, forDark } from "@/lib/board/darkMode";
 import { forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Stage, Layer, Rect, Arrow, Transformer, Line, Group, Circle, Shape, Text as KText, Label as KLabel, Tag } from "react-konva";
 import Konva from "konva";
-import { LAND_IMPACT, LAND_MS, LAND_STAGGER_MS, LAND_TOTAL_MS, landGrow, landPose, landUnits, sparkles, type LandUnit } from "@/lib/board/landing";
+import { COPY_DROP_MS, LAND_IMPACT, LAND_MS, LAND_STAGGER_MS, LAND_TOTAL_MS, PEEL_MS, copyDropPose, landGrow, landPose, landUnits, peelPose, sparkles, type LandUnit } from "@/lib/board/landing";
+import { SELECT_PULSE_MS, newlySelected, pulseUnits, selectPose } from "@/lib/board/selectPulse";
 import type { KonvaEventObject } from "konva/lib/Node";
 import { DD } from "konva/lib/DragAndDrop";
 import {
@@ -47,7 +48,7 @@ import {
   type TextStyle,
   arrowSize,
 } from "@/lib/board/types";
-import { changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
+import { cellPaint, changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
 import { CELLS_CLIP, cellStyle, cellsToText, clearCells, copyCells, movePick, pasteCells, pickRange, readCellsClip, textToCells, toggleCellStyle, withCellStyles, type TablePick } from "@/lib/board/tableCells";
 import { ElementNode, GHOST_OPACITY, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
@@ -135,9 +136,10 @@ export type CanvasHandle = {
   /**
    * Plays the landing of items the person just put on the board (call it right after adding them): they come down onto
    * the board and a ripple leaves the spot. `soft`: they stay where they are and only the ripple plays (a note that opens
-   * for typing at once). Does nothing with reduced motion.
+   * for typing at once). `drop`: they are copies let go at the end of an Alt-drag, already where they stay: they turn
+   * solid and press into the board. Does nothing with reduced motion.
    */
-  land: (ids: string[], opts?: { soft?: boolean }) => void;
+  land: (ids: string[], opts?: { soft?: boolean; drop?: boolean }) => void;
 };
 
 /** Browsers refuse canvases much larger than this. */
@@ -260,9 +262,19 @@ type Props = {
 };
 
 /** Items coming down onto the board (see CanvasHandle.land), until they settle and are drawn with the rest again. */
-type Landing = { key: number; start: number; units: (LandUnit & { grow: number })[] };
+type Landing = {
+  key: number; start: number; units: (LandUnit & { grow: number })[];
+  /** Copies set down at the end of an Alt-drag (copyDropPose) instead of items coming down from above (landPose). */
+  drop?: boolean;
+};
+/** How long a landing's items are drawn moving, before they are drawn with the rest again. */
+const landingMs = (l: Landing) => (l.drop ? COPY_DROP_MS : LAND_MS) + LAND_STAGGER_MS;
 /** On a view that already draws more items than this, new ones appear in place and only the ripple plays: nothing extra to draw. */
 const LAND_LIFT_MAX_DRAWN = 600;
+/** An Alt-drag of more items than this pulls its copies off without the little animation. */
+const PEEL_MAX = 60;
+/** Props that make a group scale around the middle of `b` instead of the board's origin. */
+const aroundCenter = (b: R) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2, offsetX: b.x + b.width / 2, offsetY: b.y + b.height / 2 });
 let landSeq = 0;
 
 const SHAPE_TOOLS: Partial<Record<Tool, ElementType>> = { rect: "rect", ellipse: "ellipse", diamond: "diamond", frame: "frame", shape: "shape", table: "table" };
@@ -883,7 +895,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
   const landMotion = props.landMotion !== false;
   const landMotionRef = useRef(landMotion);
   landMotionRef.current = landMotion;
-  const land = useCallback((ids: string[], opts?: { soft?: boolean }) => {
+  const land = useCallback((ids: string[], opts?: { soft?: boolean; drop?: boolean }) => {
     if (!landMotionRef.current || !ids.length || document.hidden) return;
     const cam = live.current?.cam ?? cameraRef.current, box = containerRef.current;
     const els = ids.map((id) => api.get(id)).filter((e): e is BoardElement => !!e && Number.isFinite(e.x) && Number.isFinite(e.y));
@@ -898,9 +910,14 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     ).filter((u) => u.box.width > 0 && u.box.height > 0 && onScreen(u.box))
       .map((u) => ({ ...u, grow: landGrow(Math.max(u.box.width, u.box.height) * cam.scale) }));
     if (!units.length) return;
-    spotsRef.current?.add(units.map((u) => ({ box: u.box, oval: u.oval, delay: u.lifted ? u.delay + LAND_MS * LAND_IMPACT : 0 })), cam.scale);
+    if (opts?.drop) {
+      // Copies let go together were dragged as one piece: one ripple goes around all of them.
+      const x0 = Math.min(...units.map((u) => u.box.x)), y0 = Math.min(...units.map((u) => u.box.y));
+      const all = { x: x0, y: y0, width: Math.max(...units.map((u) => u.box.x + u.box.width)) - x0, height: Math.max(...units.map((u) => u.box.y + u.box.height)) - y0 };
+      spotsRef.current?.add([{ box: all, oval: units.length === 1 && units[0].oval, delay: 0 }], cam.scale);
+    } else spotsRef.current?.add(units.map((u) => ({ box: u.box, oval: u.oval, delay: u.lifted ? u.delay + LAND_MS * LAND_IMPACT : 0 })), cam.scale);
     const lifted = units.filter((u) => u.lifted);
-    if (lifted.length) setLandings((ls) => [...ls, { key: ++landSeq, start: performance.now(), units: lifted }]);
+    if (lifted.length) setLandings((ls) => [...ls, { key: ++landSeq, start: performance.now(), units: lifted, drop: opts?.drop }]);
   }, [api]);
   const spotsRef = useRef<LandSpotsHandle>(null);
   const drawnCount = useRef(0);
@@ -918,19 +935,66 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         l.units.forEach((u, i) => {
           const n = landNodes.current.get(`${l.key}-${i}`);
           if (!n?.group) return;
-          const pose = landPose((t - u.delay) / LAND_MS, u.grow);
+          const pose = l.drop ? copyDropPose((t - u.delay) / COPY_DROP_MS, u.grow, GHOST_OPACITY) : landPose((t - u.delay) / LAND_MS, u.grow);
           n.group.setAttrs({ scaleX: pose.scale, scaleY: pose.scale, opacity: pose.opacity });
           n.shadow?.setAttrs({ lift: pose.lift, strength: pose.shadow, k: pose.scale });
         });
-        if (t >= LAND_MS + LAND_STAGGER_MS) settle = true;
+        if (t >= landingMs(l)) settle = true;
       }
       overlayLayerRef.current?.batchDraw();
-      if (settle) setLandings((ls) => ls.filter((l) => now - l.start < LAND_MS + LAND_STAGGER_MS));
+      if (settle) setLandings((ls) => ls.filter((l) => now - l.start < landingMs(l)));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [landing]);
+
+  // ── Selecting ─────────────────────────────────────────────────────────────
+  // What gets selected is answered with an outline that closes onto it (see selectPulse). The outlines are plain Konva
+  // shapes on the light layer above the board, added and removed here without a render, so selecting redraws nothing of
+  // the board itself. Each one follows its item, which can be dragged while it plays.
+  const pulseGroupRef = useRef<Konva.Group>(null);
+  const pulses = useRef<{ shape: Konva.Shape; node?: Konva.Node; start: number }[]>([]);
+  const pulseAnim = useRef<Konva.Animation | null>(null);
+  const prevSelection = useRef(selection);
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
+  useEffect(() => {
+    const fresh = newlySelected(prevSelection.current, selection);
+    prevSelection.current = selection;
+    const stage = stageRef.current, group = pulseGroupRef.current;
+    if (!fresh.length || !stage || !group || !landMotionRef.current || presenting || document.hidden) return;
+    const units = pulseUnits(fresh.map((id) => byId.get(id))
+      // An item that is still landing, or being typed in, has its own motion or none.
+      .filter((e): e is BoardElement => !!e && e.type !== "connector" && e.id !== editingId && !landingIds.has(e.id))
+      .map((e) => ({ id: e.id, box: bounds(e), rotation: e.rotation })));
+    if (!units.length) return;
+    const now = performance.now();
+    for (const u of units) {
+      const shape = new Konva.Shape({ listening: false, perfectDrawEnabled: false, x: u.box.x, y: u.box.y, rotation: u.rotation,
+        w: u.box.width, h: u.box.height, p: 0, dark: darkRef.current, sceneFunc: selectPulseScene });
+      group.add(shape);
+      pulses.current.push({ shape, node: u.id ? stage.findOne(`#${u.id}`) ?? undefined : undefined, start: now + u.delay });
+    }
+    pulseAnim.current ??= new Konva.Animation(() => {
+      const t = performance.now();
+      pulses.current = pulses.current.filter((pl) => {
+        const p = (t - pl.start) / SELECT_PULSE_MS;
+        if (p >= 1) { pl.shape.destroy(); return false; }
+        if (pl.node?.getStage()) pl.shape.setAttrs({ x: pl.node.x(), y: pl.node.y(), rotation: pl.node.rotation() });
+        pl.shape.setAttr("p", p);
+        return true;
+      });
+      if (!pulses.current.length) pulseAnim.current?.stop();
+    }, group.getLayer());
+    if (!pulseAnim.current.isRunning()) pulseAnim.current.start();
+  }, [selection]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    pulseAnim.current?.stop();
+    pulseAnim.current = null;
+    pulses.current.forEach((pl) => pl.shape.destroy());
+    pulses.current = [];
+  }, []);
 
   const startEditRef = useRef<(id: string) => void>(() => {});
   const placeHereRef = useRef<() => void>(() => {});
@@ -2156,6 +2220,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         const copies = copyItems(dup.src, dx, dy);
         dup.src.forEach((s, i) => { if (s.type === "doc") props.onCopyDoc?.(s.id, copies[i].id); });
         api.add(copies);
+        land(copies.map((c) => c.id), { drop: true });
         // The copies of what was selected end up selected, ready to be dragged again (a frame's contents go along with it).
         setSelection(copies.filter((_, i) => dup.picked.includes(dup.src[i].id)).map((c) => c.id));
       }
@@ -2323,7 +2388,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
         // The height and the space above the words are set by the effect below, once the words are laid out.
         width: cw * s, height: rh * s, paddingLeft: 8 * s, paddingRight: 8 * s,
-        fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.25, background: "#ffffff", color: cellPaint(editing as TableElement, r, c).ink ?? editing.textColor ?? "#0f172a",
         fontFamily: fontFamily(editing.font), textAlign: cellStyle(editing as TableElement, r, c).align,
         ...textStyleCss(cellStyle(editing as TableElement, r, c)),
       };
@@ -2333,7 +2398,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return {
         position: "absolute", left: (editing.x + 14) * s + camera.x, top: (editing.y + 8) * s + camera.y,
         width: (editing.width - 22) * s, height: (editing.height - 40) * s, padding: `${edge((4 + down) * s)}px ${4 * s}px 0`,
-        fontSize: (editing.fontSize ?? 16) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontSize: (editing.fontSize ?? 16) * s, lineHeight: 1.25, background: "#ffffff", color: editing.textColor ?? "#0f172a",
         fontFamily: fontFamily(editing.font), textAlign: textAlignOf(editing), ...textStyleCss(editing, 600),
       };
     }
@@ -2360,7 +2425,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       ...textStyleCss(editing, isFrame ? 600 : undefined),
       textAlign: textAlignOf(editing),
       background: editing.type === "text" || isFrame ? "rgba(255,255,255,0.9)" : editing.type === "topic" && (editing as TopicElement).level > 0 ? "#ffffff" : editing.fill,
-      color: editing.type === "text" ? editing.stroke : editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827",
+      color: editing.type === "text" ? editing.stroke : editing.textColor ?? (editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827"),
       borderRadius: editing.type === "topic" ? Math.min(editing.height / 2, 28) * s : undefined,
       transform: `rotate(${editing.rotation}deg)`,
       transformOrigin: "top left",
@@ -2512,6 +2577,40 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
    * During an Alt-drag, an item being copied is drawn twice: a still copy where it started (not listening, so clicks go through it),
    * just under the one the pointer is pulling away. The still copy looks like the original, which is what it will be once dropped.
    */
+  // The copy coming off: for a moment the dragged copy fades from solid to see-through and the original it leaves swells a
+  // little and settles (peelPose). Set straight on the nodes, frame by frame, so nothing re-renders while the drag goes on.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!dupGhost || !stage || !landMotionRef.current || dupGhost.size > PEEL_MAX || drawnCount.current > LAND_LIFT_MAX_DRAWN) return;
+    const cam = cameraRef.current;
+    const parts = [...dupGhost].flatMap((id) => {
+      const node = stage.findOne(`#${id}`);
+      if (!node) return [];
+      const el = byId.get(id), left = stage.findOne(`#${id}~left`);
+      // The dragged copy is already drawn see-through; `to` is that, and it starts from the item as it was.
+      return [{ node, left, to: node.opacity(), grow: el && left ? landGrow(Math.max(el.width, el.height) * cam.scale) : 0 }];
+    });
+    if (!parts.length) return;
+    const start = performance.now();
+    let raf = 0;
+    const tick = () => {
+      const p = (performance.now() - start) / PEEL_MS;
+      for (const it of parts) {
+        const pose = peelPose(p, it.grow);
+        it.node.opacity(it.to * (1 + (1 / GHOST_OPACITY - 1) * pose.solid));
+        it.left?.setAttrs({ scaleX: pose.scale, scaleY: pose.scale });
+      }
+      mainLayerRef.current?.batchDraw();
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(raf);
+      // Let go before it finished: the copies are drawn as they should be from here on.
+      for (const it of parts) { it.node.opacity(it.to); it.left?.setAttrs({ scaleX: 1, scaleY: 1 }); }
+    };
+  }, [dupGhost]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const withStill = (raw: BoardElement, drawnItem: React.ReactNode) => {
     // Always the same shape (still copy or nothing, then the item), so starting a drag never remounts the node being dragged.
     let still: React.ReactNode = null;
@@ -2530,7 +2629,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       );
     } else {
       still = (
-        <Group key={`${el.id}~still`} listening={false}>
+        <Group key={`${el.id}~still`} id={`${el.id}~left`} listening={false} {...aroundCenter(bounds(el))}>
           <ElementNode el={{ ...el, id: `${el.id}~still` } as BoardElement} dark={dark} measure={measureLabel(el)}
             zoom={el.type === "dimension" || el.type === "area" || el.type === "frame" ? s : 1} small={isSmall(el)} selected={false} draggable={false} editing={false}
             due={el.type === "calendar" ? dueOnDays : undefined} gevents={el.type === "calendar" ? gEventsByDay.get(el.id) : undefined} room={el.type === "embed" ? props.callRooms?.get(el.id) : undefined}
@@ -2769,17 +2868,21 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
               if (n) landNodes.current.set(k, { ...cur, [part]: n });
               else if (cur[part]) { const { [part]: _gone, ...rest } = cur; if (Object.keys(rest).length) landNodes.current.set(k, rest); else landNodes.current.delete(k); }
             };
-            // They start invisible, a little above the board; the landing loop moves them from the next frame on.
+            // They start invisible, a little above the board (a dropped copy: as it was dragged); the landing loop moves them
+            // from the next frame on.
+            const k0 = l.drop ? 1 : 1 + u.grow;
             return (
               <Fragment key={k}>
                 <Shape ref={reg("shadow")} sceneFunc={landShadowScene} bx={u.box.x} by={u.box.y} bw={u.box.width} bh={u.box.height}
-                  oval={u.oval} dark={dark} lift={1} strength={0} k={1 + u.grow} />
-                <Group ref={reg("group")} x={cx} y={cy} offsetX={cx} offsetY={cy} scaleX={1 + u.grow} scaleY={1 + u.grow} opacity={0}>
+                  oval={u.oval} dark={dark} lift={l.drop ? 0.35 : 1} strength={0} k={k0} />
+                <Group ref={reg("group")} x={cx} y={cy} offsetX={cx} offsetY={cy} scaleX={k0} scaleY={k0} opacity={l.drop ? GHOST_OPACITY : 0}>
                   {items.map((raw) => drawItem(raw, true))}
                 </Group>
               </Fragment>
             );
           }))}
+          {/* The outlines that answer a selection; its children are added in code, never by React. */}
+          <Group ref={pulseGroupRef} listening={false} />
           {selection.map((id) => {
             const el = byId.get(id);
             if (!el || el.type === "connector" || (canEdit && !el.locked)) return null;
@@ -2992,6 +3095,31 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     </div>
   );
 });
+
+/**
+ * The outline that closes onto an item as it is selected, with a faint wash of the selection color over the item (see
+ * selectPose). The shape sits at the item's corner with its rotation; sizes on screen stay the same at any zoom.
+ */
+function selectPulseScene(ctx: Konva.Context, shape: Konva.Shape) {
+  const a = shape.attrs as { w: number; h: number; p: number; dark: boolean };
+  const s = shape.getStage()?.scaleX() || 1;
+  if (!(a.p > 0) || a.p >= 1) return;
+  const pose = selectPose(a.p), pad = pose.pad / s;
+  const c = (ctx as unknown as { _context: CanvasRenderingContext2D })._context;
+  const box = (grow: number, radius: number) => {
+    c.beginPath();
+    if (typeof c.roundRect === "function") c.roundRect(-grow, -grow, a.w + grow * 2, a.h + grow * 2, radius);
+    else c.rect(-grow, -grow, a.w + grow * 2, a.h + grow * 2);
+  };
+  const color = a.dark ? "45,212,191" : "15,133,115";
+  c.save();
+  if (pose.wash > 0) { box(0, 2 / s); c.fillStyle = `rgba(${color},${pose.wash.toFixed(3)})`; c.fill(); }
+  box(pad, 2 / s + pad * 0.6);
+  c.lineWidth = pose.width / s;
+  c.strokeStyle = `rgba(${color},${pose.ring.toFixed(3)})`;
+  c.stroke();
+  c.restore();
+}
 
 /**
  * The shadow under an item that is coming down onto the board: the item's outline (a rounded box or an oval), blurred,

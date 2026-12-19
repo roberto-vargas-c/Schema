@@ -59,7 +59,7 @@ export interface BaseElement {
   align?: "left" | "center" | "right";
   /** Where the text sits inside, top to bottom; each type has its own default (see textValignOf). */
   valign?: "top" | "middle" | "bottom";
-  /** Shapes: text color; dark or white to suit the fill when missing. */
+  /** Color of the item's words (see TEXT_COLOR_TYPES); each type's own when missing (dark or white to suit a shape's fill, say). A text's color is its `stroke`. */
   textColor?: string;
   /** Shapes and connectors: line thickness; 2 when missing. */
   weight?: number;
@@ -551,6 +551,20 @@ export const textStyleCss = (el: TextStyle, weight?: number) => ({
 });
 /** The patch that turns one style on, or off when every item already has it. */
 export const toggleTextStyle = (els: TextStyle[], key: keyof TextStyle): TextStyle => ({ [key]: !els.every((e) => e[key]) });
+
+/**
+ * Item types whose words take a color of their own (`textColor`): everything on the board that is written by hand or
+ * named. A text's color is its `stroke`, so it is not listed; see textColorOf and textColorPatch, which cover both.
+ */
+export const TEXT_COLOR_TYPES: ElementType[] = ["sticky", "rect", "ellipse", "diamond", "shape", "cloud", "topic", "card", "table", "frame", "connector", "doc", "folder", "calendar", "embed", "model"];
+/** Whether an item's words can be given a color: a text, a connector with a caption, or any other type in TEXT_COLOR_TYPES. */
+export const takesTextColor = (el: Pick<BaseElement, "type" | "text">) =>
+  el.type === "text" || (el.type === "connector" ? !!el.text : TEXT_COLOR_TYPES.includes(el.type));
+/** The color chosen for an item's words; none when they follow the item's own (automatic) color. */
+export const textColorOf = (el: Pick<BaseElement, "type" | "stroke" | "textColor">): string | undefined => (el.type === "text" ? el.stroke : el.textColor);
+/** The patch that gives an item's words a color; no color puts them back to automatic (a text turns to its default ink). */
+export const textColorPatch = (el: Pick<BaseElement, "type">, color: string | undefined): Partial<BaseElement> =>
+  el.type === "text" ? { stroke: color ?? "#111827" } : { textColor: color };
 
 export type TextAlign = "left" | "center" | "right";
 export type TextValign = "top" | "middle" | "bottom";

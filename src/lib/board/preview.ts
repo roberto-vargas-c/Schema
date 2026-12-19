@@ -25,6 +25,9 @@ const TEXTURE = /^\/textures\/[\w-]+\.webp$/;
 /** Pictures a preview may show: the board's own files and bundled textures, never an outside address. */
 const ownPicture = (src: unknown): src is string => typeof src === "string" && (ASSET.test(src) || TEXTURE.test(src));
 
+const hostOf = (url: unknown) => {
+  try { return new URL(String(url)).hostname.replace(/^www\./, ""); } catch { return undefined; }
+};
 const round = (n: number) => Math.round(n * 10) / 10;
 const cut = (s: unknown, n = MAX_TEXT) => (typeof s === "string" ? (s.length > n ? `${s.slice(0, n - 1)}…` : s) : undefined);
 
@@ -85,7 +88,8 @@ function slim(e: BoardElement): BoardElement | null {
       // A board link keeps which board it opens (id first: "Linked from" looks for it this way, see backlinkNeedle).
       const ref = boardRefOf(m);
       if (ref) return add({ url: "", board: { id: ref.id, ...(ref.frame ? { frame: ref.frame } : {}) } });
-      return add({ url: "", title: cut(m.title, 60), site: cut(m.site, 40), ...(ownPicture(m.image) ? { image: m.image } : {}) });
+      // The address itself is left out, so a link with no site name keeps its host to show.
+      return add({ url: "", title: cut(m.title, 60), site: cut(m.site || hostOf(m.url), 40), ...(ownPicture(m.image) ? { image: m.image } : {}), ...(m.chip ? { chip: true } : {}) });
     }
     case "video":
       return add({ src: "" });

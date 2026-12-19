@@ -4,7 +4,7 @@ import type { TablePick } from "@/lib/board/tableCells";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, Upload, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video, StickyNote, LayoutList } from "lucide-react";
+import { Undo2, Redo2, ExternalLink, ChevronLeft, ChevronRight, History, Maximize, MessageSquare, Minus, Plus, Share2, Presentation, Vote, Users, X, Sparkles, Move, Upload, ZoomIn, Mouse, MoreHorizontal, Star, MessagesSquare, Phone, PhoneOff, Video, StickyNote, LayoutList, Folder as FolderIcon } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ImageElement, type EmbedElement, type ConnectorElement, type VideoElement, type ModelElement, type StickerElement, type ConnectorStyle, type DocElement, type FolderElement, type FolderFile, type CalendarElement, docFragment, type TableSize, DEFAULT_TABLE_SIZE } from "@/lib/board/types";
 import { SHAPE_STYLES, type ShapeStyle } from "@/lib/board/shapes";
 import { embedUrlFor, looksLikeUrl } from "./embeds";
@@ -71,6 +71,7 @@ import { PenMenuButton, PenPalette } from "./PenPalette";
 import { PEN_TIPS, type PenTip } from "@/lib/board/penTips";
 import { assetIdOf, loadBlobPicture, loadCorsPicture, primeThumb, setThumbUploader, thumbFromBlob } from "./imageCache";
 import { primeGif } from "./gif";
+import { heavyPictureOptions, isPicture, splitHeavyPictures, type HeavyChoice } from "@/lib/board/heavyPictures";
 import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQuality, QUALITIES, type Quality } from "./imageQuality";
 import { CropDialog, applyCrop } from "./CropDialog";
 import { VideoPlayer } from "./VideoPlayer";
@@ -136,7 +137,7 @@ export type BoardAppProps = {
   canManage: boolean;
   shareToken: string | null;
   /** The largest file the server takes, and whether big ones go up in pieces (kept in the database) or whole (object storage). */
-  uploads?: { maxBytes: number; pieces: boolean; /** The largest 3D model. */ modelMaxBytes?: number };
+  uploads?: { maxBytes: number; pieces: boolean; /** The largest 3D model. */ modelMaxBytes?: number; /** The largest picture kept as it is in a folder, to download. */ keepMaxBytes?: number };
   sharing: Sharing | null;
   teams: { id: string; name: string }[];
   realtimeUrl: string;
@@ -172,6 +173,10 @@ export function BoardApp(p: BoardAppProps) {
   const FILE_MAX_BYTES = p.uploads?.maxBytes ?? DEFAULT_FILE_MAX_BYTES;
   const MODEL_MAX = p.uploads?.modelMaxBytes ?? FILE_MAX_BYTES;
   /** The largest file of this kind the board takes. */
+  /** Pictures over the limit can still be kept as they are in a folder, where the deployment stores files that large. */
+  const KEEP_MAX = Math.max(p.uploads?.keepMaxBytes ?? 0, FILE_MAX_BYTES);
+  const heavyLimits = { maxBytes: FILE_MAX_BYTES, keepMaxBytes: KEEP_MAX };
+  const isHeavyPicture = (f: File) => f.size > FILE_MAX_BYTES && isPicture(f) && !modelFormatOf(f.name);
   const limitFor = (f: File) => (kindOf(f) === "model" ? MODEL_MAX : FILE_MAX_BYTES);
   const { elements: liveElements, peers, status, synced, me, api: rawApi, session, votes, doc: ydoc, signal } = useBoard(p.boardId, p.shareToken, p.realtimeUrl);
   // Version history preview: show a saved version read-only instead of the live board.
@@ -665,6 +670,8 @@ export function BoardApp(p: BoardAppProps) {
   }, [shrinkJobs.length]);
   /** Videos over the limit, waiting for the person to say whether to lower their quality. */
   const [shrinkAsk, setShrinkAsk] = useState<{ items: { file: File; plan: ShrinkPlan | PdfShrinkPlan }[]; resolve: (yes: boolean) => void } | null>(null);
+  /** Pictures over the limit, waiting for the person to pick a smaller quality or a folder that keeps the originals. */
+  const [pictureAsk, setPictureAsk] = useState<{ files: File[]; resolve: (choice: HeavyChoice | null) => void } | null>(null);
   const [scaleDialog, setScaleDialog] = useState<{ lengthPx: number | null; plan: ImageElement | null } | null>(null);
   const planInputRef = useRef<HTMLInputElement>(null);
   const planAt = (pt: { x: number; y: number }) => {
@@ -697,12 +704,12 @@ export function BoardApp(p: BoardAppProps) {
     setThumbUploader(canEdit ? storeThumb : null);
     return () => setThumbUploader(null);
   }, [canEdit, storeThumb]);
-  const uploadBlob = async (blob: Blob, name: string) => {
+  const uploadBlob = async (blob: Blob, name: string, opts?: { /** A picture over the limit, kept as it is in a folder. */ keep?: boolean }) => {
     const type = blob.type || mediaTypeFromName(name);
     // Big files go up in pieces when the server asks for that (files kept in the database); the first piece starts the upload.
     const fail = async (res: Response) => new Error(((await res.json().catch(() => ({}))).error && tr((await res.json().catch(() => ({}))).error)) ?? tr("Upload failed ({status})", { status: res.status }));
     const first = p.uploads?.pieces !== false && blob.size > UPLOAD_PIECE ? blob.slice(0, UPLOAD_PIECE) : blob;
-    const res = await fetch(`/api/boards/${p.boardId}/assets${q}`, { method: "POST", headers: { "content-type": type, "x-file-size": String(blob.size) }, body: first });
+    const res = await fetch(`/api/boards/${p.boardId}/assets${q}${opts?.keep ? `${q ? "&" : "?"}keep=1` : ""}`, { method: "POST", headers: { "content-type": type, "x-file-size": String(blob.size) }, body: first });
     if (!res.ok) throw await fail(res);
     const { url, pieceBytes } = (await res.json()) as { url: string; pieceBytes?: number };
     if (first.size < blob.size) {
@@ -848,14 +855,16 @@ export function BoardApp(p: BoardAppProps) {
   /** Uploads files into a folder as they are (pictures aren't made lighter: a folder keeps originals), each added once it's up. */
   const addToFolder = async (id: string, list: File[]) => {
     if (!canEdit) return;
-    const files = list.filter((f) => f.size <= FILE_MAX_BYTES);
+    // A picture over the limit is kept too, where the deployment stores files that large: nothing draws it on the board.
+    const kept = (f: File) => isHeavyPicture(f) && heavyPictureOptions(f, heavyLimits).keep;
+    const files = list.filter((f) => f.size <= FILE_MAX_BYTES || kept(f));
     const skipped = list.length - files.length;
     const failed: string[] = [];
     for (const [i, f] of files.entries()) {
       const name = f.name || tr("file");
       setFolderBusy({ id, msg: files.length > 1 ? tr("Uploading {name} ({i} of {count})…", { name, i: i + 1, count: files.length }) : tr("Uploading {name}…", { name }) });
       try {
-        const url = await uploadBlob(f, name);
+        const url = await uploadBlob(f, name, { keep: kept(f) });
         const cur = api.get(id) as FolderElement | undefined;
         if (!cur) break; // the folder was deleted meanwhile
         const file: FolderFile = {
@@ -1571,6 +1580,18 @@ export function BoardApp(p: BoardAppProps) {
     const pdfOriginals = new Map<File, File>();
     const shrinkFailed: string[] = [];
     let declined = 0;
+    // Pictures over the limit: made smaller to fit (high or medium quality) or kept as they are in a new folder, as the person picks.
+    const heavyPictures = list.filter(isHeavyPicture);
+    const forced = new Map<File, Quality>();
+    let keepInFolder: File[] = [];
+    if (heavyPictures.length) {
+      const choice = await new Promise<HeavyChoice | null>((resolve) => setPictureAsk({ files: heavyPictures, resolve }));
+      setPictureAsk(null);
+      const split = splitHeavyPictures(heavyPictures, choice, heavyLimits);
+      if (choice === "high" || choice === "medium") for (const f of split.reduce) forced.set(f, choice);
+      keepInFolder = split.keep;
+      if (!choice) declined += heavyPictures.length;
+    }
     if (heavy.length || heavyPdfs.length) {
       const count = heavy.length + heavyPdfs.length;
       setImporting(!heavyPdfs.length ? trn(count, "Checking the video…", "Checking the videos…") : !heavy.length ? trn(count, "Checking the PDF…", "Checking the PDFs…") : tr("Checking the files…"));
@@ -1621,13 +1642,13 @@ export function BoardApp(p: BoardAppProps) {
     // Those run in the background: the person keeps working and is told when each one is on the board.
     const shrinkAt = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
     [...shrink].forEach(([f, dims], i) => void shrinkInBackground(f, { x: shrinkAt.x + i * 40, y: shrinkAt.y + i * 40 }, dims));
-    const files = list.filter((f) => f.size <= limitFor(f));
+    const files = list.filter((f) => f.size <= limitFor(f) || forced.has(f));
     // A model over the limit gets its own message: what the limit is, and how to make the file smaller.
     const bigModels = list.filter((f) => kindOf(f) === "model" && f.size > MODEL_MAX);
     const tooBig = bigModels.length ? tr("“{name}” is {size}. 3D models can be up to {limit} MB here: export only the layers the board needs, or save the model as .glb, which is much smaller.",
       { name: bigModels[0].name, size: formatBytes(bigModels[0].size), limit: Math.round(MODEL_MAX / 1024 / 1024) }) : null;
-    const skipped = list.length - files.length - declined - shrink.size - bigModels.length - shrinkFailed.length;
-    if (!files.length) { if (shrinkFailed.length) setError(tr("Couldn't add {files}", { files: shrinkFailed.join("; ") })); else if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
+    const skipped = list.length - files.length - keepInFolder.length - declined - shrink.size - bigModels.length - shrinkFailed.length;
+    if (!files.length && !keepInFolder.length) { if (shrinkFailed.length) setError(tr("Couldn't add {files}", { files: shrinkFailed.join("; ") })); else if (tooBig) setError(tooBig); else if (skipped > 0) setError(tr("Files must be under {v0} MB", { v0: FILE_MAX_BYTES / 1024 / 1024 })); return; }
     // 3D and CAD files no browser can read still go on the board as a file to download, with a word on what to export instead.
     const unreadable = files.map((f) => unreadableModel(f.name)).find(Boolean) ?? null;
     const origin = at ?? canvasRef.current?.viewportCenter() ?? { x: 0, y: 0 };
@@ -1648,18 +1669,20 @@ export function BoardApp(p: BoardAppProps) {
     const items: BoardElement[][] = [];
     // Multi-page PDFs added as one item each: their next pages are rendered in the background once they're on the board.
     const pdfDocsAdded: string[] = [];
-    const pod = startPod(files, origin);
+    const pod = startPod([...files, ...keepInFolder], origin);
     let added = 0;
     try {
       for (let [i, f] of files.entries()) {
         const tag = files.length > 1 ? ` ${i + 1}/${files.length}` : "";
         try {
           let kind = kindOf(f);
+          const lighter = forced.get(f);
           // Pictures the board can't show directly (SVG, BMP, AVIF…) become PNGs when the browser can read them.
           if (kind === "file" && /^image\//.test(f.type || "")) {
             const png = await toPng(f);
             if (png) { f = png; kind = "image"; }
           }
+          if (lighter && kind !== "image") throw new Error(tr("this browser can't read it, so it can't be made smaller"));
           if (kind === "file") {
             setImporting(tr("Uploading {name}{tag}…", { name: f.name || tr("file"), tag }));
             const name = f.name || tr("file");
@@ -1731,7 +1754,10 @@ export function BoardApp(p: BoardAppProps) {
             items.push([el]);
           } else {
             setImporting(tr("Uploading image{tag}…", { tag }));
-            const url = await uploadBlob(await reduceImage(f, qualityFor()), f.name);
+            // A picture over the limit goes at the quality the person picked for it (or lighter, on a board with many pictures).
+            const small = await reduceImage(f, lighter ? lowerQuality(lighter, qualityFor()) : qualityFor()).catch((e) => { if (lighter) throw new Error(tr("it is too large for this browser to make smaller")); throw e; });
+            if (small.size > FILE_MAX_BYTES) throw new Error(tr("it couldn't be made small enough"));
+            const url = await uploadBlob(small, f.name);
             const img = new window.Image();
             await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = url; });
             const k = Math.min(1, 480 / Math.max(img.width, img.height));
@@ -1744,6 +1770,22 @@ export function BoardApp(p: BoardAppProps) {
           failed.push(`${f.name}: ${e instanceof Error ? e.message : "upload failed"}`);
         }
         pod.step(i + 1);
+      }
+      // The originals of pictures over the limit go into a new folder, next to whatever else was added.
+      if (keepInFolder.length) {
+        const kept: FolderFile[] = [];
+        for (const [i, f] of keepInFolder.entries()) {
+          const name = f.name || tr("image");
+          setImporting(keepInFolder.length > 1 ? tr("Uploading {name} ({i} of {count})…", { name, i: i + 1, count: keepInFolder.length }) : tr("Uploading {name}…", { name }));
+          try {
+            const url = await uploadBlob(f, name, { keep: true });
+            kept.push({ id: newId(), url, name, type: f.type || mediaTypeFromName(name), size: f.size, added: new Date().toISOString(), ...(p.user && { by: p.user.name }) });
+          } catch (e) {
+            failed.push(`${name}: ${e instanceof Error ? e.message : "upload failed"}`);
+          }
+          pod.step(files.length + i + 1);
+        }
+        if (kept.length) items.push([makeElement("folder", 0, 0, { title: kept.length === 1 ? kept[0].name.replace(/\.[^.]+$/, "") : tr("Original pictures"), files: kept } as Partial<BoardElement>)]);
       }
       // Rows about as wide as they are tall, centered on the drop point (or where the waiting card was dragged to).
       const land = pod.at();
@@ -1790,6 +1832,7 @@ export function BoardApp(p: BoardAppProps) {
       if (failed.length) setError(tr("Couldn't add {files}", { files: failed.join("; ") }));
       else if (tooBig) setError(tooBig);
       else if (unreadable) setToast(tr(unreadable));
+      else if (keepInFolder.length && !skipped) setToast(trn(keepInFolder.length, "The original is in a folder on the board: open it to see or download the picture.", "The originals are in a folder on the board: open it to see or download the pictures."));
       else if (skipped) setToast(trn(skipped, "{n} file was skipped (files must be under {mb} MB)", "{n} files were skipped (files must be under {mb} MB)", { mb: FILE_MAX_BYTES / 1024 / 1024 }));
       else if (autoUsed) {
         const label = tr(QUALITIES.find((x) => x.id === autoUsed)!.label).replace(/^\w+ \((.*)\)$/, "$1");
@@ -3258,6 +3301,45 @@ export function BoardApp(p: BoardAppProps) {
                     shrinkAsk.resolve(true);
                   }}>{tr("Lower quality and add")}</button>
                 </> : <button autoFocus className="btn-primary" onClick={() => shrinkAsk.resolve(false)}>OK</button>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {pictureAsk && (() => {
+        const one = pictureAsk.files.length === 1;
+        const limit = `${FILE_MAX_BYTES / 1024 / 1024} MB`;
+        const opts = pictureAsk.files.map((f) => heavyPictureOptions(f, heavyLimits));
+        const canReduce = opts.some((o) => o.reduce), canKeep = opts.some((o) => o.keep);
+        const label = (id: Quality) => tr(QUALITIES.find((x) => x.id === id)!.label);
+        return (
+          <div className="m-scrim fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => pictureAsk.resolve(null)}>
+            <div className="card w-full max-w-[38rem] space-y-3 p-5" data-testid="picture-ask" onClick={(e) => e.stopPropagation()}>
+              <h2 className="text-lg font-semibold">{one ? tr("This picture is too large") : tr("Some pictures are too large")}</h2>
+              <p className="text-sm text-slate-600">{tr("Boards take pictures up to {limit}.", { limit })}{" "}
+                {canReduce && canKeep ? trn(pictureAsk.files.length, "Make it smaller so it fits, or keep the original in a folder on the board, to download. Your own file stays as it is.", "Make them smaller so they fit, or keep the originals in a folder on the board, to download. Your own files stay as they are.")
+                  : canReduce ? trn(pictureAsk.files.length, "Make it smaller so it fits? Your own file stays as it is.", "Make them smaller so they fit? Your own files stay as they are.")
+                  : canKeep ? trn(pictureAsk.files.length, "Keep the original in a folder on the board, to download?", "Keep the originals in a folder on the board, to download?")
+                  : trn(pictureAsk.files.length, "It can't be added.", "They can't be added.")}</p>
+              <ul className="max-h-48 space-y-1.5 overflow-y-auto text-sm">
+                {pictureAsk.files.map((file, i) => (
+                  <li key={i} className="rounded-lg bg-slate-50 px-3 py-2">
+                    <div className="truncate font-medium">{file.name || tr("image")}</div>
+                    <div className="text-xs text-slate-500">
+                      {formatBytes(file.size)}
+                      {!opts[i].reduce && " " + tr("· can't be made smaller here")}
+                      {!opts[i].keep && KEEP_MAX > FILE_MAX_BYTES && " " + tr("· too large for a folder (up to {limit} MB)", { limit: Math.round(KEEP_MAX / 1024 / 1024) })}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap justify-end gap-2">
+                {canReduce || canKeep ? <>
+                  <button className="btn-ghost" onClick={() => pictureAsk.resolve(null)}>{tr("Skip")}</button>
+                  {canKeep && <button autoFocus={!canReduce} className={canReduce ? "btn-ghost" : "btn-primary"} onClick={() => pictureAsk.resolve("folder")}><FolderIcon size={15} />{" "}{tr("Keep in a folder")}</button>}
+                  {canReduce && <button className="btn-ghost" onClick={() => pictureAsk.resolve("medium")}>{label("medium")}</button>}
+                  {canReduce && <button autoFocus className="btn-primary" onClick={() => pictureAsk.resolve("high")}>{label("high")}</button>}
+                </> : <button autoFocus className="btn-primary" onClick={() => pictureAsk.resolve(null)}>OK</button>}
               </div>
             </div>
           </div>

@@ -136,5 +136,11 @@ export function forDark(el: BoardElement): BoardElement {
     // A table look with its own dark paper keeps its lines too.
     if (el.type !== "card" && !(el.type === "table" && tableDesign((el as { style?: string }).style).fixed)) stroke = darkOutline(el.stroke);
   }
+  // Words given a color of their own are lifted wherever what is behind them turned dark. A sticky note and a folder keep
+  // their colors, and so does a shape whose fill stayed as it is, so words chosen to suit them still do.
+  if (el.textColor && el.type !== "connector" && el.type !== "sticky" && el.type !== "folder"
+    && (!FILLED.has(el.type) || el.type === "frame" || fill !== el.fill || !parse(el.fill) || (el.type === "topic" && (el as { level?: number }).level !== 0))) {
+    textColor = darkInk(el.textColor);
+  }
   return fill === el.fill && stroke === el.stroke && textColor === el.textColor ? el : { ...el, fill, stroke, textColor };
 }

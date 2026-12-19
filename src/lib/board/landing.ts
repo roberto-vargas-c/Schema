@@ -50,6 +50,45 @@ export function landPose(p: number, grow: number): LandPose {
 }
 
 /**
+ * A copy pulled off an item (an Alt-drag): for PEEL_MS the copy under the pointer goes from solid to see-through, and the
+ * original it leaves behind swells a little and comes back, as if it sprang back when the copy came off.
+ */
+export const PEEL_MS = 200;
+/** The copy being set down where the drag ends: it turns solid, presses into the board with a small bounce, and a ripple leaves. */
+export const COPY_DROP_MS = 260;
+
+export type PeelPose = {
+  /** How solid the copy still is, 1 (like the original) to 0 (the see-through copy it stays while dragged). */
+  solid: number;
+  /** The original's size, around its center. */
+  scale: number;
+};
+
+/** A copy `p` (0 to 1) of the way through coming off its original. `grow` as for a landing (see landGrow). */
+export function peelPose(p: number, grow: number): PeelPose {
+  p = clamp01(p);
+  if (p >= 1) return { solid: 0, scale: 1 };
+  // The swell is quick up and slower down.
+  return { solid: (1 - p) ** 3, scale: 1 + grow * 0.45 * Math.sin(Math.PI * Math.sqrt(p)) * (1 - p) };
+}
+
+/**
+ * A dragged copy `p` (0 to 1) of the way through being set down. It starts as the dragged copy looked (its size, `ghost`
+ * opacity), so nothing jumps when the pointer lets go, dips under its size, and ends exactly at 1 and solid.
+ */
+export function copyDropPose(p: number, grow: number, ghost: number): LandPose {
+  p = clamp01(p);
+  if (p >= 1) return { scale: 1, opacity: 1, lift: 0, shadow: 0 };
+  const bounce = Math.exp(-3 * p) * Math.sin(2 * Math.PI * p);
+  return {
+    scale: 1 - grow * 0.5 * bounce,
+    opacity: ghost + (1 - ghost) * Math.min(1, p / 0.3),
+    lift: 0.35 * (1 - p) ** 2,
+    shadow: Math.min(1, p / 0.15) * (1 - p),
+  };
+}
+
+/**
  * How much bigger an item starts: enough that its edges travel about 22 px on screen, so a big picture doesn't sweep
  * across the view and a small sticker still visibly drops. `side` is its longest side on screen, in px.
  */

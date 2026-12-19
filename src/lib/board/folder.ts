@@ -28,6 +28,23 @@ export function kindOfFile(f: Pick<FolderFile, "name" | "type">): FileKind {
   return BY_EXT[extOf(f.name)] ?? (t.startsWith("audio/") ? "audio" : t.startsWith("text/") ? "text" : "file");
 }
 
+/**
+ * The name a file gets when someone types a new one: tidied, and with its extension kept when they left it off
+ * ("Site plan" for "plan.pdf" becomes "Site plan.pdf"). A different known extension typed on purpose stays. Nothing typed keeps the old name.
+ */
+export function renamedFile(old: string, typed: string) {
+  // eslint-disable-next-line no-control-regex
+  const name = typed.replace(/[\u0000-\u001f\u007f\\/]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+$/, "");
+  if (!name) return old;
+  const ext = extOf(old), now = extOf(name);
+  const keep = ext && now !== ext && !(now in BY_EXT) ? `.${ext}` : "";
+  const max = 120 - keep.length;
+  return (name.length > max ? name.slice(0, max).trim() : name) + keep;
+}
+
+/** How much of a file's name to select when renaming starts: everything before its extension. */
+export const baseLength = (name: string) => (extOf(name) && name.lastIndexOf(".") > 0 ? name.lastIndexOf(".") : name.length);
+
 /** Pictures and videos the board can show (the server serves only those inline; the rest are downloads). */
 export function canPreview(f: Pick<FolderFile, "name" | "type">) {
   const k = kindOfFile(f);

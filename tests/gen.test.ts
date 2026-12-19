@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { makeElement, type BoardElement, type ConnectorElement, type GenElement, type ImageElement } from "../src/lib/board/types";
 import { connectorPath, connectorTarget } from "../src/components/board/geometry";
 import { flowWires, isFlowWire, pluggedIn, canFeed, flowLink, freeSpot, genBusy, genHeight, genInputs, genLayout, genPrompt, nodeAfter, shownPicture, spotBefore } from "../src/lib/board/gen";
+import { REFS_MAX, refGroups, sheetGrid } from "../src/lib/board/render";
 
 const picture = (x: number, y: number, src = "/api/assets/a") => Object.assign(makeElement("image", x, y, { width: 300, height: 200 }), { src }) as ImageElement;
 const note = (text: string, x = 0, y = 0) => makeElement("sticky", x, y, { text });
@@ -135,4 +136,22 @@ test("wires into one node plug in side by side, in the order they come from", ()
   const one = flowLink(top, g);
   const pts = connectorPath(one, byId).points;
   assert.deepEqual(pluggedIn(pts, flowWires([g, top, one]).get(one.id)!), pts);
+});
+
+test("up to 20 references go in: past what a model reads, the last ones share one picture", () => {
+  assert.equal(REFS_MAX, 20);
+  assert.deepEqual(refGroups(0, 4), []);
+  assert.deepEqual(refGroups(3, 4), [[0], [1], [2]]);
+  assert.deepEqual(refGroups(4, 4), [[0], [1], [2], [3]]);
+  // a model that reads one reference gets all of them as one sheet
+  assert.deepEqual(refGroups(3, 1), [[0, 1, 2]]);
+  const twenty = refGroups(20, 4);
+  assert.equal(twenty.length, 4);
+  assert.deepEqual(twenty.slice(0, 3), [[0], [1], [2]]);
+  assert.deepEqual(twenty[3], Array.from({ length: 17 }, (_, i) => i + 3));
+  // the ones past 20 are left out
+  assert.equal(refGroups(30, 4).flat().length, 20);
+  assert.deepEqual(sheetGrid(1), { cols: 1, rows: 1 });
+  assert.deepEqual(sheetGrid(5), { cols: 3, rows: 2 });
+  assert.deepEqual(sheetGrid(20), { cols: 5, rows: 4 });
 });

@@ -65,3 +65,11 @@ test("frames to pick are in reading order", () => {
   const a = makeElement("frame", 900, 0, { text: "B" }), b = makeElement("frame", 0, 0, { text: " A " }), c = makeElement("frame", 0, 800, { text: "" });
   assert.deepEqual(framesToPick([a, makeElement("sticky", 0, 0), c, b]).map((f) => f.title), ["A", "B", ""]);
 });
+
+test("a link card's preview keeps what its small drawing shows: a pill stays a pill, and a link with no site name keeps its host", () => {
+  const link = { ...makeElement("embed", 0, 0), url: "https://www.example.com/some/page", title: "", chip: true } as BoardElement;
+  const [kept] = buildPreview([link]).elements as unknown as { url: string; site?: string; chip?: boolean }[];
+  assert.equal(kept.url, "");
+  assert.equal(kept.site, "example.com");
+  assert.equal(kept.chip, true);
+});

@@ -57,6 +57,65 @@ function Label({ el, color, align = "center", pad = 12, valign = "middle" }: {
   );
 }
 
+/** At most `max` lines of text that fit `width`; a word too long for a line is cut, and the last line ends in … when text is left over. */
+function fitLines(text: string, width: number, size: number, max: number): string[] {
+  const chars = Math.max(2, Math.floor(width / (size * 0.58)));
+  const all = wrap(text.trim(), width, size).filter(Boolean);
+  const lines = all.slice(0, Math.max(1, max)).map((l) => (l.length > chars ? `${l.slice(0, chars - 1)}…` : l));
+  const last = lines.length - 1;
+  if (all.length > lines.length && !lines[last].endsWith("…")) lines[last] = `${lines[last].slice(0, chars - 1).trimEnd()}…`;
+  return lines;
+}
+
+/**
+ * A link card, laid out the way the board draws it (LinkCard in ElementNode.tsx): the page's picture or a tile on the left,
+ * then the title on up to two lines and the site under it. Nothing is drawn past the card's edge.
+ */
+function LinkCard({ el, P }: { el: EmbedElement; P: Palette }) {
+  const sans = "ui-sans-serif, system-ui, sans-serif";
+  const label = el.title || el.site || "";
+  if (el.chip) {
+    // A pill: one line, as tall as the box allows.
+    const size = el.height * 0.46;
+    return (
+      <g>
+        <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={el.height / 2} fill={P.paper} stroke={P.rule} strokeWidth={Math.max(0.5, el.height / 30)} />
+        <text x={el.x + el.width / 2} y={el.y + el.height / 2 + size * 0.35} fontSize={size} fontWeight={600} fill="#0f8573" textAnchor="middle" fontFamily={sans}>
+          {fitLines(`↗ ${label}`, el.width - el.height * 0.5, size, 1)[0]}
+        </text>
+      </g>
+    );
+  }
+  const pad = Math.min(12, el.height * 0.1);
+  const side = Math.max(0, el.height - pad * 2);
+  // A picture gets a wider frame, but leaves the text at least half the card.
+  const thumbW = el.image ? Math.max(side, Math.min(Math.round(side * 16 / 9), Math.round(el.width * 0.5) - pad)) : side;
+  const textX = pad + thumbW + pad, textW = el.width - textX - pad;
+  const size = 15, lh = 19;
+  // The site's line goes when the card is too short for it under the title.
+  const site = el.title && el.site && el.height >= 76 ? el.site : "";
+  const titleLines = textW > 20 ? fitLines(label, textW, size, Math.min(2, Math.floor((el.height - (site ? 44 : 20)) / lh))) : [];
+  return (
+    <g>
+      <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={10} fill={P.paper} stroke={P.rule} strokeWidth={2} />
+      {/* Clipped to the card: the estimate of what fits is rough, and a title must never run out of it. */}
+      <svg x={el.x} y={el.y} width={el.width} height={el.height}>
+        <rect x={pad} y={pad} width={thumbW} height={side} rx={8} fill={el.image ? P.header : "#e0f2fe"} />
+        {el.image
+          ? <Picture src={el.image} x={pad} y={pad} width={thumbW} height={side} cover />
+          : <path d="M-8,3 a6,6 0 0 1 0,-9 l5,-5 a6,6 0 0 1 9,9 l-2,2 M8,-3 a6,6 0 0 1 0,9 l-5,5 a6,6 0 0 1 -9,-9 l2,-2"
+              transform={`translate(${pad + side / 2} ${pad + side / 2}) scale(${side / 60})`} fill="none" stroke="#0369a1" strokeWidth={3} strokeLinecap="round" />}
+        {titleLines.length > 0 && (
+          <text fontSize={size} fontWeight={600} fill={el.textColor ?? P.ink} fontFamily={sans}>
+            {titleLines.map((l, i) => <tspan key={i} x={textX} y={16 + size * 0.85 + i * lh}>{l}</tspan>)}
+          </text>
+        )}
+        {site && textW > 20 && <text x={textX} y={el.height - 16} fontSize={11} fill={P.faint} fontFamily={sans}>{fitLines(site, textW, 11, 1)[0]}</text>}
+      </svg>
+    </g>
+  );
+}
+
 const isDarkFill = (hex: string) => {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (!m) return false;
@@ -72,13 +131,16 @@ const polyline = (pts: number[], ox: number, oy: number) => {
 };
 
 /** A board picture: its small preview, or the picture itself when it has none. Only the board's own files and textures. */
-function Picture({ src, x, y, width, height, crop, flipX, flipY }: {
+function Picture({ src, x, y, width, height, crop, flipX, flipY, cover }: {
   src: string; x: number; y: number; width: number; height: number; crop?: ImageElement["crop"]; flipX?: boolean; flipY?: boolean;
+  /** Fill the box with the middle of the picture instead of stretching all of it. */
+  cover?: boolean;
 }) {
   const asset = /^\/api\/assets\/[0-9a-f]{32}$/.test(src);
   const [full, setFull] = useState(!asset);
   if (!asset && !/^\/textures\//.test(src)) return <rect x={x} y={y} width={width} height={height} fill="#e2e8f0" />;
   const href = full ? src : `${src}/thumb`;
+  if (cover) return <image href={href} x={x} y={y} width={width} height={height} preserveAspectRatio="xMidYMid slice" onError={() => setFull(true)} />;
   const c = crop ?? { x: 0, y: 0, width: 1, height: 1 };
   const flip = flipX || flipY ? `translate(${flipX ? 1 : 0} ${flipY ? 1 : 0}) scale(${flipX ? -1 : 1} ${flipY ? -1 : 1})` : undefined;
   return (
@@ -223,7 +285,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
             const y0 = el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35) - ((shown.length - 1) * lh) / 2;
             return (
               <text key={`${r}-${c}`} fontSize={fs} fontWeight={st.bold ? 600 : 400} fontStyle={st.italic ? "italic" : undefined} textAnchor={a === "left" ? "start" : a === "right" ? "end" : "middle"}
-                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">
+                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? el.textColor ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">
                 {shown.map((line, i) => <tspan key={i} x={el.x + (a === "left" ? xs[c] + 8 : a === "right" ? xs[c + 1] - 8 : (xs[c] + xs[c + 1]) / 2)} y={y0 + i * lh}>{cut(line, i === shown.length - 1 && all.length > shown.length)}</tspan>)}
               </text>
             );
@@ -236,7 +298,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill={P.paper} stroke={P.rule} strokeWidth={2} />
-          {title && <text x={el.x + 20} y={el.y + 40} fontSize={18} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{title.length > el.width / 11 ? `${title.slice(0, Math.floor(el.width / 11))}…` : title}</text>}
+          {title && <text x={el.x + 20} y={el.y + 40} fontSize={18} fontWeight={600} fill={el.textColor ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{title.length > el.width / 11 ? `${title.slice(0, Math.floor(el.width / 11))}…` : title}</text>}
           {[1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i % 3 === 2 ? 0.7 : 1)} height={10} rx={4} fill={P.line} />)}
         </g>
       );
@@ -250,13 +312,13 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={10} fill={P.paper} stroke={P.rule} strokeWidth={2} />
-          <text x={el.x + head * 0.4} y={el.y + head * 0.66} fontSize={head * 0.42} fontWeight={700} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{periodLabel(c)}</text>
+          <text x={el.x + head * 0.4} y={el.y + head * 0.66} fontSize={head * 0.42} fontWeight={700} fill={el.textColor ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{periodLabel(c)}</text>
           <line x1={el.x} x2={el.x + el.width} y1={el.y + head + names} y2={el.y + head + names} stroke={P.line} strokeWidth={2} />
           {days.map((d) => (
             <g key={d.day}>
               <rect x={el.x + d.x} y={el.y + d.y} width={d.width} height={d.height} fill={d.inMonth ? "none" : P.header} stroke={P.line} strokeWidth={1.5} />
               {d.day === now && <circle cx={el.x + d.x + band * 0.66} cy={el.y + d.y + band * 0.6} r={band * 0.43} fill="#0f8573" />}
-              <text x={el.x + d.x + band * 0.66} y={el.y + d.y + band * 0.6 + num * 0.35} textAnchor="middle" fontSize={num} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? P.ink : P.faint}
+              <text x={el.x + d.x + band * 0.66} y={el.y + d.y + band * 0.6 + num * 0.35} textAnchor="middle" fontSize={num} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? el.textColor ?? P.ink : P.faint}
                 fontFamily="ui-sans-serif, system-ui, sans-serif">{Number(d.day.slice(8))}</text>
             </g>
           ))}
@@ -281,7 +343,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
         <g>
           <path d={`M${el.x},${el.y + tab} V${el.y + 8} Q${el.x},${el.y} ${el.x + 8},${el.y} H${el.x + el.width * 0.38} L${el.x + el.width * 0.46},${el.y + tab} Z`} fill={el.fill} />
           <rect x={el.x} y={el.y + tab - 1} width={el.width} height={el.height - tab + 1} rx={8} fill={el.fill} />
-          {f.title && <text x={el.x + 16} y={el.y + el.height - 18} fontSize={18} fontWeight={600} fill={ink(el.fill)} fontFamily="ui-sans-serif, system-ui, sans-serif">{f.title}</text>}
+          {f.title && <text x={el.x + 16} y={el.y + el.height - 18} fontSize={18} fontWeight={600} fill={el.textColor ?? ink(el.fill)} fontFamily="ui-sans-serif, system-ui, sans-serif">{f.title}</text>}
         </g>
       );
     }
@@ -297,16 +359,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
           </g>
         );
       }
-      const pic = m.image ? Math.min(el.height, el.width * 0.35) : 0;
-      return (
-        <g>
-          <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={8} fill={P.paper} stroke={P.rule} strokeWidth={2} />
-          {m.image && <Picture src={m.image} x={el.x} y={el.y} width={pic} height={el.height} />}
-          {(m.title || m.site) && (
-            <text x={el.x + pic + 16} y={el.y + 34} fontSize={16} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{m.title || m.site}</text>
-          )}
-        </g>
-      );
+      return <LinkCard el={m} P={P} />;
     }
     case "model": {
       const poster = (el as { poster?: string }).poster;
