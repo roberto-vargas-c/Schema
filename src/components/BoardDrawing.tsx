@@ -106,7 +106,7 @@ function LinkCard({ el, P }: { el: EmbedElement; P: Palette }) {
           : <path d="M-8,3 a6,6 0 0 1 0,-9 l5,-5 a6,6 0 0 1 9,9 l-2,2 M8,-3 a6,6 0 0 1 0,9 l-5,5 a6,6 0 0 1 -9,-9 l2,-2"
               transform={`translate(${pad + side / 2} ${pad + side / 2}) scale(${side / 60})`} fill="none" stroke="#0369a1" strokeWidth={3} strokeLinecap="round" />}
         {titleLines.length > 0 && (
-          <text fontSize={size} fontWeight={600} fill={P.ink} fontFamily={sans}>
+          <text fontSize={size} fontWeight={600} fill={el.textColor ?? P.ink} fontFamily={sans}>
             {titleLines.map((l, i) => <tspan key={i} x={textX} y={16 + size * 0.85 + i * lh}>{l}</tspan>)}
           </text>
         )}
@@ -285,7 +285,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
             const y0 = el.y + ys[r] + Math.min(h * 0.66, h / 2 + fs * 0.35) - ((shown.length - 1) * lh) / 2;
             return (
               <text key={`${r}-${c}`} fontSize={fs} fontWeight={st.bold ? 600 : 400} fontStyle={st.italic ? "italic" : undefined} textAnchor={a === "left" ? "start" : a === "right" ? "end" : "middle"}
-                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">
+                fill={drawnPaint(t, r, c, P === SURFACE.dark).ink ?? el.textColor ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">
                 {shown.map((line, i) => <tspan key={i} x={el.x + (a === "left" ? xs[c] + 8 : a === "right" ? xs[c + 1] - 8 : (xs[c] + xs[c + 1]) / 2)} y={y0 + i * lh}>{cut(line, i === shown.length - 1 && all.length > shown.length)}</tspan>)}
               </text>
             );
@@ -298,7 +298,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={6} fill={P.paper} stroke={P.rule} strokeWidth={2} />
-          {title && <text x={el.x + 20} y={el.y + 40} fontSize={18} fontWeight={600} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{title.length > el.width / 11 ? `${title.slice(0, Math.floor(el.width / 11))}…` : title}</text>}
+          {title && <text x={el.x + 20} y={el.y + 40} fontSize={18} fontWeight={600} fill={el.textColor ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{title.length > el.width / 11 ? `${title.slice(0, Math.floor(el.width / 11))}…` : title}</text>}
           {[1, 2, 3, 4, 5].map((i) => <rect key={i} x={el.x + 20} y={el.y + 40 + i * 34} width={(el.width - 40) * (i % 3 === 2 ? 0.7 : 1)} height={10} rx={4} fill={P.line} />)}
         </g>
       );
@@ -312,13 +312,13 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
       return (
         <g>
           <rect x={el.x} y={el.y} width={el.width} height={el.height} rx={10} fill={P.paper} stroke={P.rule} strokeWidth={2} />
-          <text x={el.x + head * 0.4} y={el.y + head * 0.66} fontSize={head * 0.42} fontWeight={700} fill={P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{periodLabel(c)}</text>
+          <text x={el.x + head * 0.4} y={el.y + head * 0.66} fontSize={head * 0.42} fontWeight={700} fill={el.textColor ?? P.ink} fontFamily="ui-sans-serif, system-ui, sans-serif">{periodLabel(c)}</text>
           <line x1={el.x} x2={el.x + el.width} y1={el.y + head + names} y2={el.y + head + names} stroke={P.line} strokeWidth={2} />
           {days.map((d) => (
             <g key={d.day}>
               <rect x={el.x + d.x} y={el.y + d.y} width={d.width} height={d.height} fill={d.inMonth ? "none" : P.header} stroke={P.line} strokeWidth={1.5} />
               {d.day === now && <circle cx={el.x + d.x + band * 0.66} cy={el.y + d.y + band * 0.6} r={band * 0.43} fill="#0f8573" />}
-              <text x={el.x + d.x + band * 0.66} y={el.y + d.y + band * 0.6 + num * 0.35} textAnchor="middle" fontSize={num} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? P.ink : P.faint}
+              <text x={el.x + d.x + band * 0.66} y={el.y + d.y + band * 0.6 + num * 0.35} textAnchor="middle" fontSize={num} fontWeight={600} fill={d.day === now ? "#ffffff" : d.inMonth ? el.textColor ?? P.ink : P.faint}
                 fontFamily="ui-sans-serif, system-ui, sans-serif">{Number(d.day.slice(8))}</text>
             </g>
           ))}
@@ -343,7 +343,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
         <g>
           <path d={`M${el.x},${el.y + tab} V${el.y + 8} Q${el.x},${el.y} ${el.x + 8},${el.y} H${el.x + el.width * 0.38} L${el.x + el.width * 0.46},${el.y + tab} Z`} fill={el.fill} />
           <rect x={el.x} y={el.y + tab - 1} width={el.width} height={el.height - tab + 1} rx={8} fill={el.fill} />
-          {f.title && <text x={el.x + 16} y={el.y + el.height - 18} fontSize={18} fontWeight={600} fill={ink(el.fill)} fontFamily="ui-sans-serif, system-ui, sans-serif">{f.title}</text>}
+          {f.title && <text x={el.x + 16} y={el.y + el.height - 18} fontSize={18} fontWeight={600} fill={el.textColor ?? ink(el.fill)} fontFamily="ui-sans-serif, system-ui, sans-serif">{f.title}</text>}
         </g>
       );
     }

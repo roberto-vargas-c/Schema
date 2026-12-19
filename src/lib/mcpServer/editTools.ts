@@ -4,7 +4,7 @@ import { z } from "zod";
 import { elementsMap } from "@/lib/board/doc";
 import { changeOnBoard } from "@/lib/boardDrop";
 import { audit } from "@/lib/audit";
-import { STICKY_COLORS, type BoardElement, type CalendarElement } from "@/lib/board/types";
+import { STICKY_COLORS, TEXT_COLOR_TYPES, type BoardElement, type CalendarElement } from "@/lib/board/types";
 import { isDay, layoutDays, periodStart } from "@/lib/board/calendar";
 import type { BoardChange } from "@/lib/board/drop";
 import { COLORS, ToolError, boardFor, boardUrl, parse, savedContent, type Caller, type Tool } from "./tools";
@@ -150,7 +150,7 @@ export const EDIT_TOOLS: Tool[] = [
               status: { type: "string", enum: ["todo", "doing", "done", "blocked"], description: "Task cards only" },
               width: { type: "number" }, height: { type: "number" },
               fill: { type: "string", description: "Fill color, #rrggbb or transparent: shapes, frames, text, task cards, folders, calendars (sticky notes: use color)" },
-              text_color: { type: "string", description: "Text or line color, #rrggbb: shapes, text and connectors" },
+              text_color: { type: "string", description: "Color of the item's text, #rrggbb: any item with text (notes, shapes, text, cards, tables, frames, documents, folders, calendars, link cards); a connector's line too" },
               outline: { type: "string", description: "Outline color, #rrggbb or transparent: shapes, frames and sticky notes" },
               font_size: { type: "number", description: "Text size, 6 to 400: anything with text" },
               bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" },
@@ -199,8 +199,8 @@ export const EDIT_TOOLS: Tool[] = [
         if (c.text_color !== undefined) {
           if (el.type === "connector") patch.stroke = c.text_color;
           else if (el.type === "text") patch.stroke = c.text_color;
-          else if (["rect", "ellipse", "diamond", "shape", "cloud"].includes(el.type)) patch.textColor = c.text_color;
-          else throw new ToolError(`${c.item_id} is a ${el.type}; only shapes, text and connectors take a text color.`);
+          else if (TEXT_COLOR_TYPES.includes(el.type)) patch.textColor = c.text_color;
+          else throw new ToolError(`${c.item_id} is a ${el.type}; it has no text to color.`);
         }
         if (c.outline !== undefined) {
           if (!["rect", "ellipse", "diamond", "shape", "cloud", "frame", "sticky"].includes(el.type)) throw new ToolError(`${c.item_id} is a ${el.type}; only shapes, frames and sticky notes take an outline.`);

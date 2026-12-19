@@ -48,7 +48,7 @@ import {
   type TextStyle,
   arrowSize,
 } from "@/lib/board/types";
-import { changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
+import { cellPaint, changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
 import { CELLS_CLIP, cellStyle, cellsToText, clearCells, copyCells, movePick, pasteCells, pickRange, readCellsClip, textToCells, toggleCellStyle, withCellStyles, type TablePick } from "@/lib/board/tableCells";
 import { ElementNode, GHOST_OPACITY, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
@@ -2371,7 +2371,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         position: "absolute", left: (editing.x + (xs[c] ?? 0)) * s + camera.x, top: (editing.y + (ys[r] ?? 0)) * s + camera.y,
         // The height and the space above the words are set by the effect below, once the words are laid out.
         width: cw * s, height: rh * s, paddingLeft: 8 * s, paddingRight: 8 * s,
-        fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontSize: (editing.fontSize ?? 14) * s, lineHeight: 1.25, background: "#ffffff", color: cellPaint(editing as TableElement, r, c).ink ?? editing.textColor ?? "#0f172a",
         fontFamily: fontFamily(editing.font), textAlign: cellStyle(editing as TableElement, r, c).align,
         ...textStyleCss(cellStyle(editing as TableElement, r, c)),
       };
@@ -2381,7 +2381,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       return {
         position: "absolute", left: (editing.x + 14) * s + camera.x, top: (editing.y + 8) * s + camera.y,
         width: (editing.width - 22) * s, height: (editing.height - 40) * s, padding: `${edge((4 + down) * s)}px ${4 * s}px 0`,
-        fontSize: (editing.fontSize ?? 16) * s, lineHeight: 1.25, background: "#ffffff", color: "#0f172a",
+        fontSize: (editing.fontSize ?? 16) * s, lineHeight: 1.25, background: "#ffffff", color: editing.textColor ?? "#0f172a",
         fontFamily: fontFamily(editing.font), textAlign: textAlignOf(editing), ...textStyleCss(editing, 600),
       };
     }
@@ -2408,7 +2408,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       ...textStyleCss(editing, isFrame ? 600 : undefined),
       textAlign: textAlignOf(editing),
       background: editing.type === "text" || isFrame ? "rgba(255,255,255,0.9)" : editing.type === "topic" && (editing as TopicElement).level > 0 ? "#ffffff" : editing.fill,
-      color: editing.type === "text" ? editing.stroke : editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827",
+      color: editing.type === "text" ? editing.stroke : editing.textColor ?? (editing.type === "topic" && (editing as TopicElement).level === 0 ? "#ffffff" : "#111827"),
       borderRadius: editing.type === "topic" ? Math.min(editing.height / 2, 28) * s : undefined,
       transform: `rotate(${editing.rotation}deg)`,
       transformOrigin: "top left",
