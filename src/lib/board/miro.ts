@@ -1,6 +1,6 @@
 // Turns Miro board items (REST API v2) into Schema elements, and Miro clipboard text into sticky notes.
 import {
-  makeElement, newId, STICKY_COLORS, type BoardElement, type CardElement, type ConnectorElement, type ConnectorSide, type ImageElement, type ShapeElement, type TopicElement,
+  makeElement, newId, STICKY_COLORS, type BoardElement, type CardElement, type ConnectorElement, type ConnectorSide, type DocElement, type ImageElement, type ShapeElement, type StickerElement, type TopicElement,
 } from "./types";
 import { miroStickyFill, stickyFontFor } from "./miroSticky";
 
@@ -56,7 +56,7 @@ const SHAPES: Record<string, ["rect" | "ellipse" | "diamond"] | ["shape", string
   flow_chart_magnetic_drum: ["shape", "drum"], flow_chart_online_storage: ["shape", "stored-data"],
   star: ["shape", "star"], right_arrow: ["shape", "arrow"], left_arrow: ["shape", "arrow-left"], left_right_arrow: ["shape", "arrow-both"],
   cross: ["shape", "plus"], left_brace: ["shape", "brace-left"], right_brace: ["shape", "brace-right"],
-  wedge_round_rectangle_callout: ["shape", "callout"], flow_chart_document: ["shape", "document"], flow_chart_multidocuments: ["shape", "documents"],
+  wedge_round_rectangle_callout: ["shape", "callout"], flow_chart_document: ["shape", "document"], flow_chart_multidocuments: ["shape", "documents"], flow_chart_multidocument: ["shape", "documents"],
   pentagon_arrow: ["shape", "tag"], chevron: ["shape", "chevron"],
   flow_chart_manual_input: ["shape", "manual-input"], flow_chart_delay: ["shape", "delay"], flow_chart_display: ["shape", "display"],
   flow_chart_merge: ["shape", "merge"], flow_chart_offpage_connector: ["shape", "off-page"], flow_chart_or: ["shape", "or"],
@@ -64,6 +64,32 @@ const SHAPES: Record<string, ["rect" | "ellipse" | "diamond"] | ["shape", string
   flow_chart_note_curly_left: ["shape", "brace-left"], flow_chart_note_curly_right: ["shape", "brace-right"],
   flow_chart_predefined_process_2: ["shape", "predefined"], flow_chart_internal_storage: ["shape", "internal-storage"],
 };
+
+/** Words in a Miro shape name -> the closest shape here, for names the table above doesn't have. The first match wins. */
+const SHAPE_WORDS: [RegExp, ["rect" | "ellipse" | "diamond"] | ["shape", string]][] = [
+  [/left_right|double|both/, ["shape", "arrow-both"]], [/left.*arrow|arrow.*left|back/, ["shape", "arrow-left"]], [/chevron/, ["shape", "chevron"]],
+  [/arrow/, ["shape", "arrow"]],
+  [/callout|speech|bubble|comment/, ["shape", "callout"]], [/cloud|thought/, ["shape", "cloud-shape"]],
+  [/right_(brace|bracket)|curly_right/, ["shape", "brace-right"]], [/brace|curly/, ["shape", "brace-left"]], [/bracket|annotation|note_square/, ["shape", "annotation"]],
+  [/multi.*doc|documents/, ["shape", "documents"]], [/doc/, ["shape", "document"]], [/note|page/, ["shape", "note"]],
+  [/drum|direct_access/, ["shape", "drum"]], [/disk|database|can|cylinder/, ["shape", "cylinder"]], [/sequential|magnetic_tape/, ["shape", "tape"]],
+  [/punched_tape|tape/, ["shape", "punched-tape"]], [/card/, ["shape", "card"]], [/stor/, ["shape", "stored-data"]],
+  [/collate/, ["shape", "collate"]], [/sort/, ["shape", "sort"]], [/merge/, ["shape", "merge"]], [/extract|triangle/, ["shape", "triangle"]],
+  [/loop/, ["shape", "loop-limit"]], [/off_?page/, ["shape", "off-page"]], [/display/, ["shape", "display"]], [/delay/, ["shape", "delay"]],
+  [/manual_input/, ["shape", "manual-input"]], [/manual/, ["shape", "manual-operation"]], [/predefined|subroutine/, ["shape", "predefined"]],
+  [/summing/, ["shape", "summing"]], [/(^|_)or($|_)/, ["shape", "or"]], [/connector/, ["shape", "connector-circle"]],
+  [/terminat|pill|stadium|start|end/, ["shape", "terminator"]], [/alternate|round/, ["shape", "rounded"]],
+  [/lightning|bolt/, ["shape", "lightning"]], [/folder/, ["shape", "folder"]], [/star|burst/, ["shape", "star"]], [/cross|plus/, ["shape", "plus"]],
+  [/tag|flag|label/, ["shape", "tag"]], [/parallelogram|input_output|data/, ["shape", "parallelogram"]], [/trapez/, ["shape", "trapezoid"]],
+  [/pentagon/, ["shape", "pentagon"]], [/hexagon|preparation/, ["shape", "hexagon"]], [/octagon|stop/, ["shape", "octagon"]],
+  [/rhomb|diamond|decision/, ["diamond"]], [/circle|ellipse|oval/, ["ellipse"]],
+];
+
+/** Our element type (and diagram shape) for a Miro shape name; for a name we don't know, the closest by its words, or a rectangle. */
+export function miroShape(name: string | undefined): ["rect" | "ellipse" | "diamond"] | ["shape", string] {
+  const n = (name ?? "").toLowerCase();
+  return SHAPES[n] ?? SHAPE_WORDS.find(([re]) => re.test(n))?.[1] ?? ["rect"];
+}
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
 
@@ -165,8 +191,10 @@ export type MiroImport = {
   /** Documents to copy (see copyMiroDocuments): PDFs become PDF items that expand into their pages, other files file cards. */
   documents: MiroDocument[];
   skipped: Record<string, number>;
-  /** Items Miro doesn't share the content of, kept as labelled boxes where they were. */
+  /** Items Miro doesn't share the content of and nothing here resembles, kept as labelled boxes where they were. */
   placeholders: Record<string, number>;
+  /** Items Miro doesn't share the content of, brought over as the closest item here (a table for a table), empty, where they were. */
+  standIns: Record<string, number>;
 };
 
 /** Items whose content Miro's API doesn't give apps: kept as a labelled box so the layout survives. */
@@ -174,6 +202,77 @@ const PLACEHOLDER_LABEL: Record<string, string> = {
   preview: "Link preview", table: "Table", table_text: "Table", data_table_format: "Table", doc_format: "Doc",
   kanban: "Kanban", mindmap_node: "Mind map", unsupported: "Miro item", usm: "Story map", code: "Code block",
 };
+
+/** Miro types that are a grid of cells. */
+const GRID_TYPES = new Set(["table", "data_table_format", "usm"]);
+/** Miro types that are a small picture stuck on the board. */
+const STICKER_TYPES = new Set(["emoji", "stamp"]);
+const hasEmoji = (t: string) => /\p{Extended_Pictographic}/u.test(t) && t.length <= 16 && !/[\p{L}\d]/u.test(t);
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * The closest item here for a Miro item whose content Miro's API doesn't give: the same kind of thing, empty, in the same
+ * place and size, so the person fills it in instead of rebuilding it. Null when nothing here resembles it.
+ * A kanban answers its frame first, then the frames of its columns.
+ */
+function closestItem(type: string, g: Box): BoardElement[] | null {
+  if (GRID_TYPES.has(type)) {
+    const cols = Math.max(2, Math.min(8, Math.round(g.width / 160))), rows = Math.max(2, Math.min(12, Math.round(g.height / 48)));
+    return [makeElement("table", g.x, g.y, { ...g, cells: Array.from({ length: rows }, () => Array<string>(cols).fill("")), header: true } as Partial<BoardElement>)];
+  }
+  if (type === "doc_format" || type === "document" || type === "code") {
+    const doc = makeElement("doc", g.x, g.y, { ...g, ...(type === "code" ? { font: "mono" } : {}) }) as DocElement;
+    doc.title = type === "code" ? "Code block" : "Doc";
+    return [doc];
+  }
+  if (type === "kanban") {
+    // What a kanban is here: a frame of column frames, for task cards.
+    const names = ["To do", "In progress", "Done"], pad = Math.min(24, g.width / 20), top = Math.min(48, g.height / 6);
+    const cw = (g.width - pad * (names.length + 1)) / names.length;
+    return [
+      makeElement("frame", g.x, g.y, { ...g, text: "Kanban", z: 0 }),
+      ...names.map((text, i) => makeElement("frame", g.x + pad + i * (cw + pad), g.y + top, { width: cw, height: g.height - top - pad, text, fill: "#f8fafc", z: 0 })),
+    ];
+  }
+  if (STICKER_TYPES.has(type)) {
+    const side = Math.min(g.width, g.height);
+    const st = makeElement("sticker", g.x + (g.width - side) / 2, g.y + (g.height - side) / 2, { width: side, height: side, fill: "transparent", stroke: "transparent" }) as StickerElement;
+    st.emoji = "🙂";
+    return [st];
+  }
+  if (type === "mockup") {
+    const el = makeElement("shape", g.x, g.y, { ...g, text: "Mockup", fill: "#f8fafc", stroke: "#94a3b8" }) as ShapeElement;
+    el.shape = "header-box";
+    return [el];
+  }
+  return null;
+}
+
+/**
+ * A table's cells from its cell items, when Miro lists them (each with its words and its place in the table): cells in
+ * the same row share a height on the board, cells in the same column a distance from the left.
+ */
+function cellsFromParts(parts: MiroItem[]): string[][] | null {
+  const cells = parts.map((p) => ({ x: p.position?.x, y: p.position?.y, w: p.geometry?.width ?? 0, h: p.geometry?.height ?? 0, text: anyText(p.data) }))
+    .filter((c): c is { x: number; y: number; w: number; h: number; text: string } => typeof c.x === "number" && typeof c.y === "number");
+  if (cells.length < 2 || !cells.some((c) => c.text)) return null;
+  const lines = (vals: number[], tol: number) => {
+    const out: number[] = [];
+    for (const v of [...vals].sort((a, b) => a - b)) if (!out.length || v - out[out.length - 1] > tol) out.push(v);
+    return out;
+  };
+  const tolOf = (sizes: number[]) => Math.max(4, Math.min(...sizes.filter((n) => n > 0), 80) / 2);
+  const xs = lines(cells.map((c) => c.x), tolOf(cells.map((c) => c.w))), ys = lines(cells.map((c) => c.y), tolOf(cells.map((c) => c.h)));
+  if (xs.length > 30 || ys.length > 200) return null;
+  const nearest = (ls: number[], v: number) => ls.reduce((best, l, i) => (Math.abs(l - v) < Math.abs(ls[best] - v) ? i : best), 0);
+  const grid = ys.map(() => xs.map(() => ""));
+  for (const c of cells) {
+    const r = nearest(ys, c.y), k = nearest(xs, c.x);
+    grid[r][k] = grid[r][k] ? `${grid[r][k]}\n${c.text}` : c.text;
+  }
+  return grid;
+}
 
 /** Text a Miro item carries in any of the fields its different types use. */
 function anyText(d: Record<string, unknown> | undefined): string {
@@ -294,6 +393,7 @@ export function mapMiroBoard(
   const documents: MiroDocument[] = [];
   const skipped: Record<string, number> = {};
   const placeholders: Record<string, number> = {};
+  const standIns: Record<string, number> = {};
   const idMap = new Map<string, string>();
   /** Each element's box before it was turned, and how far it was turned: where connectors meet it. */
   const boxes = new Map<string, { x: number; y: number; width: number; height: number; rotation: number }>();
@@ -308,6 +408,13 @@ export function mapMiroBoard(
 
   // A data table Miro gives the cells of comes over whole, so its cell items are already in it.
   const tables = new Set(items.filter((i) => (i.type === "table" || i.type === "data_table_format") && tableCells(i.data)).map((i) => i.id));
+  // A table Miro gives only the cell items of is put back together from them.
+  const rebuilt = new Map<string, string[][]>();
+  for (const i of items) {
+    if (!GRID_TYPES.has(i.type) || tables.has(i.id)) continue;
+    const cells = cellsFromParts(items.filter((p) => p.parent?.id === i.id));
+    if (cells) { rebuilt.set(i.id, cells); tables.add(i.id); }
+  }
 
   for (const it of ordered) {
     if (it.parent?.id && tables.has(it.parent.id)) continue;
@@ -332,7 +439,7 @@ export function mapMiroBoard(
       }
       case "shape": {
         const g = at(180, 120);
-        const [type, shape] = SHAPES[it.data?.shape ?? ""] ?? ["rect"];
+        const [type, shape] = miroShape(it.data?.shape);
         const look = miroShapeStyle(s);
         // Leave out what matches our defaults, so the element stays as small as one drawn here.
         const extra = Object.fromEntries(Object.entries(look).filter(([, v]) => v !== undefined));
@@ -412,9 +519,10 @@ export function mapMiroBoard(
         }
         break;
       }
+      case "usm":
       case "data_table_format":
       case "table": {
-        const cells = tableCells(it.data);
+        const cells = tableCells(it.data) ?? rebuilt.get(it.id);
         if (!cells) break;
         const g = at(480, 160);
         el = makeElement("table", g.x, g.y, { ...g, cells, header: true });
@@ -431,8 +539,9 @@ export function mapMiroBoard(
       }
       case "mindmap_node": {
         const view = (it.data?.nodeView ?? {}) as { data?: { content?: string }; style?: Record<string, string | undefined> };
+        // A node Miro doesn't give the words of stays in the map, empty.
         const t = htmlToText(view.data?.content) || anyText(it.data);
-        if (!t) break;
+        if (!t) standIns[it.type] = (standIns[it.type] ?? 0) + 1;
         const vs = view.style ?? {};
         const fs = num(vs.fontSize ?? s.fontSize, 14);
         const longest = Math.max(...t.split("\n").map((l) => l.length));
@@ -448,21 +557,37 @@ export function mapMiroBoard(
         break;
       }
     }
+    /** The frames of a kanban's columns, which go on the board right after its own frame. */
+    let more: BoardElement[] = [];
     if (!el && it.type !== "paint" && it.type !== "connector") {
-      // Text in a type we don't model (table text, say) still comes over as text.
       const t = anyText(it.data);
-      if (t) {
+      if (STICKER_TYPES.has(it.type) && (!t || hasEmoji(t))) {
+        // An emoji or a stamp: a sticker, with Miro's emoji when it says which.
+        [el] = closestItem(it.type, at(96, 96))!;
+        if (t) (el as StickerElement).emoji = t; else standIns[it.type] = (standIns[it.type] ?? 0) + 1;
+      } else if (t) {
+        // Text in a type we don't model (table text, say) still comes over as text; code keeps its even letters.
         const g = textBox(at(240, 40), t, num(s.fontSize, 16));
-        el = makeElement("text", g.x, g.y, { ...g, text: t, fontSize: num(s.fontSize, 16), stroke: color(s.color, "#111827"), fill: "transparent", align: "left" });
+        el = makeElement("text", g.x, g.y, {
+          ...g, text: t, fontSize: num(s.fontSize, 16), stroke: color(s.color, "#111827"), fill: "transparent", align: "left",
+          ...(it.type === "code" ? { font: "mono" } : {}),
+        });
       } else if (w > 0 && h > 0 && !(it.parent?.id && byId.get(it.parent.id)?.type !== "frame")) {
         // (Parts of a bigger item, like a table's cells, are covered by that item's box.)
-        // Nothing to show: a labelled box keeps the layout, so the person can see what to bring over by hand.
-        const label = PLACEHOLDER_LABEL[it.type] ?? "Miro item";
-        el = makeElement("rect", c.x - w / 2, c.y - h / 2, {
-          width: w, height: h, text: `${label} (Miro doesn't share this with apps)`, fontSize: Math.max(12, Math.min(28, w / 16)),
-          fill: "#f8fafc", stroke: "#94a3b8",
-        });
-        placeholders[it.type] = (placeholders[it.type] ?? 0) + 1;
+        // Nothing to show. The closest item we have takes its place, empty: a table for a table, a document for a doc.
+        const close = closestItem(it.type, { x: c.x - w / 2, y: c.y - h / 2, width: w, height: h });
+        if (close) {
+          [el, ...more] = close;
+          standIns[it.type] = (standIns[it.type] ?? 0) + 1;
+        } else {
+          // Nothing here resembles it: a labelled box keeps the layout, so the person can see what to bring over by hand.
+          const label = PLACEHOLDER_LABEL[it.type] ?? "Miro item";
+          el = makeElement("rect", c.x - w / 2, c.y - h / 2, {
+            width: w, height: h, text: `${label} (Miro doesn't share this with apps)`, fontSize: Math.max(12, Math.min(28, w / 16)),
+            fill: "#f8fafc", stroke: "#94a3b8",
+          });
+          placeholders[it.type] = (placeholders[it.type] ?? 0) + 1;
+        }
       }
     }
     if (!el) { skipped[it.type] = (skipped[it.type] ?? 0) + 1; continue; }
@@ -473,7 +598,7 @@ export function mapMiroBoard(
     if (gid) el.groupId = gid;
     if (el.type !== "frame") el.z = z++;
     idMap.set(it.id, el.id);
-    elements.push(el);
+    elements.push(el, ...more);
   }
 
   // Mind maps: topics know their root and how deep they are, and a curved line joins each to its parent.
@@ -550,7 +675,7 @@ export function mapMiroBoard(
       } else { e.x -= minX; e.y -= minY; }
     }
   }
-  return { elements, images, documents, skipped, placeholders };
+  return { elements, images, documents, skipped, placeholders, standIns };
 }
 
 /**
