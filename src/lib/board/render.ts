@@ -90,6 +90,27 @@ export const RENDER_MODELS: RenderModel[] = [
 ];
 /** The most reference pictures any model takes, so the most the panel sends. */
 export const MAX_REFS = Math.max(...RENDER_MODELS.map((m) => m.refs));
+/**
+ * The most reference pictures a render takes in. A model reads fewer pictures than that at a time (RenderModel.refs), so the ones past
+ * what it reads go in together as one picture, a sheet of them side by side (see refGroups).
+ */
+export const REFS_MAX = 20;
+/**
+ * How `count` reference pictures fit the `takes` pictures a model reads: each entry is one picture sent, holding the references (by
+ * their place in the list) it shows. While they fit, each goes alone; past that the first ones still go alone and the rest share the
+ * last picture as a sheet. References past REFS_MAX are left out.
+ */
+export function refGroups(count: number, takes: number): number[][] {
+  const all = Array.from({ length: Math.max(0, Math.min(count, REFS_MAX)) }, (_, i) => i);
+  if (takes < 1) return [];
+  if (all.length <= takes) return all.map((i) => [i]);
+  return [...all.slice(0, takes - 1).map((i) => [i]), all.slice(takes - 1)];
+}
+/** Columns and rows of a sheet of `n` pictures: as square as it goes, with no empty row. */
+export function sheetGrid(n: number) {
+  const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+  return { cols, rows: Math.max(1, Math.ceil(n / cols)) };
+}
 export const DEFAULT_MODEL = { render: "mystic", edit: "flux-2-klein" } as const;
 export const modelById = (id: string | undefined) => RENDER_MODELS.find((m) => m.id === id);
 /** The model to use for an action: the one asked for if it can do that, else the default. */

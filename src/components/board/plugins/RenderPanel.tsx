@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brush, Coins, Copy, ExternalLink, ImagePlus, KeyRound, Maximize2, Sparkles, StickyNote, Workflow, X } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ConnectorElement, type ImageElement } from "@/lib/board/types";
-import { DEFAULT_MODEL, FIDELITY, MAX_REFS, RENDER_MODELS, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, pixelsFor, renderCaption, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
+import { DEFAULT_MODEL, FIDELITY, MAX_REFS, REFS_MAX, RENDER_MODELS, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, pixelsFor, refGroups, renderCaption, sheetGrid, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 import { tr, trj, trn } from "@/lib/i18n";
 
@@ -68,6 +68,36 @@ export async function shrink(file: Blob, side = 1024): Promise<Blob> {
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
     return await toBlob(c, "image/jpeg");
   } finally { URL.revokeObjectURL(url); }
+}
+
+/** Several reference pictures side by side in one picture, each filling its square, for a model that reads fewer pictures than there are. */
+export async function referenceSheet(pics: Blob[], side = RENDER_MAX_SIDE): Promise<Blob> {
+  const { cols, rows } = sheetGrid(pics.length);
+  const cell = Math.floor(side / cols), gap = Math.max(2, Math.round(cell / 60));
+  const c = canvas(cols * cell, rows * cell);
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  for (const [i, pic] of pics.entries()) {
+    const url = URL.createObjectURL(pic);
+    try {
+      const img = await loadImage(url);
+      // the middle of the picture, as a square
+      const s = Math.min(img.width, img.height);
+      g.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, (i % cols) * cell + gap, Math.floor(i / cols) * cell + gap, cell - 2 * gap, cell - 2 * gap);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  return toBlob(c, "image/jpeg");
+}
+
+/**
+ * The reference pictures as a model that reads `takes` pictures gets them: each alone while they fit, else the last ones together as a
+ * sheet (see refGroups). `sheet` says whether the last picture is one. `alone` readies a picture that goes by itself.
+ */
+export async function packReferences(pics: Blob[], takes: number, alone: (pic: Blob) => Blob | Promise<Blob> = shrink): Promise<{ files: Blob[]; sheet: boolean }> {
+  const groups = refGroups(pics.length, takes);
+  const files = await Promise.all(groups.map((g) => (g.length === 1 ? alone(pics[g[0]]) : referenceSheet(g.map((i) => pics[i])))));
+  return { files, sheet: groups.some((g) => g.length > 1) };
 }
 
 /** The picture on white: see-through parts of the board would otherwise turn black in a JPEG. */
@@ -396,10 +426,11 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
           form.set("image", await onWhite(pic), "selection.jpg");
         }
         if (kind === "render") {
-          // the pictures joined to the selection first, then the ones added in the panel, as many as the model takes
+          // the pictures joined to the selection first, then the ones added in the panel; past what the model reads they share a sheet
           const board = await Promise.all(flow.pictures.map((p) => fetch(p.src).then((r) => (r.ok ? r.blob() : null)).catch(() => null)));
-          const refs = [...board.filter((b): b is Blob => !!b), ...references].slice(0, usesRefs);
-          for (const [i, r] of refs.entries()) form.append("reference", await shrink(r), `reference-${i + 1}.jpg`);
+          const refs = await packReferences([...board.filter((b): b is Blob => !!b), ...references], usesRefs);
+          refs.files.forEach((r, i) => form.append("reference", r, `reference-${i + 1}.jpg`));
+          if (refs.sheet) form.set("sheet", "1");
           if (flow.flow && board.some((b) => !b)) ctx.toast(tr("A connected picture couldn't be read, so it was left out."));
         }
         form.set("style", style);
@@ -527,8 +558,8 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
             {flow.pictures.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {flow.pictures.map((p, i) => (
-                  <img key={p.id} src={p.src} alt="" title={i < usesRefs ? tr("Reference picture") : tr("Not used: the model takes fewer pictures")}
-                    className={`h-10 w-10 rounded border border-slate-200 object-cover ${i < usesRefs ? "" : "opacity-30"}`} />
+                  <img key={p.id} src={p.src} alt="" title={i < REFS_MAX ? tr("Reference picture") : tr("Not used: only the first {n} references go in", { n: REFS_MAX })}
+                    className={`h-10 w-10 rounded border border-slate-200 object-cover ${i < REFS_MAX ? "" : "opacity-30"}`} />
                 ))}
               </div>
             )}
@@ -539,25 +570,25 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         )}
         <div className="space-y-1">
           {references.map((r, i) => (
-            <div key={i} className={`flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs ${flow.pictures.length + i < usesRefs ? "" : "opacity-40"}`}>
+            <div key={i} className={`flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs ${flow.pictures.length + i < REFS_MAX ? "" : "opacity-40"}`}>
               <ImagePlus size={13} className="shrink-0 text-slate-400" /><span className="min-w-0 flex-1 truncate">{r.name}</span>
               <button className="btn-ghost p-0.5" title={tr("Remove this reference")} onClick={() => setReferences(references.filter((_, j) => j !== i))}><X size={12} /></button>
             </div>
           ))}
-          {refCount < MAX_REFS && (
+          {refCount < REFS_MAX && (
             <button className="btn-outline w-full" onClick={() => refInput.current?.click()} title={tr("Pictures whose materials, light and mood to match")}>
               <ImagePlus size={15} /> {refCount ? tr("Add another reference") : tr("Match reference pictures")}
             </button>
           )}
           {refCount > usesRefs && (
-            <p className="text-[11px] text-amber-700">
-              {trn(usesRefs, "{model} takes 1 reference picture, so only the first one is used", "{model} takes {n} reference pictures, so only the first {n} are used", { model: magnific ? modelFor("render", renderModel).name : tr("This model") })}
-              {magnific && usesRefs < 3 ? tr(". FLUX.2 Pro and FLUX.2 Klein take 3, Seedream 4.5 takes 4.") : "."}
+            <p className="text-[11px] text-slate-500">
+              {trn(usesRefs, "{model} reads {n} reference picture at a time, so the references go in together as one sheet.", "{model} reads {n} reference pictures at a time, so the last ones go in together as one sheet.", { model: magnific ? modelFor("render", renderModel).name : tr("This model") })}
+              {refCount > REFS_MAX ? " " + tr("Only the first {n} references go in.", { n: REFS_MAX }) : ""}
             </p>
           )}
         </div>
         <input ref={refInput} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden
-          onChange={(e) => { setReferences([...references, ...Array.from(e.target.files ?? [])].slice(0, MAX_REFS - flow.pictures.length)); e.target.value = ""; }} />
+          onChange={(e) => { setReferences([...references, ...Array.from(e.target.files ?? [])].slice(0, Math.max(0, REFS_MAX - flow.pictures.length))); e.target.value = ""; }} />
         {counter}
         <button className="btn-primary w-full" disabled={!can || !box} onClick={() => run("render")}>
           <Sparkles size={15} /> {busy === "render" ? tr("Rendering… (up to a minute)") : (count > 1 ? tr("Render {count} options", { count }) : tr("Render"))}
