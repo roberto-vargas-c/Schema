@@ -29,9 +29,11 @@ import { MODEL_MAX_BYTES, MODEL_TYPES } from "./board/models";
 
 /**
  * The largest file of this type people can add. 3D models may be bigger than other files, but only where files go to
- * object storage: a model in Postgres would be read through the database every time someone opens it.
+ * object storage: a model in Postgres would be read through the database every time someone opens it. The same goes for
+ * a picture `kept` as it is in a folder, to download: the board never draws that one, so it may be bigger too.
  */
-export function uploadLimit(type: string, hasBucket: boolean) {
+export function uploadLimit(type: string, hasBucket: boolean, kept = false) {
+  if (hasBucket && kept && type.startsWith("image/")) return BUCKET_MAX_BYTES;
   return hasBucket && MODEL_TYPES.includes(type) ? Math.min(MODEL_MAX_BYTES, BUCKET_MAX_BYTES) : UPLOAD_MAX_BYTES;
 }
 

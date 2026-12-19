@@ -18,17 +18,20 @@ const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 // says the whole size in `x-file-size`; the rest go to the asset's own route (PUT with `offset`). The answer says `pieceBytes` then.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const r = await boardAndAccess(id, new URL(req.url).searchParams.get("share"));
+  const query = new URL(req.url).searchParams;
+  const r = await boardAndAccess(id, query.get("share"));
   if (!r?.access.canEdit) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
 
   const ctype = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   const bucket = mediaBucket();
+  // A picture over the board's limit, kept as it is in a folder to download (see uploadLimit).
+  const kept = query.get("keep") === "1";
   let type: string, size: number, body: ReadableStream | null = null, bytes: ArrayBuffer | null = null;
   if (ctype === "multipart/form-data") {
     const file = (await req.formData()).get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "No file" }, { status: 400 });
     type = typeOf((file.type || "application/octet-stream").toLowerCase()); size = file.size;
-    if (size <= uploadLimit(type, !!bucket)) bytes = await file.arrayBuffer();
+    if (size <= uploadLimit(type, !!bucket, kept)) bytes = await file.arrayBuffer();
   } else {
     type = typeOf(ctype || "application/octet-stream");
     size = Number(req.headers.get("content-length") ?? NaN);
@@ -37,7 +40,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   // 3D models may be larger than other files where there is object storage (see uploadLimit).
-  const limit = uploadLimit(type, !!bucket);
+  const limit = uploadLimit(type, !!bucket, kept);
   if (size > limit) return NextResponse.json({ error: `Files must be under ${mb(limit)}` }, { status: 413 });
 
   const aid = randomBytes(16).toString("hex");
