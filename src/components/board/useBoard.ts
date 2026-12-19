@@ -107,6 +107,7 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
     let provider: WebsocketProvider | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let awFrame = 0;
     // When the last realtime token was issued, and the guest id it carries (kept so a guest stays the same peer).
     let tokenAt = 0;
     let guestId: string | null = null;
@@ -208,10 +209,9 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
       document.addEventListener("visibilitychange", onVisible);
       window.addEventListener("online", onOnline);
       const aw = provider.awareness;
-      const onAw = (ch?: { added: number[]; updated: number[]; removed: number[] }) => {
-        // Our own cursor and selection changes don't change the peers: skip them, or every pointer move would
-        // re-render the whole board.
-        if (ch && [...ch.added, ...ch.updated, ...ch.removed].every((id) => id === doc.clientID)) return;
+      const readPeers = () => {
+        awFrame = 0;
+        if (cancelled) return;
         const list: Peer[] = [];
         aw.getStates().forEach((s, clientId) => {
           if (clientId === doc.clientID || !s.user) return;
@@ -222,11 +222,21 @@ export function useBoard(boardId: string, shareToken: string | null, realtimeUrl
         });
         setPeers(list);
       };
+      const onAw = (ch?: { added: number[]; updated: number[]; removed: number[] }) => {
+        // Our own cursor and selection changes don't change the peers: skip them, or every pointer move would
+        // re-render the whole board.
+        if (ch && [...ch.added, ...ch.updated, ...ch.removed].every((id) => id === doc.clientID)) return;
+        // Every peer's cursor sends a change per pointer move. The board is drawn once a frame, so the peers are read once a
+        // frame too, however many changes came in. A hidden tab gets no frames: there they are read at once (a call still rings).
+        if (document.hidden) { cancelAnimationFrame(awFrame); readPeers(); }
+        else if (!awFrame) awFrame = requestAnimationFrame(readPeers);
+      };
       aw.on("change", onAw);
     })();
     return () => {
       cancelled = true;
       clearTimeout(retry);
+      cancelAnimationFrame(awFrame);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
       provider?.awareness.setLocalState(null);

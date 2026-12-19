@@ -13,7 +13,7 @@ const SWATCHES = ["#111827", "#ffffff", "#0f8573", "#2563eb", "#7c3aed", "#db277
 const TIP_ICONS: Record<PenTip, LucideIcon> = { pen: PenLine, pencil: Pencil, fineliner: PenTool, marker: Brush, highlighter: Highlighter };
 
 /** Where the pen menu sits: below the header on phones, beside the left toolbar on wider screens. */
-const PLACE = "absolute left-3 top-[4.25rem] z-10 sm:left-16 sm:top-1/2 sm:ml-2 sm:-translate-y-1/2";
+const PLACE = "m-pop absolute left-3 top-[4.25rem] z-10 sm:left-16 sm:top-1/2 sm:ml-2 sm:-translate-y-1/2 sm:[--m-x:-6px] sm:[--m-y:0px] sm:[--m-origin:left]";
 
 /**
  * Side palette for the pen and highlighter: tips, the eraser, colors, a color wheel with eyedropper,
