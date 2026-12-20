@@ -1355,9 +1355,13 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (t) setTool(t);
     };
     const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpaceDown(false); };
+    // Space let go while another window or tab has the keyboard never reaches this one: without this the board would
+    // stay in pan mode, with the hand for a pointer, until Space is pressed again.
+    const blur = () => setSpaceDown(false);
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
-    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
+    window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", blur); };
   }, [api, byId, canEdit, elements, selection, setSelection, setTool]);
 
   // Copy and cut put the items on the system clipboard, so they paste on this board or any other, in any tab.
