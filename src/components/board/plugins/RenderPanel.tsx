@@ -40,7 +40,7 @@ export function ModelPicker({ use, value, onChange }: { use: "render" | "edit"; 
       <label className="flex items-center gap-2 text-xs text-slate-500">
         <span className="shrink-0">{tr("Model")}</span>
         <select className="input min-w-0 flex-1 py-1 text-xs" value={chosen.id} onChange={(e) => onChange(e.target.value)} aria-label={use === "edit" ? tr("Repaint model") : tr("Render model")}>
-          {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {models.map((m) => <option key={m.id} value={m.id}>{m.name} · {costLabel({ credits: m.credits })}</option>)}
         </select>
       </label>
       <p className="text-[11px] text-slate-400">{chosen.hint}</p>

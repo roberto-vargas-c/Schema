@@ -73,8 +73,9 @@ export type RenderModel = {
 };
 
 /**
- * The Magnific models offered, first the default for renders. Credits from magnific.com/ai/docs/ai-image-generator-credits; where it
- * gives a range (FLUX.2 Pro 50 to 175, FLUX.2 Klein 10 to 45) the top of it is counted.
+ * The Magnific models offered, first the default for renders, the cheap ones for trying things out last. Credits from
+ * magnific.com/ai/docs/ai-image-generator-credits; where it gives a range (FLUX.2 Pro 50 to 175) the top of it is counted. FLUX.2 Klein
+ * is 25 at 2K and 10 at 1K, which is what the Draft entry asks for; GPT Image 2 is 15 at its low quality.
  */
 export const RENDER_MODELS: RenderModel[] = [
   { id: "mystic", name: "Mystic", refs: 1, uses: ["render"], credits: 50, withReference: 100,
@@ -85,8 +86,12 @@ export const RENDER_MODELS: RenderModel[] = [
     hint: "Black Forest Labs' best model. Follows written instructions well, and the most detail. Up to 1440 px." },
   { id: "seedream-4.5", name: "Seedream 4.5", refs: 4, uses: ["render", "edit"], credits: 50,
     hint: "ByteDance's model. Strong on materials and context, large pictures (about 2K)." },
-  { id: "flux-2-klein", name: "FLUX.2 Klein", refs: 3, uses: ["render", "edit"], credits: 45,
+  { id: "flux-2-klein", name: "FLUX.2 Klein", refs: 3, uses: ["render", "edit"], credits: 25,
     hint: "Fast and cheap. Good for quick tries and small repaints." },
+  { id: "gpt-image-2-low", name: "GPT Image 2 Low", refs: 4, uses: ["render", "edit"], credits: 15,
+    hint: "OpenAI's model at its low quality setting, about 1K. Follows written instructions closely for little; softer detail." },
+  { id: "flux-2-klein-1k", name: "FLUX.2 Klein Draft", refs: 3, uses: ["render", "edit"], credits: 10,
+    hint: "The cheapest: FLUX.2 Klein at half the size (about 1K). For trying prompts and looks before a full render." },
 ];
 /** The most reference pictures any model takes, so the most the panel sends. */
 export const MAX_REFS = Math.max(...RENDER_MODELS.map((m) => m.refs));

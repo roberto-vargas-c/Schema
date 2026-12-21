@@ -155,3 +155,16 @@ test("up to 20 references go in: past what a model reads, the last ones share on
   assert.deepEqual(sheetGrid(5), { cols: 3, rows: 2 });
   assert.deepEqual(sheetGrid(20), { cols: 5, rows: 4 });
 });
+
+test("the cheap models for trying things out render and repaint, and cost the least", async () => {
+  const { RENDER_MODELS, costOf, modelFor } = await import("../src/lib/board/render");
+  for (const id of ["flux-2-klein-1k", "gpt-image-2-low"]) {
+    assert.equal(modelFor("render", id).id, id);
+    assert.equal(modelFor("edit", id).id, id);
+    assert.equal(modelFor("variation", id).id, id);
+  }
+  assert.deepEqual(costOf("magnific", "render", true, "flux-2-klein-1k"), { credits: 10 });
+  assert.deepEqual(costOf("magnific", "edit", false, "gpt-image-2-low"), { credits: 15 });
+  const cheapest = [...RENDER_MODELS].sort((a, b) => a.credits - b.credits).slice(0, 2).map((m) => m.id);
+  assert.deepEqual(cheapest, ["flux-2-klein-1k", "gpt-image-2-low"]);
+});

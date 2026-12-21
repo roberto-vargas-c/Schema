@@ -9,7 +9,7 @@ import { stockPictures, stockSearches, type StockPicture } from "@/lib/board/ext
 //   - Renders: Mystic by default (or the model the person picks, see RENDER_MODELS), with the selection as its structure reference (how closely it follows comes from "Follow the drawing")
 //     and the reference picture, if any, as its style reference.
 //   - Variations: Mystic again, with the render as both structure and style reference.
-//   - Repaints and whole-picture edits: FLUX.2 Klein by default (or FLUX.2 Pro, Seedream 4.5 Edit), which edits from up to 4 pictures. Magnific has no masked inpainting, so the
+//   - Repaints and whole-picture edits: FLUX.2 Klein by default (or FLUX.2 Pro, Seedream 4.5 Edit, GPT Image 2 at low quality, or Klein at 1K as a draft), which edits from up to 4 pictures. Magnific has no masked inpainting, so the
 //     marked part is shown to it in a second picture, highlighted, and the board keeps the rest of the original (see RenderPanel).
 //   - Upscale: Magnific's creative upscaler, 2×.
 //   Each call uses credits from the Magnific organization's API balance.
@@ -139,6 +139,8 @@ const KLEIN_RATIOS: [string, number][] = [["square_1_1", 1], ["widescreen_16_9",
 
 const SEEDREAM_RATIOS: [string, number][] = [["square_1_1", 1], ["widescreen_16_9", 16 / 9], ["social_story_9_16", 9 / 16], ["portrait_2_3", 2 / 3],
   ["traditional_3_4", 3 / 4], ["standard_3_2", 3 / 2], ["classic_4_3", 4 / 3], ["cinematic_21_9", 21 / 9]];
+const GPT_RATIOS: [string, number][] = [["square_1_1", 1], ["classic_4_3", 4 / 3], ["traditional_3_4", 3 / 4], ["widescreen_16_9", 16 / 9],
+  ["social_story_9_16", 9 / 16], ["film_horizontal_21_9", 21 / 9], ["standard_3_2", 3 / 2], ["portrait_2_3", 2 / 3], ["horizontal_2_1", 2]];
 
 /** Width and height for "w:h" with the longest side `side`, in steps of 16 px. */
 function sizeFor(aspect: string, side: number) {
@@ -148,8 +150,9 @@ function sizeFor(aspect: string, side: number) {
 }
 
 /**
- * A picture from Magnific's instruction-following models (FLUX.2 Pro, Seedream 4.5 Edit, FLUX.2 Klein), which take the prompt and up to 4
- * pictures (base64, Seedream 5), the first being the one to work from; with no pictures, from the words alone.
+ * A picture from Magnific's instruction-following models (FLUX.2 Pro, Seedream 4.5 Edit, GPT Image 2, FLUX.2 Klein), which take the prompt
+ * and up to 4 pictures (base64, Seedream 5), the first being the one to work from; with no pictures, from the words alone.
+ * "gpt-image-2-low" and "flux-2-klein-1k" are the cheap settings of their models, at about 1K.
  */
 function magnificEdit(key: string, model: string, prompt: string, images: string[], aspect: string) {
   const pics = images.map(base64Of);
@@ -162,8 +165,15 @@ function magnificEdit(key: string, model: string, prompt: string, images: string
   if (model === "seedream-4.5") {
     return magnific(key, "/v1/ai/text-to-image/seedream-v4-5-edit", { prompt: prompt.slice(0, 4096), reference_images: pics, aspect_ratio: nearestNamed(aspect, SEEDREAM_RATIOS) });
   }
+  if (model === "gpt-image-2-low") {
+    // the price goes by quality (low is the cheapest) and, without pictures, by resolution; its edit endpoint needs a picture
+    const gpt = { prompt: prompt.slice(0, 32000), quality: "low", resolution: "1k", aspect_ratio: nearestNamed(aspect, GPT_RATIOS), output_format: "jpeg" };
+    return pics.length
+      ? magnific(key, "/v1/ai/text-to-image/gpt-image-2-edit", { ...gpt, reference_images: pics })
+      : magnific(key, "/v1/ai/text-to-image/gpt-image-2", gpt);
+  }
   return magnific(key, "/v1/ai/text-to-image/flux-2-klein", {
-    prompt, ...inputs, aspect_ratio: nearestNamed(aspect, KLEIN_RATIOS), resolution: "2k", output_format: "jpeg", safety_tolerance: 2,
+    prompt, ...inputs, aspect_ratio: nearestNamed(aspect, KLEIN_RATIOS), resolution: model === "flux-2-klein-1k" ? "1k" : "2k", output_format: "jpeg", safety_tolerance: 2,
   });
 }
 
