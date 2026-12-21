@@ -26,7 +26,7 @@ import { rowsForLines } from "@/lib/board/table";
 /** The size of a cell on a new table (as for tables drawn with the table tool). */
 const TABLE_CELL = { width: 160, height: 40 };
 import { PT_IN_METERS, formatLength, metersPerPxOfPlan, type Unit } from "@/lib/board/arch";
-import { unionRect, bounds as elBounds, worldToScreenStyle } from "./geometry";
+import { unionRect, clearOfPanel, bounds as elBounds, worldToScreenStyle } from "./geometry";
 import { ArchToolbar } from "./ArchToolbar";
 import { pinnedShown, togglePin, type PluginId } from "./plugins/registry";
 import { setPluginPinned } from "@/app/actions/pins";
@@ -1943,11 +1943,14 @@ export function BoardApp(p: BoardAppProps) {
   const flowOn = canEdit && (!p.plugins || p.plugins.includes("render"));
   const flowItem = flowOn && tool === "select" && selected.length === 1 && !selected[0].locked ? selected[0] : null;
   const genNode = flowItem && isGen(flowItem) ? flowItem : null;
-  // A node's panel opens on the right: the node moves clear of it if it would sit underneath.
+  // A node's panel opens on the right. Clicking a node leaves the board where it is, unless the panel would cover the node:
+  // then the board slides sideways just far enough to clear it, without re-centring or zooming.
   const genNodeId = genNode?.id;
   useEffect(() => {
-    const el = genNodeId ? elements.find((e) => e.id === genNodeId) : null;
-    if (el) pluginCtx.reveal([el]);
+    const el = genNodeId ? elements.find((e) => e.id === genNodeId) : null, c = canvasRef.current;
+    if (!el || !c || isPhone) return;
+    const to = clearOfPanel(cameraRef.current, elBounds(el), c.size().width, 344);
+    if (to) flyTo(to, 260);
   }, [genNodeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const dark = useDarkMode();
   // An open 3D model is drawn over the board, not on it: a screenshot gets the view it shows right now, drawn where it sits.

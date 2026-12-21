@@ -4,6 +4,17 @@ import { isFlowWire } from "@/lib/board/gen";
 export type Rect = { x: number; y: number; width: number; height: number };
 export type Camera = { x: number; y: number; scale: number };
 
+/**
+ * Where the camera goes so a clicked item is not left under a panel that opens on the right: sideways only, and only as far
+ * as it takes. Null when nothing has to move: the item is already clear of the panel, or cannot be shown any better.
+ */
+export function clearOfPanel(cam: Camera, r: { x: number; width: number }, viewWidth: number, panel: number, left = 88, gap = 24): Camera | null {
+  if (panel <= 0) return null;
+  const x0 = r.x * cam.scale + cam.x, over = x0 + r.width * cam.scale - (viewWidth - panel - gap);
+  const dx = Math.min(over, x0 - left); // never pushes the item's left side off under the toolbar
+  return dx > 0.5 ? { ...cam, x: cam.x - dx } : null;
+}
+
 export const MIN_SCALE = 0.01;
 export const MAX_SCALE = 8;
 export const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
