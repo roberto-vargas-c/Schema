@@ -87,3 +87,10 @@ export function isLight(hex: string) {
   const [r, g, b] = rgb(hex).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.42;
 }
+
+/** How the folder panel lays out its files. */
+export type FolderView = "grid" | "list";
+/** Where this browser keeps the last view chosen (one choice for every folder). */
+export const FOLDER_VIEW_KEY = "schema.folderView";
+/** The saved view, or tiles when nothing (or nonsense) is saved. */
+export const folderViewOf = (raw: unknown): FolderView => (raw === "list" ? "list" : "grid");

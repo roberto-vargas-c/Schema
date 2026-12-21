@@ -1,7 +1,7 @@
 // Run with: npx tsx --test tests/folderRename.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { baseLength, renamedFile } from "../src/lib/board/folder";
+import { baseLength, folderViewOf, renamedFile } from "../src/lib/board/folder";
 
 test("a new name keeps the file's extension when it is left off", () => {
   assert.equal(renamedFile("plan.pdf", "Site plan"), "Site plan.pdf");
@@ -28,4 +28,11 @@ test("renaming starts with everything before the extension selected", () => {
   assert.equal(baseLength("plan.pdf"), 4);
   assert.equal(baseLength("README"), 6);
   assert.equal(baseLength(".env"), 4);
+});
+
+test("the folder's view is tiles unless a list was chosen", () => {
+  assert.equal(folderViewOf("list"), "list");
+  assert.equal(folderViewOf("grid"), "grid");
+  assert.equal(folderViewOf(null), "grid");
+  assert.equal(folderViewOf("table"), "grid");
 });

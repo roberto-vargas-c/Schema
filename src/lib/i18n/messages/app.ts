@@ -1253,6 +1253,8 @@ export const APP: Catalog = {
   "Only editors can download files from this board": ["Nur Bearbeiter können Dateien von diesem Board herunterladen", "Solo los editores pueden descargar archivos de este tablero"],
   "Download all": ["Alle herunterladen", "Descargar todo"],
   "Find a file": ["Datei suchen", "Buscar un archivo"],
+  "Grid view": ["Rasteransicht", "Vista de cuadrícula"],
+  "List view": ["Listenansicht", "Vista de lista"],
   "You can look through this folder. Only editors of the board can download its files.": ["Sie können diesen Ordner durchsehen. Nur Bearbeiter des Boards können seine Dateien herunterladen.", "Puedes explorar esta carpeta. Solo los editores del tablero pueden descargar sus archivos."],
   "Drop files here, or click to choose": ["Dateien hier ablegen oder klicken zum Auswählen", "Suelta archivos aquí o haz clic para elegirlos"],
   "This folder is empty": ["Dieser Ordner ist leer", "Esta carpeta está vacía"],
