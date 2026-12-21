@@ -74,6 +74,8 @@ import { primeGif } from "./gif";
 import { heavyPictureOptions, isPicture, splitHeavyPictures, type HeavyChoice } from "@/lib/board/heavyPictures";
 import { getQuality, setQuality, reduceImage, pdfSideFor, autoQualityFor, lowerQuality, QUALITIES, type Quality } from "./imageQuality";
 import { CropDialog, applyCrop } from "./CropDialog";
+import { GifDialog, type GifSource } from "./GifDialog";
+import { pictureOrder } from "@/lib/board/gifMake";
 import { VideoPlayer } from "./VideoPlayer";
 import { ViewerFrame } from "./ViewerFrame";
 import { ModelViewer } from "./model3d/ModelViewer";
@@ -808,6 +810,34 @@ export function BoardApp(p: BoardAppProps) {
   const modelInputRef = useRef<HTMLInputElement>(null);
   const [cropping, setCropping] = useState<string | null>(null);
   const [insideMap, setInsideMap] = useState<string | null>(null);
+  /** The GIF maker: the pictures or the video it was opened on, and where its GIF goes on the board. */
+  const [gifFrom, setGifFrom] = useState<{ source: GifSource; from: { x: number; y: number; width: number; height: number }; next: { x: number; y: number; width: number; height: number } } | null>(null);
+  const openGifMaker = (els: (ImageElement | VideoElement)[]) => {
+    const box = unionRect(els.map(elBounds));
+    if (!box || !els.length) return;
+    const first = els[0];
+    const source: GifSource = first.type === "video" ? { kind: "video", video: first }
+      : { kind: "pictures", pictures: pictureOrder(els as ImageElement[]) };
+    const lead = source.kind === "pictures" ? source.pictures[0] : first;
+    const shown = els.find((e) => e.id === lead.id) ?? first;
+    // The GIF lands to the right of what it was made from, as large as the first of them.
+    setGifFrom({ source, from: box, next: { x: box.x + box.width + 40, y: box.y, width: shown.width, height: shown.height } });
+  };
+  const addGif = async (gif: Blob, size: { width: number; height: number }) => {
+    if (!gifFrom) return;
+    const url = await uploadBlob(gif, "animation.gif");
+    const { next } = gifFrom;
+    // As wide as the item it was made from, in the GIF's own proportions.
+    const height = next.width * (size.height / size.width);
+    const el = Object.assign(makeElement("image", next.x, next.y, { width: next.width, height, fill: "transparent", stroke: "transparent" }) as ImageElement, { src: url, animated: true });
+    api.add([el]);
+    setSelection([el.id]);
+    // Brings the GIF into view next to what it was made from: it can land off the screen.
+    const both = unionRect([gifFrom.from, elBounds(el)]);
+    if (both && canvasRef.current) flyTo(canvasRef.current.cameraFor(both, 80));
+    setGifFrom(null);
+    setToast(tr("GIF added to the board"));
+  };
   /** Re-encodes the selected pictures at a lower quality (and makes it the default for new uploads). */
   const reduceSelectedImages = async (q: Quality) => {
     setQuality(q);
@@ -3019,6 +3049,8 @@ export function BoardApp(p: BoardAppProps) {
         members={p.members}
         tableCell={tableCell}
         onCrop={(el) => setCropping(el.id)}
+        onMakeGif={presenting ? undefined : openGifMaker}
+        onVideoGif={presenting ? undefined : (v) => openGifMaker([v])}
         onSwatches={presenting ? undefined : () => (plugin === "swatches" ? setPlugin(null) : openPlugin("swatches"))} swatchesOpen={plugin === "swatches"}
         onQuality={reduceSelectedImages}
         onAiCluster={p.ai ? clusterByTheme : undefined}
@@ -3426,6 +3458,7 @@ export function BoardApp(p: BoardAppProps) {
         <SiteMapDialog el={insideMapEl} onClose={() => setInsideMap(null)}
           onApply={async (view) => { await applySiteView(insideMapEl, view); setInsideMap(null); }} />
       )}
+      {gifFrom && <GifDialog source={gifFrom.source} maxBytes={FILE_MAX_BYTES} onAdd={addGif} onClose={() => setGifFrom(null)} />}
       {croppingEl && (
         <CropDialog el={croppingEl} onClose={() => setCropping(null)}
           onApply={(c, trim) => {
