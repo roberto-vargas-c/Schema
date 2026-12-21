@@ -324,6 +324,8 @@ export interface GenElement extends BaseElement {
   count?: number;
   /** Shape of the pictures ("16:9") when it has no picture to work from; square when missing. */
   aspect?: string;
+  /** How big the pictures come out, with Magnific; the model's own size when missing or when it doesn't make that one. */
+  size?: "1k" | "2k" | "4k";
   /** Set while someone's run is on its way, so everyone sees it working: who, and when it started (ms). */
   busy?: { by: string; at: number };
   /** The whole prompt of the last run (the notes joined to it and its own words). */

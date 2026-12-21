@@ -337,7 +337,10 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
       }
       const form = new FormData();
       form.set("count", String(count));
-      if (magnific && kind !== "upscale") form.set("model", modelFor(kind, g.model).id);
+      if (magnific && kind !== "upscale") {
+        form.set("model", modelFor(kind, g.model).id);
+        if (g.size) form.set("size", g.size);
+      }
       let text: string;
       if (kind === "render") {
         const inp = genInputs(g, c.elements);
@@ -662,7 +665,7 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
   const can = !!status?.enabled && status.signedIn && !busy;
   const model = modelFor("render", node.model);
   const takes = magnific ? model.refs + (inp.base ? 0 : 1) : MAX_REFS;
-  const price = (kind: RunKind, n: number) => (status?.provider ? costLabel(costOf(status.provider, kind, kind === "render" && inp.references.length > 0, node.model), n) : "");
+  const price = (kind: RunKind, n: number) => (status?.provider ? costLabel(costOf(status.provider, kind, kind === "render" && inp.references.length > 0, node.model, node.size), n) : "");
   const error = flow.errors[node.id];
   return (
     <PluginPanel icon={Sparkles} title={tr("AI image")} onClose={onClose}>
@@ -707,7 +710,7 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
             {RENDER_STYLES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
-        {magnific && <ModelPicker use="render" value={model.id} onChange={(id) => set({ model: id })} />}
+        {magnific && <ModelPicker use="render" value={model.id} onChange={(id) => set({ model: id })} size={node.size} onSize={(size) => set({ size })} />}
         {inp.base ? (
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <span>{tr("Follow the image")}</span>
