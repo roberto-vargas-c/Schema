@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   X, Crosshair, Download, Upload, Trash2, Search, ChevronLeft, ChevronRight, FileText, FileImage, FileVideo, FileSpreadsheet,
-  Presentation, FileArchive, FileAudio, FileCode2, File as FileIcon, Box, DraftingCompass, Lock, Loader2, FolderOpen, Check, Pencil,
+  Presentation, FileArchive, FileAudio, FileCode2, File as FileIcon, Box, DraftingCompass, Lock, Loader2, FolderOpen, Check, Pencil, LayoutGrid, List,
 } from "lucide-react";
 import { FOLDER_COLORS, type FolderElement, type FolderFile } from "@/lib/board/types";
-import { baseLength, canPreview, extOf, folderSummary, formatBytes, isLight, kindOfFile, KIND_COLOR, renamedFile, shade, type FileKind } from "@/lib/board/folder";
+import { baseLength, canPreview, extOf, FOLDER_VIEW_KEY, folderSummary, folderViewOf, formatBytes, isLight, kindOfFile, KIND_COLOR, renamedFile, shade, type FileKind, type FolderView } from "@/lib/board/folder";
 import { tr } from "@/lib/i18n";
 
 const ICON: Record<FileKind, typeof FileIcon> = {
@@ -21,7 +21,7 @@ const when = (iso: string) => {
 };
 
 /**
- * Side panel for a folder on the board: its files as tiles, to preview (pictures and videos), download one by one or all as a .zip,
+ * Side panel for a folder on the board: its files as tiles or as a list (the choice is kept in this browser), to preview (pictures and videos), download one by one or all as a .zip,
  * and, for editors, to add (drop or pick), rename and remove files, and rename and recolor the folder. Downloads follow the board's rule: editors only.
  */
 export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, onAddFiles, onDownload, onDownloadAll, onOpenPdf }: {
@@ -40,6 +40,11 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
 }) {
   const files = useMemo(() => el.files ?? [], [el.files]);
   const [query, setQuery] = useState("");
+  const [view, setView] = useState<FolderView>(() => { try { return folderViewOf(localStorage.getItem(FOLDER_VIEW_KEY)); } catch { return "grid"; } });
+  const chooseView = (v: FolderView) => {
+    setView(v);
+    try { localStorage.setItem(FOLDER_VIEW_KEY, v); } catch { /* private mode */ }
+  };
   const [title, setTitle] = useState(el.title);
   const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -93,6 +98,34 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
   };
   const color = el.fill || FOLDER_COLORS[0];
   const open = (f: FolderFile) => (canPreview(f) ? setPreview(f.id) : onOpenPdf && kindOfFile(f) === "pdf" ? onOpenPdf(f) : canEdit ? onDownload(f) : undefined);
+  const openTitle = (f: FolderFile) => (canPreview(f) || (onOpenPdf && kindOfFile(f) === "pdf") ? tr("Open {name}", { name: f.name }) : canEdit ? tr("Download {name}", { name: f.name }) : f.name);
+  /** Download, rename and remove for one file; `cls` is the look of a button (it differs between tiles and rows). */
+  const actions = (f: FolderFile, cls: string) => canEdit && (
+    <>
+      <button className={cls} title={tr("Download {name}", { name: f.name })} onClick={() => onDownload(f)}>
+        <Download size={14} />
+      </button>
+      <button className={cls} title={tr("Rename")} aria-label={tr("Rename {name}", { name: f.name })} onClick={() => startRename(f)}>
+        <Pencil size={14} />
+      </button>
+      {confirmDelete === f.id ? (
+        <button className="rounded-md bg-red-600 px-2 py-1 text-xs font-medium text-white shadow" onClick={() => {
+          onUpdate({ files: files.filter((x) => x.id !== f.id) }); setConfirmDelete(null);
+        }} onBlur={() => setConfirmDelete(null)} autoFocus>{tr("Remove")}</button>
+      ) : (
+        <button className={`${cls} hover:text-red-600`} title={tr("Remove from the folder")} onClick={() => setConfirmDelete(f.id)}>
+          <Trash2 size={14} />
+        </button>
+      )}
+    </>
+  );
+  const renameBox = (f: FolderFile, cls: string) => renaming && (
+    <input value={renaming.name} autoFocus maxLength={120} aria-label={tr("File name")}
+      onFocus={(e) => e.currentTarget.setSelectionRange(0, baseLength(f.name))}
+      onChange={(e) => setRenaming({ id: f.id, name: e.target.value })} onBlur={() => endRename(true)}
+      onKeyDown={(e) => { if (e.key === "Enter") endRename(true); else if (e.key === "Escape") endRename(false); }}
+      className={`${cls} rounded-md border border-brand-500 bg-white px-1 py-0.5 text-sm font-medium text-slate-800 outline-none ring-2 ring-brand-500/20`} />
+  );
 
   return (
     <aside className="m-panel absolute bottom-3 left-3 right-3 top-16 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:w-[min(560px,calc(100vw-24px))]"
@@ -146,11 +179,23 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
           title={canEdit ? tr("Download every file in one .zip") : tr("Only editors can download files from this board")}>
           <Download size={15} />{" "}{tr("Download all")}
         </button>
-        {files.length > 6 && (
-          <label className="ml-auto flex min-w-[140px] flex-1 items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1.5 text-sm sm:max-w-[200px]">
-            <Search size={14} className="text-slate-400" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Find a file")} className="w-full bg-transparent outline-none" />
-          </label>
+        {files.length > 0 && (
+          <div className={`ml-auto flex flex-1 items-center justify-end gap-2 ${files.length > 6 ? "min-w-[200px]" : ""}`}>
+            {files.length > 6 && (
+              <label className="flex min-w-[120px] flex-1 items-center gap-1.5 rounded-lg border border-slate-200 px-2 py-1.5 text-sm sm:max-w-[200px]">
+                <Search size={14} className="text-slate-400" />
+                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Find a file")} className="w-full bg-transparent outline-none" />
+              </label>
+            )}
+            <div className="flex shrink-0 rounded-lg border border-slate-200 p-0.5" role="radiogroup" aria-label={tr("View")}>
+              {([["grid", LayoutGrid, tr("Grid view")], ["list", List, tr("List view")]] as const).map(([v, Icon, label]) => (
+                <button key={v} role="radio" aria-checked={view === v} title={label} aria-label={label} onClick={() => chooseView(v)}
+                  className={`rounded-md p-1.5 ${view === v ? "bg-slate-200 text-slate-900" : "text-slate-500 hover:bg-slate-100"}`}>
+                  <Icon size={15} />
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </div>
       {busy && <div className="border-b border-slate-100 bg-brand-50 px-4 py-1.5 text-xs text-brand-700">{busy}</div>}
@@ -168,13 +213,59 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
             <span className="text-sm font-medium">{canEdit ? tr("Drop files here, or click to choose") : tr("This folder is empty")}</span>
             {canEdit && <span className="text-xs text-slate-400">{tr("Drawings, PDFs, pictures, models, spreadsheets… anything up to the board's file size limit")}</span>}
           </button>
+        ) : view === "list" ? (
+          <ul className="space-y-0.5">
+            {shown.map((f) => {
+              const kind = kindOfFile(f), Icon = ICON[kind], aid = assetId(f.url);
+              const editing = canEdit && renaming?.id === f.id;
+              const thumb = (
+                <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-md" style={{ background: `${KIND_COLOR[kind]}14` }}>
+                  {kind === "image" && aid && canPreview(f) ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={`/api/assets/${aid}/thumb`} alt="" loading="lazy" className="h-full w-full object-cover"
+                      onError={(e) => { const i = e.currentTarget; if (!i.dataset.full) { i.dataset.full = "1"; i.src = f.url; } }} />
+                  ) : (
+                    <Icon size={20} strokeWidth={1.5} color={KIND_COLOR[kind]} />
+                  )}
+                </div>
+              );
+              const ext = (extOf(f.name) || kind).toUpperCase();
+              return (
+                <li key={f.id} className="group flex items-center gap-1 rounded-lg px-1.5 hover:bg-slate-50">
+                  {editing ? (
+                    // The row is a button, so it can't hold the box: while renaming it steps aside.
+                    <div className="flex min-w-0 flex-1 items-center gap-3 py-1.5">{thumb}{renameBox(f, "min-w-0 flex-1")}</div>
+                  ) : (
+                    <button className="flex min-w-0 flex-1 items-center gap-3 py-1.5 text-left" onClick={() => open(f)} title={openTitle(f)}>
+                      {thumb}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-slate-800">{f.name}</div>
+                        <div className="truncate text-xs text-slate-500">
+                          <span className="font-semibold" style={{ color: KIND_COLOR[kind] }}>{ext}</span>
+                          <span className="sm:hidden">{` · ${formatBytes(f.size)}`}{when(f.added) && ` · ${when(f.added)}`}</span>
+                          {f.by && ` · ${f.by}`}
+                        </div>
+                      </div>
+                      <span className="hidden w-16 shrink-0 text-right text-xs tabular-nums text-slate-500 sm:block">{formatBytes(f.size)}</span>
+                      <span className="hidden w-14 shrink-0 text-right text-xs text-slate-500 sm:block">{when(f.added)}</span>
+                    </button>
+                  )}
+                  {canEdit && (
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                      {actions(f, "rounded-md p-1.5 text-slate-500 hover:bg-slate-200")}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         ) : (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {shown.map((f) => {
               const kind = kindOfFile(f), Icon = ICON[kind], aid = assetId(f.url);
               return (
                 <li key={f.id} className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-md">
-                  <button className="block w-full text-left" onClick={() => open(f)} title={canPreview(f) || (onOpenPdf && kindOfFile(f) === "pdf") ? tr("Open {name}", { name: f.name }) : canEdit ? tr("Download {name}", { name: f.name }) : f.name}>
+                  <button className="block w-full text-left" onClick={() => open(f)} title={openTitle(f)}>
                     <div className="relative grid aspect-[4/3] place-items-center overflow-hidden" style={{ background: `${KIND_COLOR[kind]}14` }}>
                       {kind === "image" && aid && canPreview(f) ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -193,35 +284,10 @@ export function FolderPanel({ el, canEdit, busy, onUpdate, onClose, onLocate, on
                     </div>
                   </button>
                   <div className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
-                    {canEdit && (
-                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white" title={tr("Download {name}", { name: f.name })} onClick={() => onDownload(f)}>
-                        <Download size={14} />
-                      </button>
-                    )}
-                    {canEdit && (
-                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white" title={tr("Rename")} aria-label={tr("Rename {name}", { name: f.name })}
-                        onClick={() => startRename(f)}>
-                        <Pencil size={14} />
-                      </button>
-                    )}
-                    {canEdit && (confirmDelete === f.id ? (
-                      <button className="rounded-md bg-red-600 px-2 py-1 text-xs font-medium text-white shadow" onClick={() => {
-                        onUpdate({ files: files.filter((x) => x.id !== f.id) }); setConfirmDelete(null);
-                      }} onBlur={() => setConfirmDelete(null)} autoFocus>{tr("Remove")}</button>
-                    ) : (
-                      <button className="rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white hover:text-red-600" title={tr("Remove from the folder")} onClick={() => setConfirmDelete(f.id)}>
-                        <Trash2 size={14} />
-                      </button>
-                    ))}
+                    {actions(f, "rounded-md bg-white/95 p-1.5 text-slate-700 shadow hover:bg-white")}
                   </div>
                   {/* Renaming: a box over the name (the tile itself is a button, so it can't hold one). */}
-                  {canEdit && renaming?.id === f.id && (
-                    <input value={renaming.name} autoFocus maxLength={120} aria-label={tr("File name")}
-                      onFocus={(e) => e.currentTarget.setSelectionRange(0, baseLength(f.name))}
-                      onChange={(e) => setRenaming({ id: f.id, name: e.target.value })} onBlur={() => endRename(true)}
-                      onKeyDown={(e) => { if (e.key === "Enter") endRename(true); else if (e.key === "Escape") endRename(false); }}
-                      className="absolute bottom-[21px] left-1.5 right-1.5 rounded-md border border-brand-500 bg-white px-1 py-0.5 text-sm font-medium text-slate-800 outline-none ring-2 ring-brand-500/20" />
-                  )}
+                  {canEdit && renaming?.id === f.id && renameBox(f, "absolute bottom-[21px] left-1.5 right-1.5")}
                 </li>
               );
             })}
