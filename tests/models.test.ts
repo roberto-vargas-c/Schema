@@ -1,9 +1,9 @@
 // Run with: npx tsx --test tests/*.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MODEL_ACCEPT, MODEL_FORMATS, MODEL_MAX_BYTES, MODEL_TYPES, gltfIsSelfContained, modelCaption, modelFormatOf, readModelView, unreadableModel } from "../src/lib/board/models";
+import { MODEL_ACCEPT, MODEL_FORMATS, MODEL_MAX_BYTES, MODEL_TYPES, SUPER_ADMIN_MODEL_MAX_BYTES, gltfIsSelfContained, modelCaption, modelFormatOf, readModelView, unreadableModel } from "../src/lib/board/models";
 import { MESSAGES } from "../src/lib/i18n/messages";
-import { UPLOAD_MAX_BYTES, uploadLimit } from "../src/lib/media";
+import { BUCKET_MAX_BYTES, UPLOAD_MAX_BYTES, uploadLimit } from "../src/lib/media";
 
 test("model files are recognised by their name, whatever its case", () => {
   assert.equal(modelFormatOf("Tower study.3dm"), "3dm");
@@ -39,6 +39,16 @@ test("models may be larger than other files only where there is object storage",
   assert.equal(uploadLimit(type, false), UPLOAD_MAX_BYTES);
   assert.equal(uploadLimit("video/mp4", true), UPLOAD_MAX_BYTES);
   assert.equal(uploadLimit("application/octet-stream", true), UPLOAD_MAX_BYTES);
+});
+
+test("a super admin's models may be up to 100 MB, and nothing else of theirs is larger", () => {
+  const type = MODEL_FORMATS.ifc.mime;
+  assert.equal(SUPER_ADMIN_MODEL_MAX_BYTES, 100 * 1024 * 1024);
+  assert.equal(uploadLimit(type, true, false, true), SUPER_ADMIN_MODEL_MAX_BYTES);
+  assert.equal(uploadLimit(type, true, false, false), MODEL_MAX_BYTES);
+  assert.equal(uploadLimit(type, false, false, true), UPLOAD_MAX_BYTES);
+  assert.equal(uploadLimit("video/mp4", true, false, true), UPLOAD_MAX_BYTES);
+  assert.equal(uploadLimit("image/png", true, true, true), BUCKET_MAX_BYTES);
 });
 
 test("a .gltf that points at other files is told apart from one that holds everything", () => {

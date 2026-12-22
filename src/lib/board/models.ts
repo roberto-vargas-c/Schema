@@ -33,6 +33,8 @@ export const MODEL_TYPES = [...new Set(Object.values(MODEL_FORMATS).map((f) => f
 
 /** Largest model the board opens: bigger ones take too long to download and too much memory to draw, on phones above all. */
 export const MODEL_MAX_BYTES = 50 * 1024 * 1024;
+/** Super admins (src/lib/superAdmin.ts) may add larger ones: the most a single upload request can carry. */
+export const SUPER_ADMIN_MODEL_MAX_BYTES = 100 * 1024 * 1024;
 
 /** For a file picker: the extensions the board reads. */
 export const MODEL_ACCEPT = Object.keys(MODEL_FORMATS).map((e) => `.${e}`).join(",");

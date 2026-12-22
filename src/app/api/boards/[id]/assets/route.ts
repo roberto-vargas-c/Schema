@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { boardAndAccess } from "@/lib/boardAccess";
-import { IMAGE_TYPES, VIDEO_TYPES, mediaBucket, uploadLimit } from "@/lib/media";
+import { IMAGE_TYPES, MODEL_TYPES, VIDEO_TYPES, mediaBucket, uploadLimit } from "@/lib/media";
+import { loadSuperAdminRole } from "@/lib/superAdminGuard";
 import { PIECE_BYTES, createDbAsset } from "@/lib/assetBytes";
 import { EMBED_MIME } from "@/lib/board/htmlEmbed";
 
@@ -27,20 +28,28 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   // A picture over the board's limit, kept as it is in a folder to download (see uploadLimit).
   const kept = query.get("keep") === "1";
   let type: string, size: number, body: ReadableStream | null = null, bytes: ArrayBuffer | null = null;
+  // A super admin's 3D models may be larger still. Only looked up for a model over everyone's limit.
+  const limitFor = async (type: string, size: number) => {
+    const usual = uploadLimit(type, !!bucket, kept);
+    if (size <= usual || !bucket || !MODEL_TYPES.includes(type)) return usual;
+    return uploadLimit(type, true, kept, !!(await loadSuperAdminRole(r.user)));
+  };
+  let limit: number;
   if (ctype === "multipart/form-data") {
     const file = (await req.formData()).get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "No file" }, { status: 400 });
     type = typeOf((file.type || "application/octet-stream").toLowerCase()); size = file.size;
-    if (size <= uploadLimit(type, !!bucket, kept)) bytes = await file.arrayBuffer();
+    limit = await limitFor(type, size);
+    if (size <= limit) bytes = await file.arrayBuffer();
   } else {
     type = typeOf(ctype || "application/octet-stream");
     size = Number(req.headers.get("content-length") ?? NaN);
     if (!Number.isFinite(size)) return NextResponse.json({ error: "Missing file size" }, { status: 411 });
+    limit = await limitFor(type, size);
     body = req.body;
   }
 
   // 3D models may be larger than other files where there is object storage (see uploadLimit).
-  const limit = uploadLimit(type, !!bucket, kept);
   if (size > limit) return NextResponse.json({ error: `Files must be under ${mb(limit)}` }, { status: 413 });
 
   const aid = randomBytes(16).toString("hex");
