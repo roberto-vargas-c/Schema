@@ -19,6 +19,8 @@ const fields = z.object({
   count: z.coerce.number().int().min(1).max(4).default(1),
   aspect: z.string().regex(/^\d{1,2}:\d{1,2}$/).default("1:1"),
   model: z.enum(RENDER_MODELS.map((m) => m.id) as [string, ...string[]]).optional(),
+  /** How big the pictures come out, with Magnific; the model's own size when left out or when it doesn't make that one. */
+  size: z.enum(["1k", "2k", "4k"]).optional(),
   /** "1" when the last reference picture is a sheet of several (more references than the model reads at a time). */
   sheet: z.literal("1").optional(),
 });
@@ -44,7 +46,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
 /**
  * Makes AI renders (and upscales, with Magnific). A form with the action, prompt, style, fidelity, count, aspect and, with Magnific, the
- * model (see RENDER_MODELS; one that can't do the action falls back to the default), and the pictures:
+ * model and size (see RENDER_MODELS; one that can't do the action falls back to the default), and the pictures:
  * `image` (the selection as the board shows it, or the picture to change; a render may leave it out and start from the prompt and
  * references alone), optionally `reference` (pictures whose look to match, one field each, at most MAX_REFS),
  * `mask` (white where to repaint) and `marked` (the picture with the part to repaint highlighted, for Magnific, which has no masks).
@@ -60,7 +62,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const parsed = fields.safeParse(Object.fromEntries(["action", "prompt", "style", "fidelity", "count", "aspect", "model", "sheet"].flatMap((k) => {
+  const parsed = fields.safeParse(Object.fromEntries(["action", "prompt", "style", "fidelity", "count", "aspect", "model", "size", "sheet"].flatMap((k) => {
     const v = form.get(k);
     return typeof v === "string" && v !== "" ? [[k, v]] : [];
   })));
@@ -99,12 +101,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     const withReference = f.action === "render" && references.length > 0;
     const images = f.action === "upscale" ? await upscale({ image: image!, prompt: f.prompt }, creds)
-      : f.action === "edit" ? await repaint({ image: image!, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count, model }, creds)
+      : f.action === "edit" ? await repaint({ image: image!, mask, marked, prompt: f.prompt, aspect: f.aspect, count: f.count, model, size: f.size }, creds)
       : await render({
         image, references: f.action === "render" ? references : [], aspect: f.aspect, count: f.count,
-        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary", model, sheet: !!f.sheet && references.length > 0,
+        prompt: f.prompt, style: f.style, fidelity: f.fidelity, variation: f.action === "vary", model, size: f.size, sheet: !!f.sheet && references.length > 0,
       }, creds);
-    const each = costOf(creds.provider, kind, withReference, model);
+    const each = costOf(creds.provider, kind, withReference, model, f.size);
     const cost = { credits: each.credits != null ? each.credits * images.length : null, cents: each.cents != null ? each.cents * images.length : null };
     await db.renderUse.create({
       data: { userId, boardId: id, kind, provider: creds.provider, images: images.length, credits: cost.credits, cents: cost.cents, own: !!creds.own },

@@ -63,30 +63,41 @@ export function renderCaption(kind: "render" | "variation" | "edit" | "upscale",
 export type RenderKind = "render" | "variation" | "edit" | "upscale";
 export type Cost = { credits?: number; cents?: number };
 
-/** A Magnific model someone can pick in the panel: what it does (render a drawing, repaint a picture) and its credits a picture. */
+/** How big a picture comes out: about 1000, 2000 or 4000 px on its longer side. */
+export type RenderSize = "1k" | "2k" | "4k";
+/** A size a model makes, and its credits a picture from Magnific's published table; with a style reference when it charges more for one. */
+export type SizeCost = { id: RenderSize; credits: number; withReference?: number };
+/** A Magnific model someone can pick in the panel: what it does (render a drawing, repaint a picture), its sizes and their credits. */
 export type RenderModel = {
   id: string; name: string; hint: string; uses: ("render" | "edit")[];
   /** Reference pictures it takes besides the drawing (Mystic: one style reference; the others: their input pictures less the drawing). */
   refs: number;
-  /** Credits a picture, from Magnific's published table; with a style reference when it charges more for one. */
-  credits: number; withReference?: number;
+  /** The sizes it makes, smallest first, and the one used when none is picked. */
+  sizes: SizeCost[]; size: RenderSize;
 };
 
 /**
- * The Magnific models offered, first the default for renders. Credits from magnific.com/ai/docs/ai-image-generator-credits; where it
- * gives a range (FLUX.2 Pro 50 to 175, FLUX.2 Klein 10 to 45) the top of it is counted.
+ * The Magnific models offered, first the default for renders, the cheap ones for trying things out last. Credits from
+ * magnific.com/ai/docs/ai-image-generator-credits. It gives Mystic one figure whatever the size; FLUX.2 Pro "50 / 175", taken as about
+ * 1 megapixel and its largest (1440 px); FLUX.2 Klein 10 at 1K and 25 at 2K; GPT Image 2 15 at its low quality, which its API doubles
+ * at 2K and triples at 4K for a picture made from words (an edit costs the same at every size, so the larger figure is the cautious one).
+ * Seedream 4.5 only makes about 2K.
  */
+const MYSTIC_SIZES: SizeCost[] = (["1k", "2k", "4k"] as const).map((id) => ({ id, credits: 50, withReference: 100 }));
 export const RENDER_MODELS: RenderModel[] = [
-  { id: "mystic", name: "Mystic", refs: 1, uses: ["render"], credits: 50, withReference: 100,
+  { id: "mystic", name: "Mystic", refs: 1, uses: ["render"], sizes: MYSTIC_SIZES, size: "2k",
     hint: "Magnific's own model. Keeps closest to the drawing's lines (Follow the drawing sets how close), natural light and materials." },
-  { id: "mystic-super-real", name: "Mystic Super Real", refs: 1, uses: ["render"], credits: 50, withReference: 100,
+  { id: "mystic-super-real", name: "Mystic Super Real", refs: 1, uses: ["render"], sizes: MYSTIC_SIZES, size: "2k",
     hint: "Mystic tuned for the most photographic result. Strongest on medium and close views." },
-  { id: "flux-2-pro", name: "FLUX.2 Pro", refs: 3, uses: ["render", "edit"], credits: 175,
+  { id: "flux-2-pro", name: "FLUX.2 Pro", refs: 3, uses: ["render", "edit"], sizes: [{ id: "1k", credits: 50 }, { id: "2k", credits: 175 }], size: "2k",
     hint: "Black Forest Labs' best model. Follows written instructions well, and the most detail. Up to 1440 px." },
-  { id: "seedream-4.5", name: "Seedream 4.5", refs: 4, uses: ["render", "edit"], credits: 50,
+  { id: "seedream-4.5", name: "Seedream 4.5", refs: 4, uses: ["render", "edit"], sizes: [{ id: "2k", credits: 50 }], size: "2k",
     hint: "ByteDance's model. Strong on materials and context, large pictures (about 2K)." },
-  { id: "flux-2-klein", name: "FLUX.2 Klein", refs: 3, uses: ["render", "edit"], credits: 45,
-    hint: "Fast and cheap. Good for quick tries and small repaints." },
+  { id: "flux-2-klein", name: "FLUX.2 Klein", refs: 3, uses: ["render", "edit"], sizes: [{ id: "1k", credits: 10 }, { id: "2k", credits: 25 }], size: "2k",
+    hint: "Fast and cheap. Good for quick tries and small repaints; at 1K the cheapest there is." },
+  { id: "gpt-image-2-low", name: "GPT Image 2 Low", refs: 4, uses: ["render", "edit"], size: "1k",
+    sizes: [{ id: "1k", credits: 15 }, { id: "2k", credits: 30 }, { id: "4k", credits: 45 }],
+    hint: "OpenAI's model at its low quality setting. Follows written instructions closely for little; softer detail." },
 ];
 /** The most reference pictures any model takes, so the most the panel sends. */
 export const MAX_REFS = Math.max(...RENDER_MODELS.map((m) => m.refs));
@@ -119,17 +130,19 @@ export function modelFor(kind: RenderKind, id: string | undefined): RenderModel 
   const m = modelById(id);
   return m && m.uses.includes(use) ? m : modelById(DEFAULT_MODEL[use])!;
 }
+/** The size a model makes for the one asked for: that one if it makes it, else its own. */
+export const sizeOf = (m: RenderModel, size: string | undefined): SizeCost => m.sizes.find((s) => s.id === size) ?? m.sizes.find((s) => s.id === m.size)!;
 
 /**
- * What one picture is estimated to cost. Magnific: its published credit table, per model (see RENDER_MODELS; Mystic variations always
+ * What one picture is estimated to cost. Magnific: its published credit table, per model and size (see RENDER_MODELS; Mystic variations always
  * use a style reference); it publishes no credit figure for the upscaler. fal.ai: its prices in US cents (Nano Banana edit $0.04, FLUX
  * Fill about $0.09 at 1536 px).
  */
-export function costOf(provider: "magnific" | "fal", kind: RenderKind, withReference = false, model?: string): Cost {
+export function costOf(provider: "magnific" | "fal", kind: RenderKind, withReference = false, model?: string, size?: string): Cost {
   if (provider === "fal") return kind === "upscale" ? {} : { cents: kind === "edit" ? 9 : 4 };
   if (kind === "upscale") return {};
-  const m = modelFor(kind, model);
-  return { credits: (kind === "variation" || withReference) && m.withReference ? m.withReference : m.credits };
+  const s = sizeOf(modelFor(kind, model), size);
+  return { credits: (kind === "variation" || withReference) && s.withReference ? s.withReference : s.credits };
 }
 
 /** "≈ 100 credits", "≈ $0.08" or "" for a number of pictures. */

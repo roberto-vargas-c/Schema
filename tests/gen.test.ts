@@ -155,3 +155,23 @@ test("up to 20 references go in: past what a model reads, the last ones share on
   assert.deepEqual(sheetGrid(5), { cols: 3, rows: 2 });
   assert.deepEqual(sheetGrid(20), { cols: 5, rows: 4 });
 });
+
+test("a model's size sets what a picture costs, and one it doesn't make falls back to its own", async () => {
+  const { RENDER_MODELS, costOf, modelFor, sizeOf } = await import("../src/lib/board/render");
+  for (const m of RENDER_MODELS) assert.ok(m.sizes.some((s) => s.id === m.size), m.id);
+  const klein = modelFor("edit", "flux-2-klein"), gpt = modelFor("render", "gpt-image-2-low");
+  assert.equal(gpt.id, "gpt-image-2-low");
+  assert.equal(modelFor("edit", "gpt-image-2-low").id, "gpt-image-2-low");
+  assert.equal(sizeOf(klein, undefined).id, "2k");
+  assert.equal(sizeOf(klein, "4k").id, "2k");
+  assert.equal(sizeOf(modelFor("render", "seedream-4.5"), "1k").id, "2k");
+  assert.deepEqual(costOf("magnific", "render", true, "flux-2-klein", "1k"), { credits: 10 });
+  assert.deepEqual(costOf("magnific", "edit", false, "flux-2-klein"), { credits: 25 });
+  assert.deepEqual(costOf("magnific", "edit", false, "gpt-image-2-low"), { credits: 15 });
+  assert.deepEqual(costOf("magnific", "render", false, "gpt-image-2-low", "4k"), { credits: 45 });
+  assert.deepEqual(costOf("magnific", "render", false, "flux-2-pro", "1k"), { credits: 50 });
+  assert.deepEqual(costOf("magnific", "variation", false, "mystic", "4k"), { credits: 100 });
+  // the cheapest picture there is: Klein at 1K, then GPT Image 2 at low quality
+  const least = RENDER_MODELS.map((m) => [m.id, Math.min(...m.sizes.map((s) => s.credits))] as const).sort((a, b) => a[1] - b[1]).slice(0, 2).map((x) => x[0]);
+  assert.deepEqual(least, ["flux-2-klein", "gpt-image-2-low"]);
+});

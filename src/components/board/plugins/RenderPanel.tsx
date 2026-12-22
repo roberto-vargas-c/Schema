@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brush, Coins, Copy, ExternalLink, ImagePlus, KeyRound, Maximize2, Sparkles, StickyNote, Workflow, X } from "lucide-react";
 import { makeElement, newId, type BoardElement, type ConnectorElement, type ImageElement } from "@/lib/board/types";
-import { DEFAULT_MODEL, FIDELITY, MAX_REFS, REFS_MAX, RENDER_MODELS, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, pixelsFor, refGroups, renderCaption, sheetGrid, RENDER_MAX_SIDE, type Fidelity } from "@/lib/board/render";
+import { DEFAULT_MODEL, FIDELITY, MAX_REFS, REFS_MAX, RENDER_MODELS, RENDER_STYLES, costLabel, costOf, modelFor, nearestRatio, pixelsFor, refGroups, renderCaption, sheetGrid, sizeOf, RENDER_MAX_SIDE, type Fidelity, type RenderSize } from "@/lib/board/render";
 import { PluginPanel, Section, boxOf, type PluginContext } from "./shared";
 import { tr, trj, trn } from "@/lib/i18n";
 
@@ -20,29 +20,49 @@ const monthLabel = (m: { credits: number; cents: number }) =>
 const KIND_NAME: Record<Kind, string> = { render: "Render", variation: "Variation", edit: "Repaint", upscale: "Upscale" };
 const MAGNIFIC_KEYS = "https://www.magnific.com/user/organization/api-keys";
 
-/** The Magnific model last picked for renders or for repaints, kept in this browser. */
+/** The Magnific model and picture size last picked for renders or for repaints, kept in this browser. */
 export function useModel(use: "render" | "edit") {
-  const store = `schema.render.model.${use}`;
+  const store = `schema.render.model.${use}`, sizeStore = `schema.render.size.${use}`;
   const [id, setId] = useState<string>(DEFAULT_MODEL[use]);
+  const [size, setSize] = useState<RenderSize | undefined>();
   useEffect(() => {
     const saved = localStorage.getItem(store);
     if (saved && modelFor(use, saved).id === saved) setId(saved);
-  }, [store, use]);
-  return [id, (v: string) => { setId(v); localStorage.setItem(store, v); }] as const;
+    const s = localStorage.getItem(sizeStore);
+    if (s === "1k" || s === "2k" || s === "4k") setSize(s);
+  }, [store, sizeStore, use]);
+  return [id, (v: string) => { setId(v); localStorage.setItem(store, v); }, size, (s: RenderSize) => { setSize(s); localStorage.setItem(sizeStore, s); }] as const;
 }
 
-/** A dropdown of the Magnific models that can do `use`, with what the chosen one is good at under it. */
-export function ModelPicker({ use, value, onChange }: { use: "render" | "edit"; value: string; onChange: (id: string) => void }) {
+/**
+ * A dropdown of the Magnific models that can do `use`, with what the chosen one is good at under it and, with `onSize`, the sizes
+ * it makes to pick from. Each model shows its credits a picture at the size picked.
+ */
+export function ModelPicker({ use, value, onChange, size, onSize }: {
+  use: "render" | "edit"; value: string; onChange: (id: string) => void; size?: RenderSize; onSize?: (size: RenderSize) => void;
+}) {
   const models = RENDER_MODELS.filter((m) => m.uses.includes(use));
   const chosen = modelFor(use, value);
+  const at = sizeOf(chosen, size).id;
   return (
     <div className="space-y-0.5">
       <label className="flex items-center gap-2 text-xs text-slate-500">
         <span className="shrink-0">{tr("Model")}</span>
         <select className="input min-w-0 flex-1 py-1 text-xs" value={chosen.id} onChange={(e) => onChange(e.target.value)} aria-label={use === "edit" ? tr("Repaint model") : tr("Render model")}>
-          {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {models.map((m) => <option key={m.id} value={m.id}>{m.name} · {costLabel({ credits: sizeOf(m, size).credits })}</option>)}
         </select>
       </label>
+      {onSize && (
+        <div className="flex items-center gap-2 text-xs text-slate-500" data-testid={`render-size-${use}`}>
+          <span>{tr("Size")}</span>
+          <div className="flex overflow-hidden rounded-md border border-slate-200">
+            {chosen.sizes.map((s) => (
+              <button key={s.id} type="button" onClick={() => onSize(s.id)} aria-pressed={at === s.id}
+                className={`px-2 py-1 ${at === s.id ? "bg-rose-700 text-white" : "hover:bg-slate-50"}`}>{s.id.toUpperCase()}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <p className="text-[11px] text-slate-400">{chosen.hint}</p>
     </div>
   );
@@ -275,8 +295,8 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
   const [key, setKey] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
-  const [renderModel, setRenderModel] = useModel("render");
-  const [editModel, setEditModel] = useModel("edit");
+  const [renderModel, setRenderModel, renderSize, setRenderSize] = useModel("render");
+  const [editModel, setEditModel, editSize, setEditSize] = useModel("edit");
 
   const refresh = () => fetch(`/api/boards/${ctx.boardId}/render${query}`).then((r) => r.json()).then((s: Status) => setStatus(s)).catch(() => {});
   useEffect(() => {
@@ -305,7 +325,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
   };
   /** The estimated cost of an action, for the label next to its button. */
   const priceOf = (kind: Kind, n: number) => (status?.provider
-    ? costLabel(costOf(status.provider, kind, kind === "render" && refCount > 0, kind === "edit" ? editModel : renderModel), n) : "");
+    ? costLabel(costOf(status.provider, kind, kind === "render" && refCount > 0, kind === "edit" ? editModel : renderModel, kind === "edit" ? editSize : renderSize), n) : "");
   const magnific = status?.provider === "magnific";
 
   const sel = ctx.selected.filter((e) => e.type !== "connector");
@@ -390,7 +410,11 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
       const form = new FormData();
       form.set("action", kind === "variation" ? "vary" : kind);
       form.set("count", String(count));
-      if (magnific && kind !== "upscale") form.set("model", kind === "edit" ? editModel : renderModel);
+      if (magnific && kind !== "upscale") {
+        form.set("model", kind === "edit" ? editModel : renderModel);
+        const size = kind === "edit" ? editSize : renderSize;
+        if (size) form.set("size", size);
+      }
       let from: { x: number; y: number; width: number; height: number }, of: string, text: string, look: string | undefined, source: BoardElement[];
       let finish: ((uri: string) => Promise<Blob>) | undefined;
       let link: BoardElement | undefined;
@@ -541,7 +565,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
             </button>
           ))}
         </div>
-        {magnific && <ModelPicker use="render" value={renderModel} onChange={setRenderModel} />}
+        {magnific && <ModelPicker use="render" value={renderModel} onChange={setRenderModel} size={renderSize} onSize={setRenderSize} />}
         <textarea className="input min-h-16 py-1.5" placeholder={tr("Materials, setting, season, people… e.g. timber facade, birch trees, autumn")} aria-label={tr("Prompt")}
           value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={2000} />
         {!flow.wordsOnly && <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -607,7 +631,7 @@ export function RenderPanel({ ctx, query, onClose }: { ctx: PluginContext; query
         hint={target ? (marks.length ? trn(marks.length, "Repaints what the selected mark covers, keeping the rest.", "Repaints what the {n} selected marks cover, keeping the rest.")
           : tr("No marks selected, so the whole picture changes. To change one part, draw over it with the pen, a rectangle or an ellipse and select the marks with the picture."))
           : tr("Select a render or picture, plus pen strokes, rectangles or ellipses drawn over the part to change.")}>
-        {magnific && <ModelPicker use="edit" value={editModel} onChange={setEditModel} />}
+        {magnific && <ModelPicker use="edit" value={editModel} onChange={setEditModel} size={editSize} onSize={setEditSize} />}
         <input className="input py-1.5" placeholder={tr("e.g. replace the cladding with brick, add a tree here")} aria-label={tr("What to change")} value={change}
           onChange={(e) => setChange(e.target.value)} maxLength={2000} onKeyDown={(e) => { if (e.key === "Enter" && can && target && change.trim()) run("edit"); }} />
         <button className="btn-outline w-full" disabled={!can || !target || !change.trim()} onClick={() => run("edit")}>
