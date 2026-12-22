@@ -17,7 +17,7 @@ import type {
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid, tableLook } from "@/lib/board/table";
 import { cellStyle } from "@/lib/board/tableCells";
-import { fontFamily, fontStyleOf, frameTitleX, textAlignOf, textDecorationOf, textValignOf, type Movie, type MovieRating } from "@/lib/board/types";
+import { FRAME_TITLE_SIZE, fontFamily, fontStyleOf, frameTitleScale, frameTitleX, textAlignOf, textDecorationOf, textValignOf, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
 import { darkInk, SURFACE } from "@/lib/board/darkMode";
@@ -564,6 +564,14 @@ function authorLabel(el: BoardElement, name: string) {
 /** How wide the band above a frame that holds its title is (a guess from its length), never wider than the frame. */
 export const frameTitleWidth = (el: BoardElement) => Math.min(el.width, Math.max(80, (el.text?.length ?? 5) * 9 + 24));
 
+/** How many times bigger a frame's title is drawn at this zoom (see frameTitleScale), measured with the title's own words and font. */
+export function frameTitleZoom(el: BoardElement, zoom: number) {
+  if (zoom >= 1) return 1;
+  measurer ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
+  measurer.setAttrs({ text: el.text || tr("Frame"), width: undefined, fontSize: FRAME_TITLE_SIZE, fontFamily: fontFamily(el.font), fontStyle: fontStyleOf(el, "600") });
+  return frameTitleScale(zoom, el.width, measurer.getTextWidth());
+}
+
 export function Label({ el, editing }: { el: BoardElement; editing: boolean }) {
   if (editing || !el.text) return null;
   const sticky = el.type === "sticky";
@@ -766,7 +774,9 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
           <Label el={el} editing={editing} />
         </Group>
       );
-    case "frame":
+    case "frame": {
+      // The title grows as the board is zoomed out, so frames can still be told apart from far away.
+      const k = frameTitleZoom(el, zoom), titleW = Math.min(el.width, frameTitleWidth(el) * k);
       // Only the title bar and the border are hit targets, so you can still click and marquee-select inside a frame.
       return (
         <Group {...common}>
@@ -775,13 +785,14 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
           {/* The border: an invisible band about 12 screen pixels wide, whatever the zoom. */}
           <Rect width={el.width} height={el.height} cornerRadius={6} fillEnabled={false} stroke="rgba(0,0,0,0)" strokeWidth={1.5}
             hitStrokeWidth={12 / zoom} perfectDrawEnabled={false} />
-          <Rect x={frameTitleX(el, frameTitleWidth(el))} y={-30} width={frameTitleWidth(el)} height={26} fill="rgba(0,0,0,0)" />
+          <Rect x={frameTitleX(el, titleW)} y={-30 * k} width={titleW} height={26 * k} fill="rgba(0,0,0,0)" />
           {/* The title: at the frame's left, centered over it or at its right. One that is wider than the frame runs on from its left. */}
-          {!editing && <Text name="outside" y={-24} text={el.text || tr("Frame")} fontSize={15} fontStyle={fontStyleOf(el, "600")}
+          {!editing && <Text name="outside" y={-24 * k} text={el.text || tr("Frame")} fontSize={FRAME_TITLE_SIZE * k} fontStyle={fontStyleOf(el, "600")}
             {...(textAlignOf(el) === "left" ? {} : { width: el.width, align: textAlignOf(el), wrap: "none" })}
             textDecoration={textDecorationOf(el)} fontFamily={fontFamily(el.font)} fill={el.textColor ?? (dark ? "#94a3b8" : "#475569")} listening={false} />}
         </Group>
       );
+    }
     case "pen": {
       const p = el as PenElement;
       return (

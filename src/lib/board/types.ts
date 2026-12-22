@@ -592,3 +592,16 @@ export const frameTitleX = (el: Pick<BaseElement, "type" | "align" | "width">, w
   const a = textAlignOf(el);
   return a === "left" || width >= el.width ? 0 : a === "center" ? (el.width - width) / 2 : el.width - width;
 };
+/** The size a frame's title is written at, in board units, before it grows for a zoomed-out board. */
+export const FRAME_TITLE_SIZE = 15;
+/**
+ * How many times bigger a frame's title is drawn when the board is zoomed out, so the names stay readable from far away.
+ * It grows more slowly than the board shrinks (so on screen it still gets smaller, only less), up to 12 times, and never
+ * so much that a title that fitted over its frame (`titleWidth` at its own size) runs past the frame's width.
+ * At 100% and closer it is 1: the title is its own size.
+ */
+export const frameTitleScale = (zoom: number, frameWidth = Infinity, titleWidth = 0) => {
+  if (!(zoom > 0) || zoom >= 1) return 1;
+  const grow = Math.min(zoom ** -0.7, 12);
+  return Math.max(1, titleWidth > 0 ? Math.min(grow, frameWidth / titleWidth) : grow);
+};

@@ -43,6 +43,7 @@ import {
   textValignOf,
   valignOffset,
   frameTitleX,
+  FRAME_TITLE_SIZE,
   toggleTextStyle,
   STYLED_TEXT_TYPES,
   type TextStyle,
@@ -50,7 +51,7 @@ import {
 } from "@/lib/board/types";
 import { cellPaint, changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
 import { CELLS_CLIP, cellStyle, cellsToText, clearCells, copyCells, movePick, pasteCells, pickRange, readCellsClip, textToCells, toggleCellStyle, withCellStyles, type TablePick } from "@/lib/board/tableCells";
-import { ElementNode, GHOST_OPACITY, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
+import { ElementNode, frameTitleZoom, GHOST_OPACITY, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
 import { dayPatch, dueByDay, eventsByDay, hiddenByCalendars, layoutDays, type GoogleEvent } from "@/lib/board/calendar";
 import { TIP_BY_ID, tipColor, type PenTip } from "@/lib/board/penTips";
@@ -1082,6 +1083,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       let ppu = opts?.pixelsPerUnit ?? 2;
       ppu = Math.min(ppu, MAX_EXPORT_SIDE / rect.width, MAX_EXPORT_SIDE / rect.height, Math.sqrt(MAX_EXPORT_AREA / (rect.width * rect.height)));
       const s = camera.scale;
+      // Frame titles grow on a zoomed-out board; a picture of the board has them at their own size.
+      const titles = stage.find<Konva.Text>(".outside").map((t) => ({ t, y: t.y(), fontSize: t.fontSize() }));
+      for (const { t, y, fontSize } of titles) { t.y(y * FRAME_TITLE_SIZE / fontSize); t.fontSize(FRAME_TITLE_SIZE); }
       try {
         const url = withFullDetail(() => stage.toDataURL({
           x: rect.x * s + camera.x, y: rect.y * s + camera.y, width: rect.width * s, height: rect.height * s,
@@ -1089,6 +1093,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         }));
         return { url, rect };
       } finally {
+        for (const { t, y, fontSize } of titles) { t.y(y); t.fontSize(fontSize); }
         trRef.current?.nodes(prevNodes);
       }
     },
@@ -2464,17 +2469,19 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     const isFrame = editing.type === "frame";
     const sticky = editing.type === "sticky";
     const pad = (sticky ? stickyPad(editing) : editing.type === "text" ? 0 : 10) * s;
-    const size = isFrame ? 15 : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16;
-    const titleW = Math.min(editing.width, 320);
+    // A frame's title is edited at the size it is drawn at, which grows when the board is zoomed out.
+    const fk = isFrame ? frameTitleZoom(editing, s) : 1;
+    const size = isFrame ? FRAME_TITLE_SIZE * fk : sticky ? stickyFontSize(editing, draft) : editing.fontSize ?? 16;
+    const titleW = Math.min(editing.width, 320 * fk);
     // Inside a note or a shape the words stay where they are drawn: at its top, middle or bottom.
     const down = isFrame || editing.type === "text" ? 0
       : valignOffset(textValignOf(editing), editing.height - (pad / s) * 2, textHeight(editing, draft, editing.width - (pad / s) * 2, size));
     return {
       position: "absolute",
       left: (isFrame ? editing.x + frameTitleX(editing, titleW) : editing.x) * s + camera.x,
-      top: (isFrame ? editing.y - 28 : editing.y) * s + camera.y,
+      top: (isFrame ? editing.y - 28 * fk : editing.y) * s + camera.y,
       width: (isFrame ? titleW : editing.width) * s,
-      height: isFrame ? 26 * s : editing.type === "text" ? undefined : editing.height * s,
+      height: isFrame ? 26 * fk * s : editing.type === "text" ? undefined : editing.height * s,
       minHeight: editing.type === "text" ? (editing.fontSize ?? 24) * 1.3 * s : undefined,
       padding: `${edge(pad + down * s)}px ${pad}px ${edge(pad)}px`,
       // A sticky note's editor uses the size its words are drawn at, which shrinks as you type more than fits.
