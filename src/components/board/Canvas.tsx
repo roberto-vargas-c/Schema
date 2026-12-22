@@ -1083,6 +1083,9 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       let ppu = opts?.pixelsPerUnit ?? 2;
       ppu = Math.min(ppu, MAX_EXPORT_SIDE / rect.width, MAX_EXPORT_SIDE / rect.height, Math.sqrt(MAX_EXPORT_AREA / (rect.width * rect.height)));
       const s = camera.scale;
+      // Frame titles grow on a zoomed-out board; a picture of the board has them at their own size.
+      const titles = stage.find<Konva.Text>(".outside").map((t) => ({ t, y: t.y(), fontSize: t.fontSize() }));
+      for (const { t, y, fontSize } of titles) { t.y(y * FRAME_TITLE_SIZE / fontSize); t.fontSize(FRAME_TITLE_SIZE); }
       try {
         const url = withFullDetail(() => stage.toDataURL({
           x: rect.x * s + camera.x, y: rect.y * s + camera.y, width: rect.width * s, height: rect.height * s,
@@ -1090,6 +1093,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
         }));
         return { url, rect };
       } finally {
+        for (const { t, y, fontSize } of titles) { t.y(y); t.fontSize(fontSize); }
         trRef.current?.nodes(prevNodes);
       }
     },
