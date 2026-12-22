@@ -5,7 +5,7 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, FilePenLine, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook, Pipette,
-  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2 } from "lucide-react";
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2, Film, Clapperboard } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
 import { useDarkMode } from "@/components/ThemeToggle";
@@ -24,10 +24,14 @@ import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
 export function PropertiesBar({
-  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onSwatches, swatchesOpen, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, callCard, onCopyFrameLink, members = [], tableCell,
+  selected, all, api, onDuplicate, onDelete, onSetScale, onCrop, onMakeGif, onVideoGif, onSwatches, swatchesOpen, onQuality, onAiCluster, onSelect, onDownload, downloadPictures, onOpenModel, pdf, pdfAi, embed, calendar, google, boardLink, callCard, onCopyFrameLink, members = [], tableCell,
 }: {
   selected: BoardElement[]; all: BoardElement[]; api: BoardApi; onDuplicate: () => void; onDelete: () => void; onSetScale?: () => void;
   onCrop?: (el: ImageElement | VideoElement) => void;
+  /** Opens the GIF maker on the selected pictures: each one becomes a frame. */
+  onMakeGif?: (pictures: ImageElement[]) => void;
+  /** Opens the selected video in the GIF maker, to turn a part of it into a GIF. */
+  onVideoGif?: (video: VideoElement) => void;
   /** Opens (or closes) the Color swatches panel for the selected picture: its colors, materials and objects. */
   onSwatches?: () => void; swatchesOpen?: boolean;
   onQuality?: (q: Quality) => void;
@@ -447,6 +451,8 @@ export function PropertiesBar({
             <button className={item} title={tr("Mirror horizontally")} onClick={() => api.updateMany(images.map((i) => ({ id: i.id, patch: { flipX: !i.flipX } as Partial<BoardElement> })))}><FlipHorizontal2 size={15} />{" "}{tr("Mirror horizontally")}</button>
             <button className={item} title={tr("Mirror vertically")} onClick={() => api.updateMany(images.map((i) => ({ id: i.id, patch: { flipY: !i.flipY } as Partial<BoardElement> })))}><FlipVertical2 size={15} />{" "}{tr("Mirror vertically")}</button>
             {images.length === 1 && onCrop && <button className={item} title={tr("Crop")} onClick={() => { setOpen(null); onCrop(images[0]); }}><Crop size={15} />{" "}{tr("Crop…")}</button>}
+            {onMakeGif && <button className={item} data-testid="make-gif" title={images.length > 1 ? tr("Make an animated GIF with these pictures as its frames") : tr("Make an animated GIF: this picture is the first frame, add the others")}
+              onClick={() => { setOpen(null); onMakeGif(images); }}><Film size={15} />{" "}{tr("Make a GIF…")}</button>}
             {onQuality && (<>{label(tr("Quality (makes pictures lighter)"))}
               <select className="input mx-2 w-[calc(100%-1rem)] py-1 text-sm" title={tr("Image quality: makes the selected pictures smaller; new uploads use it too")}
                 value="" onChange={(e) => { if (e.target.value) { onQuality(e.target.value as Quality); setOpen(null); } }}>
@@ -703,7 +709,14 @@ export function PropertiesBar({
           <Box size={16} /><span>{tr("Open in 3D")}</span>
         </button>
       )}
-      {croppableVideo && onCrop && <button className="rounded-md p-1.5 hover:bg-slate-100" title={tr("Crop and trim video")} aria-label={tr("Crop and trim video")} onClick={() => onCrop(croppableVideo)}><Crop size={16} /></button>}
+      {croppableVideo && (onCrop || onVideoGif) && (
+        <Drop id="video" open={open} setOpen={setOpen} title={tr("Video: crop, trim and convert to GIF")} trigger={<Clapperboard size={16} />}>
+          <div className="w-56 p-1">
+            {onCrop && <button className={item} title={tr("Crop and trim video")} onClick={() => { setOpen(null); onCrop(croppableVideo); }}><Crop size={15} />{" "}{tr("Crop and trim…")}</button>}
+            {onVideoGif && <button className={item} data-testid="video-to-gif" title={tr("Turn a part of this video into an animated GIF")} onClick={() => { setOpen(null); onVideoGif(croppableVideo); }}><Film size={15} />{" "}{tr("Video to GIF…")}</button>}
+          </div>
+        </Drop>
+      )}
       {google && <>
         {google.onTable && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Put a range of this spreadsheet on the board as a table")} onClick={google.onTable}><Table2 size={15} />{" "}{tr("Range as a table")}</button>}
         {google.onImage && <button className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium hover:bg-slate-100" title={tr("Copy this picture onto the board as a normal image, in place of the live Google file")} data-testid="google-as-image" onClick={google.onImage}><ImageIcon size={15} />{" "}{tr("Use as image")}</button>}
