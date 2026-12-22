@@ -102,7 +102,15 @@ export type ModelView = {
   target: [number, number, number];
   hidden?: string[];
   up?: UpAxis;
+  /** A parallel view (a plan or an elevation): how much of the model fits top to bottom, in its own units. Absent in perspective. */
+  parallel?: number;
+  /** How the model is drawn. Absent: the way that suits the file (see ModelStage.defaultShading). */
+  shading?: ModelShading;
 };
+
+/** The ways a model can be drawn, named as in Rhino. */
+export const MODEL_SHADINGS = ["wireframe", "shaded", "rendered", "ghosted", "xray", "technical"] as const;
+export type ModelShading = (typeof MODEL_SHADINGS)[number];
 
 const finite3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === "number" && Number.isFinite(n));
 
@@ -112,5 +120,10 @@ export function readModelView(v: unknown): ModelView | null {
   const o = v as Record<string, unknown>;
   if (!finite3(o.position) || !finite3(o.target)) return null;
   const hidden = Array.isArray(o.hidden) ? o.hidden.filter((x): x is string => typeof x === "string").slice(0, 500) : undefined;
-  return { position: o.position, target: o.target, ...(hidden?.length ? { hidden } : {}), ...(o.up === "y" || o.up === "z" ? { up: o.up } : {}) };
+  const parallel = typeof o.parallel === "number" && Number.isFinite(o.parallel) && o.parallel > 0 ? o.parallel : undefined;
+  const shading = MODEL_SHADINGS.find((m) => m === o.shading);
+  return {
+    position: o.position, target: o.target, ...(hidden?.length ? { hidden } : {}), ...(o.up === "y" || o.up === "z" ? { up: o.up } : {}),
+    ...(parallel ? { parallel } : {}), ...(shading ? { shading } : {}),
+  };
 }

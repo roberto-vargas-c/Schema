@@ -62,6 +62,8 @@ test("a .gltf that points at other files is told apart from one that holds every
 test("a saved view is only used when it is well formed", () => {
   assert.deepEqual(readModelView({ position: [1, 2, 3], target: [0, 0, 0], hidden: ["l1", 4], up: "z" }), { position: [1, 2, 3], target: [0, 0, 0], hidden: ["l1"], up: "z" });
   assert.deepEqual(readModelView({ position: [1, 2, 3], target: [0, 0, 0], up: "x" }), { position: [1, 2, 3], target: [0, 0, 0] });
+  assert.deepEqual(readModelView({ position: [1, 2, 3], target: [0, 0, 0], parallel: 12.5, shading: "ghosted" }), { position: [1, 2, 3], target: [0, 0, 0], parallel: 12.5, shading: "ghosted" });
+  assert.deepEqual(readModelView({ position: [1, 2, 3], target: [0, 0, 0], parallel: -1, shading: "sparkly" }), { position: [1, 2, 3], target: [0, 0, 0] });
   assert.equal(readModelView({ position: [1, 2], target: [0, 0, 0] }), null);
   assert.equal(readModelView({ position: [1, 2, NaN], target: [0, 0, 0] }), null);
   assert.equal(readModelView("view"), null);
