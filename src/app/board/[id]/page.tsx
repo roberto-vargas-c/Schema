@@ -8,6 +8,7 @@ import { webResearchOn } from "@/lib/board/research";
 import { gifSearchEnabled } from "@/lib/gifSearch";
 import { boardAccessForUser, memberScope, visibleFoldersWhere } from "@/lib/permissions";
 import { loadSidebar } from "@/lib/sidebar";
+import { loadSuperAdminRole } from "@/lib/superAdminGuard";
 import { MODEL_TYPES, UPLOAD_MAX_BYTES, mediaBucket, uploadLimit } from "@/lib/media";
 import { addedPlugins, pinnedShown } from "@/components/board/plugins/registry";
 import { rememberWorkspace } from "@/lib/lastWorkspace";
@@ -38,6 +39,8 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         .map((m) => m.user).sort((a, b) => a.name.localeCompare(b.name))
     : [];
   const sidebar = user && access.role ? await loadSidebar(board.workspaceId, user, access.role) : null;
+  // Super admins may add larger 3D models (see uploadLimit). The sidebar has already looked the role up for a member.
+  const superAdmin = sidebar ? sidebar.isSuperAdmin : !!(await loadSuperAdminRole(user));
   // Starring needs workspace access to the board, not only a share link.
   const canStar = !!user && !!access.role && (await boardAccessForUser(user.id, board)).canView;
   const starred = canStar && !!(await db.boardStar.findUnique({ where: { userId_boardId: { userId: user!.id, boardId: board.id } } }));
@@ -82,7 +85,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
         pinnedPlugins={pins ? pinnedShown(pins.pinnedPlugins) : null}
         tips={isMember && access.canEdit && asOnboarding(pins?.onboarding) !== "done"}
         embedOrigin={process.env.EMBED_ORIGIN ?? ""}
-        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket(), modelMaxBytes: uploadLimit(MODEL_TYPES[0], !!mediaBucket()), keepMaxBytes: uploadLimit("image/png", !!mediaBucket(), true) }}
+        uploads={{ maxBytes: UPLOAD_MAX_BYTES, pieces: !mediaBucket(), modelMaxBytes: uploadLimit(MODEL_TYPES[0], !!mediaBucket(), false, superAdmin), keepMaxBytes: uploadLimit("image/png", !!mediaBucket(), true) }}
         details={isMember ? {
           folderId: board.folderId, createdBy: creator?.name ?? null,
           createdAt: board.createdAt.toISOString(), updatedAt: board.updatedAt.toISOString(),
