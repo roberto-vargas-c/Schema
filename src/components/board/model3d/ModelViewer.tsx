@@ -1,15 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Axis3d, Camera, Check, Eye, EyeOff, ImageUp, Layers, Loader2, RotateCcw } from "lucide-react";
-import type { ModelFormat, ModelLayer, ModelView } from "@/lib/board/models";
-import type { ModelStage } from "./stage";
+import { Axis3d, Blend, Camera, Check, Cuboid, Eye, EyeOff, ImageUp, Layers, Loader2, RotateCcw, Scan } from "lucide-react";
+import { MODEL_SHADINGS, type ModelFormat, type ModelLayer, type ModelShading, type ModelView } from "@/lib/board/models";
+import type { ModelStage, ViewName } from "./stage";
 import { registerModelCapture } from "../modelCapture";
 import { tr } from "@/lib/i18n";
 
+const VIEWS = ["perspective", "top", "front", "right"] as const;
+const VIEW_NAMES: Record<ViewName, string> = { perspective: "Perspective", top: "Top", front: "Front", right: "Right", parallel: "Parallel" };
+const SHADING_NAMES: Record<ModelShading, string> = { wireframe: "Wireframe", shaded: "Shaded", rendered: "Rendered", ghosted: "Ghosted", xray: "X-Ray", technical: "Technical" };
+/** Rhino's Ctrl+Alt+letter for each display mode that has one. */
+const SHADING_KEYS: Partial<Record<ModelShading, string>> = { wireframe: "W", shaded: "S", rendered: "R", ghosted: "G", xray: "X" };
+
 /**
- * A 3D model, live: drag to turn it, scroll or pinch to zoom, right-drag or two fingers to pan. It fills its parent (a
- * ViewerFrame). The file is downloaded and read here, in the browser, and three.js arrives with the first model opened.
+ * A 3D model, live, moved as in Rhino: right-drag (or drag) to turn it, with Shift to move, with Ctrl or the wheel to zoom;
+ * on a touch screen one finger turns and two zoom and move. Its views (Perspective, Top, Front, Right) and display modes
+ * (Wireframe, Shaded, Rendered…) are Rhino's too, with Rhino's keys. It fills its parent (a ViewerFrame). The file is
+ * downloaded and read here, in the browser, and three.js arrives with the first model opened.
  */
 export function ModelViewer({ id, src, format, view, aspect, dark, onSaveView, onShot }: {
   /** The item's id, under which other board tools can ask for a picture of the current view (see modelCapture). */
@@ -36,6 +44,9 @@ export function ModelViewer({ id, src, format, view, aspect, dark, onSaveView, o
   const [layers, setLayers] = useState<ModelLayer[]>([]);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [layersOpen, setLayersOpen] = useState(false);
+  const [menu, setMenu] = useState<"view" | "shading" | null>(null);
+  const [shading, setShading] = useState<ModelShading>("rendered");
+  const [viewName, setViewName] = useState<ViewName>("perspective");
   const [saving, setSaving] = useState<"no" | "busy" | "done">("no");
   const [shooting, setShooting] = useState<"no" | "busy" | "done">("no");
   const [hint, setHint] = useState(true);
@@ -82,7 +93,9 @@ export function ModelViewer({ id, src, format, view, aspect, dark, onSaveView, o
         };
         size();
         stage.applyView(viewRef.current);
-        stage.onMove = () => setHint(false);
+        stage.onMove = () => { setHint(false); setViewName(stage!.viewName); };
+        setShading(stage.shading);
+        setViewName(stage.viewName);
         observer = new ResizeObserver(size);
         observer.observe(boxRef.current);
         if (id) {
@@ -128,7 +141,42 @@ export function ModelViewer({ id, src, format, view, aspect, dark, onSaveView, o
     if (!stage) return;
     stage.applyView(viewRef.current);
     setHidden(new Set(viewRef.current?.hidden ?? layers.filter((l) => l.off).map((l) => l.id)));
+    setShading(stage.shading);
+    setViewName(stage.viewName);
   };
+  const shade = useCallback((mode: ModelShading) => {
+    stageRef.current?.setShading(mode);
+    setShading(mode);
+    setSaving("no");
+    setMenu(null);
+  }, []);
+  const lookFrom = (name: (typeof VIEWS)[number]) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.setView(name);
+    setViewName(stage.viewName);
+    setSaving("no");
+    setMenu(null);
+  };
+  const zoomExtents = () => { stageRef.current?.zoomExtents(); setSaving("no"); };
+  // Rhino's keys, while the viewer has the keyboard: when it or nothing at all is focused (a button of its own that goes grey
+  // while it works drops the focus). Heard before the board behind, which has its own use for the arrows.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const stage = stageRef.current, box = boxRef.current, on = e.target as HTMLElement | null;
+      if (!stage || !box || !(on === document.body || on === document.documentElement || (on && box.contains(on)))) return;
+      if (on?.closest?.("input, textarea, [contenteditable]")) return;
+      const mode = (e.ctrlKey || e.metaKey) && e.altKey && !e.shiftKey ? MODEL_SHADINGS.find((m) => SHADING_KEYS[m] && e.code === `Key${SHADING_KEYS[m]}`) : undefined;
+      if (mode) shade(mode);
+      else if (stage.key(e)) { setViewName(stage.viewName); setSaving("no"); }
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [shade]);
+  useEffect(() => { if (phase.at === "ready") boxRef.current?.focus({ preventScroll: true }); }, [phase.at]);
   const turnUp = () => {
     const stage = stageRef.current;
     if (!stage) return;
@@ -168,9 +216,10 @@ export function ModelViewer({ id, src, format, view, aspect, dark, onSaveView, o
   const ready = phase.at === "ready";
   const tool = "flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-40 [&>svg]:shrink-0";
   return (
-    <div ref={boxRef} className="@container absolute inset-0 select-none overflow-hidden" data-model-viewer={phase.at}
+    <div ref={boxRef} tabIndex={-1} className="@container absolute inset-0 select-none overflow-hidden outline-none" data-model-viewer={phase.at} data-model-shading={shading} data-model-view={viewName}
       style={{ background: dark ? "radial-gradient(120% 90% at 50% 35%, #232c38 0%, #161c24 100%)" : "radial-gradient(120% 90% at 50% 35%, #ffffff 0%, #e9edf2 100%)" }}>
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none outline-none" style={{ opacity: ready ? 1 : 0 }} />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none outline-none" style={{ opacity: ready ? 1 : 0 }}
+        onPointerDown={() => { setMenu(null); boxRef.current?.focus({ preventScroll: true }); }} />
       {(phase.at === "download" || phase.at === "read") && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-sm text-slate-600">
           <Loader2 size={22} className="animate-spin text-brand-600" />
@@ -183,33 +232,58 @@ export function ModelViewer({ id, src, format, view, aspect, dark, onSaveView, o
       {phase.at === "error" && (
         <div className="absolute inset-0 flex items-center justify-center p-5 text-center text-sm text-slate-700"><p className="max-w-md">{phase.message}</p></div>
       )}
-      {ready && hint && !layersOpen && (
+      {ready && hint && !layersOpen && !menu && (
         <div className="pointer-events-none absolute left-1/2 top-2 max-w-[92%] -translate-x-1/2 truncate rounded-full bg-slate-900/75 px-3 py-1 text-xs text-white">
-          {touch ? tr("One finger turns · two fingers zoom and move") : tr("Drag to turn · scroll to zoom · right-drag to move")}
+          {touch ? tr("One finger turns · two fingers zoom and move") : tr("Right-drag to turn · with Shift to move · with Ctrl, or scroll, to zoom")}
         </div>
       )}
       {ready && (
         <div className="card absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto p-1 shadow-lg">
           {layers.length > 0 && (
-            <button className={`${tool} ${layersOpen ? "bg-brand-50 text-brand-700" : ""}`} aria-pressed={layersOpen} aria-label={tr("Layers")} title={tr("Show and hide layers")} onClick={() => setLayersOpen((o) => !o)}>
-              <Layers size={16} /><span className="@max-[600px]:hidden">{tr("Layers")}</span>
+            <button className={`${tool} ${layersOpen ? "bg-brand-50 text-brand-700" : ""}`} aria-pressed={layersOpen} aria-label={tr("Layers")} title={tr("Show and hide layers")} onClick={() => { setMenu(null); setLayersOpen((o) => !o); }}>
+              <Layers size={16} /><span className="@max-[760px]:hidden">{tr("Layers")}</span>
               {hidden.size > 0 && <span className="rounded-full bg-slate-200 px-1.5 text-[11px] tabular-nums text-slate-600">{layers.length - hidden.size}/{layers.length}</span>}
             </button>
           )}
-          <button className={tool} aria-label={tr("Reset view")} title={tr("Back to the saved view")} onClick={reset}><RotateCcw size={16} /><span className="@max-[600px]:hidden">{tr("Reset view")}</span></button>
+          <button className={`${tool} ${menu === "view" ? "bg-brand-50 text-brand-700" : ""}`} aria-haspopup="menu" aria-expanded={menu === "view"} data-model-menu="view" aria-label={tr("Viewport")} title={tr("Perspective, Top, Front or Right")}
+            onClick={() => { setLayersOpen(false); setMenu((m) => (m === "view" ? null : "view")); }}>
+            <Cuboid size={16} /><span className="@max-[760px]:hidden">{tr(VIEW_NAMES[viewName])}</span>
+          </button>
+          <button className={`${tool} ${menu === "shading" ? "bg-brand-50 text-brand-700" : ""}`} aria-haspopup="menu" aria-expanded={menu === "shading"} data-model-menu="shading" aria-label={tr("Display mode")} title={tr("How the model is drawn: wireframe, shaded, rendered…")}
+            onClick={() => { setLayersOpen(false); setMenu((m) => (m === "shading" ? null : "shading")); }}>
+            <Blend size={16} /><span className="@max-[760px]:hidden">{tr(SHADING_NAMES[shading])}</span>
+          </button>
+          <button className={tool} aria-label={tr("Zoom extents")} title={tr("Show the whole model (Ctrl+Shift+E)")} onClick={zoomExtents}><Scan size={16} /></button>
+          <button className={tool} aria-label={tr("Reset view")} title={tr("Back to the saved view")} onClick={reset}><RotateCcw size={16} /><span className="@max-[760px]:hidden">{tr("Reset view")}</span></button>
           <button className={tool} title={tr("Lying on its side? Switch between Z up and Y up")} aria-label={tr("Turn upright")} onClick={turnUp}><Axis3d size={16} /></button>
           {onShot && (
             <button className={tool} disabled={shooting === "busy"} data-model-shot aria-label={tr("Take picture")} title={tr("Put a picture of this view on the board, next to the model")} onClick={shoot}>
               {shooting === "busy" ? <Loader2 size={16} className="animate-spin" /> : shooting === "done" ? <Check size={16} className="text-brand-600" /> : <Camera size={16} />}
-              <span className="@max-[600px]:hidden">{shooting === "done" ? tr("Added") : tr("Take picture")}</span>
+              <span className="@max-[760px]:hidden">{shooting === "done" ? tr("Added") : tr("Take picture")}</span>
             </button>
           )}
           {onSaveView && (
             <button className={tool} disabled={saving === "busy"} aria-label={tr("Set as cover")} title={tr("Use this view and these layers as the model's picture on the board")} onClick={save}>
               {saving === "busy" ? <Loader2 size={16} className="animate-spin" /> : saving === "done" ? <Check size={16} className="text-brand-600" /> : <ImageUp size={16} />}
-              <span className="@max-[600px]:hidden">{saving === "done" ? tr("Saved") : tr("Set as cover")}</span>
+              <span className="@max-[760px]:hidden">{saving === "done" ? tr("Saved") : tr("Set as cover")}</span>
             </button>
           )}
+        </div>
+      )}
+      {ready && menu && (
+        <div role="menu" className="card absolute bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+3.25rem)] left-1/2 w-60 max-w-[calc(100%-1rem)] -translate-x-1/2 p-1 shadow-lg">
+          {menu === "view" ? VIEWS.map((v) => (
+            <button key={v} role="menuitemradio" aria-checked={viewName === v} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-slate-800 hover:bg-slate-100" onClick={() => lookFrom(v)}>
+              <Check size={15} className={`shrink-0 text-brand-600 ${viewName === v ? "" : "invisible"}`} />
+              <span className="min-w-0 flex-1 truncate">{tr(VIEW_NAMES[v])}</span>
+            </button>
+          )) : MODEL_SHADINGS.map((m) => (
+            <button key={m} role="menuitemradio" aria-checked={shading === m} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-slate-800 hover:bg-slate-100" onClick={() => shade(m)}>
+              <Check size={15} className={`shrink-0 text-brand-600 ${shading === m ? "" : "invisible"}`} />
+              <span className="min-w-0 flex-1 truncate">{tr(SHADING_NAMES[m])}</span>
+              {SHADING_KEYS[m] && !touch && <kbd className="shrink-0 font-sans text-xs text-slate-400">Ctrl+Alt+{SHADING_KEYS[m]}</kbd>}
+            </button>
+          ))}
         </div>
       )}
       {ready && layersOpen && layers.length > 0 && (
