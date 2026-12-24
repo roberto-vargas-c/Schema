@@ -19,7 +19,7 @@ import { writableFormats } from "./downloads";
 import { EXPORT_QUALITIES, EXPORT_SIZES, IMAGE_FORMATS, parseExport, usesQuality, type ImageExport, type ImageFormat } from "@/lib/board/imageExport";
 import { CARD_STATUS } from "./ElementNode";
 import type { BoardApi } from "./useBoard";
-import { clusterByColor, tidyGrid, makeGroupId } from "./arrange";
+import { clusterByColor, tidyGrid, makeGroupId, withFrameContents } from "./arrange";
 import { tr } from "@/lib/i18n";
 import { placeSelectionBar, selectionBox } from "./selectionBarPlace";
 
@@ -253,12 +253,13 @@ export function PropertiesBar({
   const setInk = (c: string | undefined) => api.updateMany(inked.map((e) => ({ id: e.id, patch: textColorPatch(e, c) as Partial<BoardElement> })));
   const images = selected.filter((s): s is ImageElement => s.type === "image");
   const croppableVideo = selected.length === 1 && selected[0].type === "video" ? (selected[0] as VideoElement) : null;
-  // Align / distribute: works on the selection's bounding box; connectors follow their ends.
+  // Align / distribute: works on the selection's bounding box; connectors follow their ends, and what's inside a frame goes with it.
+  const arrange = (patches: { id: string; patch: Partial<BoardElement> }[]) => api.updateMany(withFrameContents(patches, all));
   const movable = selected.filter((e) => e.type !== "connector" && !e.locked);
   const align = (mode: "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom") => {
     const x1 = Math.min(...movable.map((e) => e.x)), x2 = Math.max(...movable.map((e) => e.x + e.width));
     const y1 = Math.min(...movable.map((e) => e.y)), y2 = Math.max(...movable.map((e) => e.y + e.height));
-    api.updateMany(movable.map((e) => ({
+    arrange(movable.map((e) => ({
       id: e.id,
       patch: mode === "left" ? { x: x1 } : mode === "right" ? { x: x2 - e.width } : mode === "hcenter" ? { x: (x1 + x2) / 2 - e.width / 2 }
         : mode === "top" ? { y: y1 } : mode === "bottom" ? { y: y2 - e.height } : { y: (y1 + y2) / 2 - e.height / 2 },
@@ -271,7 +272,7 @@ export function PropertiesBar({
     const span = last[axis] + last[size] - first[axis];
     const gap = (span - sorted.reduce((t, e) => t + e[size], 0)) / (sorted.length - 1);
     let pos = first[axis];
-    api.updateMany(sorted.map((e) => { const patch = { [axis]: pos }; pos += e[size] + gap; return { id: e.id, patch }; }));
+    arrange(sorted.map((e) => { const patch = { [axis]: pos }; pos += e[size] + gap; return { id: e.id, patch }; }));
   };
 
   const isGroup = selected.length > 1 && !!first.groupId && selected.every((e) => e.groupId === first.groupId);
@@ -629,8 +630,8 @@ export function PropertiesBar({
       {movable.length >= 2 && (
         <Drop id="cluster" open={open} setOpen={setOpen} title={tr("Cluster: tidy up the selection")} trigger={<LayoutGrid size={16} />}>
           <div className="w-60 p-1">
-            <button className={item} onClick={() => { api.updateMany(tidyGrid(movable)); setOpen(null); }}><Grid3x3 size={15} />{" "}{tr("Tidy into a grid")}</button>
-            <button className={item} onClick={() => { api.updateMany(clusterByColor(movable)); setOpen(null); }}><Palette size={15} />{" "}{tr("Cluster by color")}</button>
+            <button className={item} onClick={() => { arrange(tidyGrid(movable)); setOpen(null); }}><Grid3x3 size={15} />{" "}{tr("Tidy into a grid")}</button>
+            <button className={item} onClick={() => { arrange(clusterByColor(movable)); setOpen(null); }}><Palette size={15} />{" "}{tr("Cluster by color")}</button>
             {onAiCluster && (
               <button className={item} disabled={textual.length < 2} title={textual.length < 2 ? tr("Select at least two items with text") : undefined}
                 onClick={() => { setOpen(null); onAiCluster(); }}><Sparkles size={15} className="text-violet-600" />{" "}{tr("Cluster by theme (AI)")}</button>

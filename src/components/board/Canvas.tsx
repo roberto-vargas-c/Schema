@@ -1,6 +1,6 @@
 "use client";
 
-import { snapResize } from "./snap";
+import { snapMove, snapResize } from "./snap";
 import { withGroups, makeGroupId } from "./arrange";
 import { copyItems, itemsBox, itemsToCopy, itemsToDragCopy, readClip, writeClip, type Clip, type DocNode } from "./clip";
 import { useDarkMode } from "@/components/ThemeToggle";
@@ -2146,8 +2146,11 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     if (node && selection.length <= 1 && !free) {
       const el = byId.get(id);
       if (el && !el.rotation) {
-        // A copy also lines up with its original, which is still where it was.
-        const snap = snapToOthers({ x: node.x(), y: node.y(), width: el.width, height: el.height }, elements, ds?.dup ? "" : id, 6 / camera.scale);
+        // A copy also lines up with its original, which is still where it was. Otherwise the item's own place doesn't count, nor
+        // do the items a frame or calendar takes along: they'd hold it where it started.
+        const moving = ds?.dup ? new Set<string>() : new Set([id, ...(ds?.children.get(id) ?? [])]);
+        const others = elements.filter((o) => !moving.has(o.id) && o.type !== "connector" && !o.rotation && o.type !== "pen");
+        const snap = snapMove({ x: node.x(), y: node.y(), width: el.width, height: el.height }, others, 6 / camera.scale);
         if (snap.dx || snap.dy) node.position({ x: node.x() + snap.dx, y: node.y() + snap.dy });
         setGuides(snap.guides);
       }
@@ -3302,44 +3305,7 @@ function fitRows(t: TableElement, before?: TableElement): { rowHeights: number[]
   return { rowHeights: px.map((v) => v / height), height };
 }
 
-type Box = { x: number; y: number; width: number; height: number };
-/**
- * Snaps a box to the left/center/right and top/middle/bottom lines of the other items when one is within
- * `thr`. Returns the nudge and the guide lines to draw (each [x1, y1, x2, y2]).
- */
 const noop = () => {};
-
-function snapToOthers(b: Box, all: BoardElement[], skip: string, thr: number): { dx: number; dy: number; guides: number[][] } {
-  const others = all.filter((o) => o.id !== skip && o.type !== "connector" && !o.rotation && o.type !== "pen");
-  const xs = [b.x, b.x + b.width / 2, b.x + b.width], ys = [b.y, b.y + b.height / 2, b.y + b.height];
-  let bestX: { d: number; at: number } | null = null, bestY: { d: number; at: number } | null = null;
-  for (const o of others) {
-    for (const t of [o.x, o.x + o.width / 2, o.x + o.width]) for (const v of xs) {
-      const d = t - v;
-      if (Math.abs(d) <= thr && (!bestX || Math.abs(d) < Math.abs(bestX.d))) bestX = { d, at: t };
-    }
-    for (const t of [o.y, o.y + o.height / 2, o.y + o.height]) for (const v of ys) {
-      const d = t - v;
-      if (Math.abs(d) <= thr && (!bestY || Math.abs(d) < Math.abs(bestY.d))) bestY = { d, at: t };
-    }
-  }
-  const dx = bestX?.d ?? 0, dy = bestY?.d ?? 0;
-  const nb = { x: b.x + dx, y: b.y + dy, width: b.width, height: b.height };
-  const guides: number[][] = [];
-  const near = (v: number, list: number[]) => list.some((t) => Math.abs(t - v) < 0.5);
-  if (bestX) {
-    // Span the guide over the moved box and every item sharing that line.
-    const hits = others.filter((o) => near(bestX!.at, [o.x, o.x + o.width / 2, o.x + o.width]));
-    const y1 = Math.min(nb.y, ...hits.map((o) => o.y)), y2 = Math.max(nb.y + nb.height, ...hits.map((o) => o.y + o.height));
-    guides.push([bestX.at, y1 - 12, bestX.at, y2 + 12]);
-  }
-  if (bestY) {
-    const hits = others.filter((o) => near(bestY!.at, [o.y, o.y + o.height / 2, o.y + o.height]));
-    const x1 = Math.min(nb.x, ...hits.map((o) => o.x)), x2 = Math.max(nb.x + nb.width, ...hits.map((o) => o.x + o.width));
-    guides.push([x1 - 12, bestY.at, x2 + 12, bestY.at]);
-  }
-  return { dx, dy, guides };
-}
 
 /** Spacing of the grid on screen: it shrinks with the zoom and doubles when the dots would get too dense. */
 /** The stroke being drawn: re-renders on its own when the canvas calls `register`'s function, not with the whole board. */
