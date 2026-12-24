@@ -280,18 +280,24 @@ html.dark .drop-pod-count { color: #5eead4; }
 }
 
 /* ── Loading screen ──────────────────────────────────────────────────────
-   One element in the root layout (src/components/LoadingScreen.tsx), shown while a [data-page-loading] marker
-   is in the page, and faded out into the page when the last marker goes.
+   Shown while a [data-page-loading] marker is in the page (src/components/LoadingScreen.tsx), and faded out
+   into the page when the last marker goes.
    "nav" (going to another page) waits --loader-wait before fading in, so a quick load never flashes it.
-   "first" (a board opened afresh, still fetching its contents) is up from the first paint. */
+   "first" (a board opened afresh, still fetching its contents) is up from the first paint.
+   It leaves the toolbars alone: .app-loader-area covers only the part of the page it is put in (next to the
+   sidebar, under a board's bars). .app-loader-root covers the whole window, on pages with no such part. */
 .app-loader {
   --loader-wait: 350ms;
-  position: fixed; inset: 0; z-index: 1000;
-  display: grid; place-items: center;
+  display: grid; justify-items: center; align-items: start;
   background: #f6f7f9;
   opacity: 0; visibility: hidden;
   transition: opacity var(--duration-base) ease, visibility 0s linear var(--duration-base);
 }
+.app-loader-root { position: fixed; inset: 0; z-index: 1000; }
+.app-loader-area { position: absolute; inset: 0; }
+html:has(.app-loader-area) .app-loader-root { display: none; }
+/* The logo sits in the middle of the window's height however tall the covered part is or far it is scrolled. */
+.app-loader-logo { position: sticky; top: calc(50dvh - 36px); overflow: visible; }
 html.dark .app-loader { background: #12171e; }
 html:has([data-page-loading="nav"]) .app-loader {
   opacity: 1; visibility: visible;
@@ -301,7 +307,12 @@ html:has([data-page-loading="first"]) .app-loader {
   opacity: 1; visibility: visible;
   transition: opacity var(--duration-fast) ease, visibility 0s;
 }
-.app-loader-logo { overflow: visible; }
+/* A part that comes into a page that is still loading: "nav" waits as above; "first" is simply there, so
+   going from a page that showed the loading screen to a board that is still fetching has no gap. */
+html:has([data-page-loading="nav"]) .app-loader-area {
+  @starting-style { opacity: 0; visibility: hidden; }
+}
+html:has([data-page-loading="first"]) .app-loader-area { transition: none; }
 /* The three tiles gather in the middle and spread back out to the logo, one after the other. The loop
    stops while the screen is hidden, and holds its pose while it fades out. */
 .app-loader-tile {

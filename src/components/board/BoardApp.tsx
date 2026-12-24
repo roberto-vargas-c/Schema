@@ -126,7 +126,7 @@ import { finishTips } from "@/app/actions/onboarding";
 import { localizeElements } from "@/lib/i18n/content";
 import { layoutClusters, summaryElement, pdfSummaryElement, answerElement, ideaStickies, flowchartElements, mindmapElements } from "./aiLayout";
 import { tr, trn } from "@/lib/i18n";
-import { HoldLoading } from "@/components/LoadingScreen";
+import { HoldLoading, LoadingArea } from "@/components/LoadingScreen";
 
 const Canvas = dynamic(() => import("./Canvas").then((m) => m.Canvas), { ssr: false });
 
@@ -2779,6 +2779,8 @@ export function BoardApp(p: BoardAppProps) {
           ))}
         </>}
       />
+      {/* The loading screen, over the canvas and under every bar and panel (they come after it or sit higher). */}
+      <LoadingArea />
 
       {dropHover && (
         <div className="drop-glow pointer-events-none absolute inset-0 z-[45]" aria-hidden>
