@@ -17,7 +17,7 @@ export type Status = {
 /** "≈ 1,250 credits", "≈ $0.40", both, or "Nothing yet". */
 const monthLabel = (m: { credits: number; cents: number }) =>
   [m.credits ? costLabel({ credits: m.credits }) : "", m.cents ? costLabel({ cents: m.cents }) : ""].filter(Boolean).join(" + ") || tr("Nothing yet");
-const KIND_NAME: Record<Kind, string> = { render: "Render", variation: "Variation", edit: "Repaint", upscale: "Upscale" };
+const KIND_NAME: Record<string, string> = { render: "Render", variation: "Variation", edit: "Repaint", upscale: "Upscale", workflow: "ComfyUI workflow" };
 const MAGNIFIC_KEYS = "https://www.magnific.com/user/organization/api-keys";
 
 /** The Magnific model and picture size last picked for renders or for repaints, kept in this browser. */

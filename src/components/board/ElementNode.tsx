@@ -1110,7 +1110,9 @@ function GenShape({ el, P, small }: { el: GenElement; P: typeof SURFACE.light; s
     const k = Math.min(main.width / img.width, main.height / img.height);
     at = { x: (main.width - img.width * k) / 2, y: (main.height - img.height * k) / 2, width: img.width * k, height: img.height * k };
   }
-  const label = pics.length ? `${tr("Output")} · ${pics.length}` : tr("AI image");
+  // a node that runs a ComfyUI workflow is named after it
+  const name = el.workflow?.name ? (el.workflow.name.length > 28 ? `${el.workflow.name.slice(0, 27)}…` : el.workflow.name) : "";
+  const label = name ? (pics.length ? `${name} · ${pics.length}` : name) : pics.length ? `${tr("Output")} · ${pics.length}` : tr("AI image");
   const count = pics.length ? trn(pics.length, "{n} picture", "{n} pictures") : tr("No pictures yet");
   const icon = 16 * u, fy = L.footY + (L.foot - icon) / 2;
   return (

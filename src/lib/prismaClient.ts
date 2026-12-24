@@ -15,6 +15,7 @@ export const HEAVY_COLUMNS = {
   user: { avatar: true },
   chatMessage: { audio: true },
   boardTemplate: { elements: true },
+  comfyWorkflow: { graph: true },
 } as const;
 
 export function makePrisma(connectionString: string) {

@@ -13,6 +13,8 @@ import { snipPixels } from "@/lib/board/snip";
 import { worldToScreenStyle } from "../geometry";
 import { ModelPicker, canvas, loadImage, onWhite, packReferences, pictureAndMask, shrink, toBlob, type Status } from "./RenderPanel";
 import { PluginPanel, Section, type PluginContext } from "./shared";
+import { MadeWith, WorkflowBody, type ComfyState } from "./ComfyPanel";
+import { comfyDone, comfyInputs, type ComfyInput, type ComfyRun } from "@/lib/board/comfy";
 import { tr, trn } from "@/lib/i18n";
 
 type RunKind = "render" | "variation" | "upscale";
@@ -108,6 +110,20 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
   const statusRef = useRef(status);
   statusRef.current = status;
 
+  /** ComfyUI workflows: what the person can run and the workspace's workflows, the runs under way by node, and the nodes asked to stop. */
+  const [comfy, setComfy] = useState<ComfyState | null>(null);
+  const comfyRef = useRef(comfy);
+  comfyRef.current = comfy;
+  const [runs, setRuns] = useState<Record<string, ComfyRun>>({});
+  const stopping = useRef(new Set<string>());
+  const comfyRefresh = () => fetch(`/api/boards/${ctx.boardId}/comfy${query}`).then((r) => r.json()).then((s: ComfyState) => { setComfy(s); return s; }).catch(() => null);
+  useEffect(() => {
+    if (!o.active) return;
+    let on = true;
+    fetch(`/api/boards/${ctx.boardId}/comfy${query}`).then((r) => r.json()).then((s: ComfyState) => on && setComfy(s)).catch(() => {});
+    return () => { on = false; };
+  }, [o.active, ctx.boardId, query]);
+
   const refresh = () => fetch(`/api/boards/${ctx.boardId}/render${query}`).then((r) => r.json()).then((s: Status) => { setStatus(s); return s; }).catch(() => null);
   useEffect(() => {
     if (!o.active) return;
@@ -122,7 +138,7 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
   const sizes = () => ({ min: 240 / scale.current, max: 520 / scale.current });
 
   /** Uploads pictures and puts them left of a node, each joined to it. */
-  const addPictures = async (node: GenElement, files: File[], feeds: "image" | "reference", also: BoardElement[] = []) => {
+  const addPictures = async (node: GenElement, files: File[], feeds: "image" | "reference" | undefined, also: BoardElement[] = []) => {
     const added: BoardElement[] = [];
     let z = Date.now();
     for (const [i, f] of files.entries()) {
@@ -214,12 +230,13 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
       }
       const files = await pickPictures();
       if (!files.length) return;
-      if (what === "image") {
+      if (what === "image" && !node.workflow) {
         // the new picture takes over as the one to work from
         const was = genInputs(node, live.current.elements).inputs.filter((i) => i.use === "image");
         live.current.api.updateMany(was.map((i) => ({ id: i.via.id, patch: { meta: { ...i.via.meta, feeds: "reference" as const } } })));
       }
-      const pics = await addPictures(node, files, what);
+      // a workflow has no references: each picture takes the next free port
+      const pics = await addPictures(node, files, node.workflow ? undefined : what);
       live.current.reveal([node, ...pics.filter((e) => e.type !== "connector")]);
     } catch (e) { fail(id, e); }
   };
@@ -318,10 +335,129 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
 
   const show = (id: string, i: number) => { if (gen(id)) live.current.api.updateMany([{ id, patch: { shown: i } as Partial<BoardElement> }]); };
 
+  /** Says which of the workflow's ports a joined item fills; a picture port's last picture then takes the next free one. */
+  const setPort = (id: string, input: ComfyInput, port: string) => {
+    const node = gen(id);
+    if (!node?.workflow) return;
+    const rows = comfyInputs(node, live.current.elements).rows;
+    const patches = [{ id: input.via.id, patch: { meta: { ...input.via.meta, port } } as Partial<BoardElement> }];
+    for (const r of rows) {
+      if (r.via.id === input.via.id || r.port?.key !== port || r.port.kind !== "picture") continue;
+      const { port: _, ...meta } = r.via.meta ?? {};
+      patches.push({ id: r.via.id, patch: { meta } as Partial<BoardElement> });
+    }
+    live.current.api.updateMany(patches);
+  };
+
+  /** Asks to stop a node's workflow run; the run itself notices (see runWorkflow). */
+  const stop = (id: string) => { if (runningRef.current[id]) stopping.current.add(id); };
+
+  /**
+   * Runs a node's ComfyUI workflow on Comfy Cloud: what is joined to the node fills the workflow's ports, the run is queued, and
+   * the board asks after it every few seconds until it is done. Its pictures are then kept on the node like any other result.
+   */
+  const runWorkflow = async (id: string) => {
+    const g = gen(id);
+    if (!g?.workflow || runningRef.current[id]) return;
+    const c = live.current;
+    const api = `/api/boards/${c.boardId}/comfy/run`;
+    setErrors((x) => { const { [id]: _, ...rest } = x; return rest; });
+    setRunning((r) => ({ ...r, [id]: "render" }));
+    stopping.current.delete(id);
+    let marked = false;
+    const busyNow = () => c.api.updateMany([{ id, patch: { busy: { by: c.user?.name ?? "", at: Date.now() } } as Partial<BoardElement> }]);
+    const said = (data: { error?: string }) => new Error((data.error && tr(data.error)) ?? tr("Something went wrong"));
+    try {
+      const st = comfyRef.current ?? await comfyRefresh();
+      if (!st?.signedIn) throw new Error(tr("Sign in with edit access to render."));
+      if (!st.enabled) throw new Error(tr("ComfyUI workflows aren't set up yet. Connect your Comfy Cloud account first."));
+      if ((g.pictures?.length ?? 0) >= GEN_MAX_PICTURES) {
+        throw new Error(tr("This node is full ({n} pictures). Remove some, or press + to carry on in a new node.", { n: GEN_MAX_PICTURES }));
+      }
+      const inp = comfyInputs(g, c.elements);
+      if (inp.unused) c.toast(tr("The workflow has no port left for some of what is joined to this node."));
+      const form = new FormData();
+      form.set("workflow", g.workflow.id);
+      form.set("texts", JSON.stringify(inp.texts));
+      if (g.workflow.keepSeed) form.set("keepSeed", "1");
+      for (const [key, el] of inp.pictures) form.set(`picture:${key}`, await pictureBlob(el, RENDER_MAX_SIDE), "picture.jpg");
+      busyNow();
+      marked = true;
+      const res = await fetch(`${api}${query}`, { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw said(data);
+      let job = data.run as ComfyRun;
+      setRuns((r) => ({ ...r, [id]: job }));
+      const started = Date.now();
+      let beat = started, misses = 0;
+      for (let wait = 2000; !comfyDone(job.status); wait = Math.min(6000, wait * 1.25)) {
+        await new Promise((ok) => setTimeout(ok, wait));
+        // stopped from the panel, or the node was deleted: the run is called off
+        const off = stopping.current.delete(id) || !gen(id);
+        if (!off && Date.now() - started > 70 * 60_000) throw new Error(tr("The run is taking too long. Check it on Comfy Cloud."));
+        const r = await fetch(`${api}/${job.job}${query}`, off ? { method: "DELETE" } : undefined).catch(() => null);
+        if (off) { if (!gen(id)) return; throw new Error(tr("The run was stopped.")); }
+        const d = r ? await r.json().catch(() => ({})) : {};
+        if (!r?.ok) {
+          // a hiccup on the way doesn't end the run
+          if ((!r || r.status >= 500 || r.status === 429) && ++misses < 8) continue;
+          throw said(d);
+        }
+        misses = 0;
+        job = d.run as ComfyRun;
+        setRuns((x) => ({ ...x, [id]: job }));
+        // the node shows as working for everyone only while someone keeps saying so
+        if (Date.now() - beat > 90_000) { beat = Date.now(); busyNow(); }
+      }
+      if (job.status !== "succeeded") throw new Error(tr(job.error ?? "Something went wrong"));
+      const before = gen(id);
+      if (!before) return;
+      const room = GEN_MAX_PICTURES - (before.pictures?.length ?? 0);
+      if (!job.pictures?.length) throw new Error(tr("The workflow ran but made no picture. It needs a Save Image node at its end."));
+      const made: GenPicture[] = [];
+      for (const [i, p] of job.pictures.slice(0, room).entries()) {
+        const got = await fetch(`${api}/${job.job}/${p.id}${query}`);
+        if (!got.ok) throw said(await got.json().catch(() => ({})));
+        let blob = await got.blob();
+        // very big results go up as JPEG, under the upload limit
+        if (blob.size > 20 * 1024 * 1024) {
+          const src = URL.createObjectURL(blob);
+          try {
+            const im = await loadImage(src), cv = canvas(im.width, im.height);
+            cv.getContext("2d")!.drawImage(im, 0, 0);
+            blob = await toBlob(cv, "image/jpeg");
+          } finally { URL.revokeObjectURL(src); }
+        }
+        const url = await live.current.upload(blob, `comfy-${i + 1}.${blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg"}`);
+        const im = await loadImage(url);
+        made.push({ src: url, w: im.width, h: im.height });
+      }
+      const now = gen(id);
+      if (!now) return;
+      const pictures = [...(now.pictures ?? []), ...made];
+      const shown = pictures.length - made.length;
+      // the caption a picture gets when it is put on the board: the workflow's first text, as it went in
+      const first = now.workflow?.ports.find((p) => p.kind === "text");
+      const words = first ? inp.texts[first.key] ?? first.value ?? "" : "";
+      live.current.api.updateMany([{ id, patch: { pictures, shown, height: genHeight(now.width, pictures, shown), busy: undefined, made: words.slice(0, 4000) } as Partial<BoardElement> }]);
+      marked = false;
+      live.current.toast(trn(made.length, "{n} picture made{spent}.", "{n} pictures made{spent}.", { spent: "" }));
+      if (job.others) live.current.toast(tr("The workflow also made files that aren't pictures; those stay on Comfy Cloud."));
+      comfyRefresh();
+    } catch (e) {
+      fail(id, e);
+    } finally {
+      if (marked && gen(id)) live.current.api.updateMany([{ id, patch: { busy: undefined } as Partial<BoardElement> }]);
+      setRunning((r) => { const { [id]: _, ...rest } = r; return rest; });
+      setRuns((r) => { const { [id]: _, ...rest } = r; return rest; });
+    }
+  };
+
   /** Runs a node: makes pictures from what goes into it, or variations or an upscale of the picture it shows. */
   const run = async (id: string, kind: RunKind = "render") => {
     const g = gen(id);
     if (!g || runningRef.current[id]) return;
+    if (g.workflow) return kind === "render" ? runWorkflow(id) : undefined;
     const c = live.current;
     setErrors((x) => { const { [id]: _, ...rest } = x; return rest; });
     setRunning((r) => ({ ...r, [id]: kind }));
@@ -441,7 +577,7 @@ export function useGenFlow(ctx: PluginContext, query: string, o: {
     live.current.api.updateMany([{ id, patch: { pictures, shown, height: genHeight(g.width, pictures, shown) } as Partial<BoardElement> }]);
   };
 
-  return { status, running, errors, start, nodeAt, join, startAt, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel, snipAdd, shot };
+  return { status, comfy, comfyRefresh, runs, stop, setPort, running, errors, start, nodeAt, join, startAt, addInput, setUse, show, run, toBoard, removeShown, snip, snipInto, snipCancel, snipAdd, shot };
 }
 
 export type GenFlowApi = ReturnType<typeof useGenFlow>;
@@ -554,7 +690,7 @@ export function NodeFlowOverlay({ el, flow }: { el: BoardElement | null; flow: G
       {/* A node's ports: a small tool strip on its left edge, in the look of the board's toolbars */}
       {node && (
         <div className="pointer-events-auto absolute flex -translate-x-full -translate-y-1/2 flex-col gap-0.5 rounded-xl border border-slate-200 bg-white p-1 shadow-md" style={worldToScreenStyle(el.x, cy, -14, 0)}>
-          {ports.map((p) => (
+          {ports.filter((p) => !node.workflow || p.id !== "reference").map((p) => (
             <button key={p.id} title={p.label} aria-label={p.label} onClick={() => flow.addInput(node.id, p.id)}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{p.icon}</button>
           ))}
@@ -646,8 +782,10 @@ function InputRow({ input, onUse }: { input: GenInput; onUse: (use: "image" | "r
  * The panel of the selected AI image node: what goes into it, its own words for the prompt, the look, model, shape and number of
  * pictures, the Generate button, and what can be done with the picture it shows.
  */
-export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
+export function GenPanel({ node, ctx, flow, query, onOpenRender, onClose }: {
   node: GenElement; ctx: PluginContext; flow: GenFlowApi;
+  /** The board's share link, as it goes on requests. */
+  query: string;
   /** Opens the AI render plug-in, where an account is connected. */
   onOpenRender?: () => void; onClose: () => void;
 }) {
@@ -667,8 +805,17 @@ export function GenPanel({ node, ctx, flow, onOpenRender, onClose }: {
   const takes = magnific ? model.refs + (inp.base ? 0 : 1) : MAX_REFS;
   const price = (kind: RunKind, n: number) => (status?.provider ? costLabel(costOf(status.provider, kind, kind === "render" && inp.references.length > 0, node.model, node.size), n) : "");
   const error = flow.errors[node.id];
+  if (node.workflow) {
+    return (
+      <PluginPanel icon={Sparkles} title={node.workflow.name} onClose={onClose}>
+        <MadeWith node={node} ctx={ctx} flow={flow} query={query} />
+        <WorkflowBody node={node} ctx={ctx} flow={flow} />
+      </PluginPanel>
+    );
+  }
   return (
     <PluginPanel icon={Sparkles} title={tr("AI image")} onClose={onClose}>
+      <MadeWith node={node} ctx={ctx} flow={flow} query={query} />
       {status && !status.signedIn && <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{tr("Sign in with edit access to render.")}</p>}
       {status?.signedIn && !status.enabled && (
         <div className="space-y-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">

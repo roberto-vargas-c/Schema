@@ -153,6 +153,8 @@ export interface PluginMeta {
   stock?: { id: number; author: string; page: string };
   /** On a connector into an AI image node: how the picture it brings is used (the picture to work from, or a reference for the look). */
   feeds?: "image" | "reference";
+  /** On a connector into an AI image node that runs a ComfyUI workflow: the port of the workflow it goes into (see comfy.ts). */
+  port?: string;
   /** On a table: the Google Sheets range its cells were read from, and when (ISO time), so it can be read again. */
   sheet?: { file: string; range: string; gid?: string; name?: string; at: string };
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
@@ -330,6 +332,16 @@ export interface GenElement extends BaseElement {
   busy?: { by: string; at: number };
   /** The whole prompt of the last run (the notes joined to it and its own words). */
   made?: string;
+  /**
+   * A ComfyUI workflow this node runs instead of the render service's own models (see comfy.ts): which one of the workspace's
+   * workflows, its name and what it takes (kept here so the node reads the same for everyone), the words written on the node
+   * for its text ports (by port key), and whether its seeds stay as they are (they change every run when missing).
+   */
+  workflow?: {
+    id: string; name: string;
+    ports: { key: string; kind: "picture" | "text"; label: string; value?: string }[];
+    seeded?: boolean; keepSeed?: boolean; texts?: Record<string, string>;
+  };
 }
 
 export interface VideoElement extends BaseElement {

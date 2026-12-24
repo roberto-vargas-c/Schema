@@ -145,7 +145,9 @@ export function flowWires(elements: BoardElement[]): Map<string, FlowWire> {
     into.set(node.id, [...(into.get(node.id) ?? []), k]);
   }
   for (const [id, links] of into) {
-    for (const i of inputsFrom(byId.get(id) as GenElement, links, byId).inputs) wires.get(i.via.id)!.feed = i.use;
+    // a ComfyUI workflow has no references: every picture goes into one of its ports
+    const comfy = !!(byId.get(id) as GenElement).workflow;
+    for (const i of inputsFrom(byId.get(id) as GenElement, links, byId).inputs) wires.get(i.via.id)!.feed = comfy && i.use === "reference" ? "image" : i.use;
     const source = (k: ConnectorElement) => byId.get(wireEnds(k)[0]!)!;
     const ranked = (at: (e: BoardElement) => number) => links.slice().sort((a, b) => at(source(a)) - at(source(b)) || a.z - b.z);
     ranked((e) => e.y + e.height / 2).forEach((k, i) => Object.assign(wires.get(k.id)!, { row: i, of: links.length }));
