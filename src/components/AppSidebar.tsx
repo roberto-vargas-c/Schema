@@ -18,6 +18,7 @@ import { toggleStar, toggleFolderStar } from "@/app/actions/workspace";
 import type { SidebarData } from "@/lib/sidebar";
 import { SIDEBAR_COOKIE } from "@/lib/sidebarCookie";
 import { tr } from "@/lib/i18n";
+import { LoadingArea } from "@/components/LoadingScreen";
 
 /** Remembers whether the docked sidebar is open, so the server renders it the same way next time. */
 export function rememberSidebar(open: boolean) {
@@ -233,7 +234,7 @@ export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarD
           <AppSidebar data={data} onCollapse={() => setDockedAndRemember(false)} />
         </aside>
       )}
-      <main className="relative min-w-0 flex-1 p-4 md:p-8">
+      <main className="relative flex min-w-0 flex-1 flex-col p-4 md:p-8">
         {!docked && (
           <div className="mb-4 hidden items-center gap-2 md:flex">
             {openButton(() => setDockedAndRemember(true), "border border-slate-200 bg-white shadow-sm")}
@@ -241,7 +242,11 @@ export function WorkspaceShell({ data, initialOpen, children }: { data: SidebarD
           </div>
         )}
         {/* Each page eases in, so going from one to the next reads as one move, not a cut. */}
-        <div key={pathname} className="m-page">{children}</div>
+        {/* The loading screen covers the page only, so the sidebar and the bar above stay where they are. */}
+        <div className="relative flex-1">
+          <div key={pathname} className="m-page">{children}</div>
+          <LoadingArea className="-mx-4 -mb-4 -mt-2 z-20 md:-mx-8 md:-mb-8" />
+        </div>
       </main>
     </div>
   );
