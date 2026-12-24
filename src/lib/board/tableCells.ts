@@ -1,5 +1,6 @@
 import type { TableElement, TextStyle } from "./types";
 import { cellBold, withPaint, type TableColors, type TablePaint } from "./table";
+import { shiftFormula } from "./tableFormulas";
 
 // Several cells of a table picked at once: the block between the cell first clicked and the one dragged or Shift-clicked to.
 // What is done to a block (color, text style, alignment, clearing, copy and paste) is worked out here.
@@ -81,7 +82,11 @@ export function clearCells(cells: string[][], g: CellRange): string[][] {
 /** Clipboard type for a copy of table cells (text, styles and colors); the text also goes as tab-separated plain text. */
 export const CELLS_CLIP = "application/x-schema-cells";
 /** A copied block: its text, and each cell's own style and color (null for none). */
-export type CellsClip = { v: 1; cells: string[][]; styles: (CellStyle | null)[][]; paints: (TablePaint | null)[][] };
+export type CellsClip = {
+  v: 1; cells: string[][]; styles: (CellStyle | null)[][]; paints: (TablePaint | null)[][];
+  /** Row and column of the block's top left cell where it was copied: equations pasted elsewhere move the cells they name by as much. */
+  at?: [number, number];
+};
 
 /** What a copy of a block takes. A cell brings the color it shows from its own, its row's or its column's. */
 export function copyCells(t: Styled & Cells & Pick<TableElement, "colors">, g: CellRange): CellsClip {
@@ -90,7 +95,7 @@ export function copyCells(t: Styled & Cells & Pick<TableElement, "colors">, g: C
   for (let c = g.c0; c <= g.c1; c++) cols.push(c);
   const k = t.colors;
   return {
-    v: 1,
+    v: 1, at: [g.r0, g.c0],
     cells: rows.map((r) => cols.map((c) => t.cells[r]?.[c] ?? "")),
     styles: rows.map((r) => cols.map((c) => t.cellStyles?.[key(r, c)] ?? null)),
     paints: rows.map((r) => cols.map((c) => {
@@ -150,15 +155,16 @@ export function readCellsClip(json: string): CellsClip | null {
     if (d?.v !== 1 || !Array.isArray(d.cells) || !d.cells.length || !d.cells.every((r) => Array.isArray(r) && r.every((v) => typeof v === "string"))) return null;
     const grid = <T,>(src: unknown, clean: (v: unknown) => T | null) =>
       d.cells!.map((row, r) => row.map((_, c) => clean((src as unknown[][] | undefined)?.[r]?.[c])));
-    return { v: 1, cells: d.cells, styles: grid(d.styles, cleanStyle), paints: grid(d.paints, cleanPaint) };
+    const at = Array.isArray(d.at) && d.at.length === 2 && d.at.every((v) => Number.isInteger(v) && v >= 0) ? { at: [d.at[0], d.at[1]] as [number, number] } : {};
+    return { v: 1, cells: d.cells, styles: grid(d.styles, cleanStyle), paints: grid(d.paints, cleanPaint), ...at };
   } catch { return null; }
 }
 
 /**
  * The table after pasting a copied block with its top left cell at the block's. One copied cell fills the whole picked
  * block; anything larger is laid out from there and what would fall outside the table is left out. Styles and colors come
- * along when the copy has them (a copy from a spreadsheet is text only and keeps the cells' looks). `range` is what the
- * paste covered.
+ * along when the copy has them (a copy from a spreadsheet is text only and keeps the cells' looks). Equations move the
+ * cells they name with them. `range` is what the paste covered.
  */
 export function pasteCells(t: Styled & Cells & Pick<TableElement, "colors">, at: CellRange, clip: Pick<CellsClip, "cells"> & Partial<CellsClip>):
   { cells: string[][]; cellStyles: Record<string, CellStyle> | undefined; colors: TableColors | undefined; range: CellRange } {
@@ -170,7 +176,9 @@ export function pasteCells(t: Styled & Cells & Pick<TableElement, "colors">, at:
   let cellStyles = t.cellStyles ? { ...t.cellStyles } : undefined, colors = t.colors;
   for (const [r, c] of rangeCells(range)) {
     const i = one ? 0 : r - at.r0, j = one ? 0 : c - at.c0;
-    cells[r][c] = clip.cells[i]?.[j] ?? "";
+    const text = clip.cells[i]?.[j] ?? "";
+    // An equation copied from another cell names the cells as far from it as before (=B2*C2 one row down is =B3*C3).
+    cells[r][c] = clip.at ? shiftFormula(text, r - (clip.at[0] + i), c - (clip.at[1] + j)) : text;
     if (clip.styles) {
       const st = clip.styles[i]?.[j];
       if (st) (cellStyles ??= {})[key(r, c)] = st; else if (cellStyles) delete cellStyles[key(r, c)];

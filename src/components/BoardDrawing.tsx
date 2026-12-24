@@ -13,6 +13,7 @@ import {
 } from "@/lib/board/types";
 import { cellLines, drawnPaint, tableGrid, tableLook } from "@/lib/board/table";
 import { cellStyle } from "@/lib/board/tableCells";
+import { shownCells } from "@/lib/board/tableFormulas";
 import { tr } from "@/lib/i18n";
 
 /**
@@ -276,7 +277,7 @@ function Shape({ el, byId, P }: { el: BoardElement; byId: Map<string, BoardEleme
           }))}
           {look.grid !== "none" && ys.slice(1, -1).map((y, i) => <line key={`r${i}`} x1={el.x} x2={el.x + el.width} y1={el.y + y} y2={el.y + y} stroke={P.rule} strokeWidth={1.5} />)}
           {look.grid === "all" && xs.slice(1, -1).map((x, i) => <line key={`c${i}`} y1={el.y} y2={el.y + el.height} x1={el.x + x} x2={el.x + x} stroke={P.rule} strokeWidth={1.5} />)}
-          {t.cells.map((row, r) => row.map((cell, c) => {
+          {shownCells(t.cells).map((row, r) => row.map((cell, c) => {
             if (!cell) return null;
             const cw = xs[c + 1] - xs[c], h = ys[r + 1] - ys[r], st = cellStyle(t, r, c), a = st.align;
             // One line each for the cell's own lines, as many as the row has room for; a long line is cut.
