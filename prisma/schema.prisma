@@ -82,6 +82,8 @@ model User {
   mcpGrants           McpGrant[]
   keystone            KeystoneConnection?
   magnific            MagnificConnection?
+  comfy               ComfyConnection?
+  comfyWorkflows      ComfyWorkflow[]
   movieKeys           MovieKeys?
   renderUses          RenderUse[]
   activeDays          ActiveDay[]
@@ -101,6 +103,7 @@ model Workspace {
   invites   Invite[]
   folders   Folder[]
   templates BoardTemplate[]
+  comfyWorkflows ComfyWorkflow[]
   domains   WorkspaceDomain[]
   sso       WorkspaceSso?
   audit     AuditEvent[]
@@ -512,6 +515,42 @@ model MagnificConnection {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// The person's own Comfy Cloud account ("Connect Comfy Cloud" on an AI image node): the ComfyUI workflows they run use its
+/// credits. Comfy Cloud gives apps an API key (platform.comfy.org), so this is the key they pasted. One per person.
+model ComfyConnection {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  /// Sealed with secretBox (AES-GCM keyed from AUTH_SECRET)
+  keyEnc    String
+  /// The key's last 4 characters, to tell keys apart
+  keyHint   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A ComfyUI workflow added to a workspace, to run from AI image nodes on its boards (see src/lib/board/comfy.ts).
+model ComfyWorkflow {
+  id          String   @id @default(cuid())
+  workspaceId String
+  /// Who added it; kept when they leave
+  userId      String?
+  name        String
+  /// The workflow in ComfyUI's API format (JSON text), as it was exported
+  graph       String
+  /// What it takes from the board (JSON: ComfyPort[]), worked out from the graph when it was added
+  ports       String
+  /// Whether it has seeds, which a run changes unless the node says to keep them
+  seeded      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
 }
 
 /// The person's own TMDB key for the Movies plug-in (search, posters, details), and optionally their own OMDb key (IMDb, Rotten

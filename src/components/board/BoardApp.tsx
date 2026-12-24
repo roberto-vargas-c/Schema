@@ -3206,7 +3206,7 @@ export function BoardApp(p: BoardAppProps) {
           onSelect={setSelection} toast={setToast} onClose={() => setPlugin(null)} />
       )}
       {genNode && !presenting && (
-        <GenPanel node={genNode} ctx={pluginCtx} flow={genFlow} onOpenRender={() => { setSelection([]); openPlugin("render"); }} onClose={() => setSelection([])} />
+        <GenPanel node={genNode} ctx={pluginCtx} flow={genFlow} query={q} onOpenRender={() => { setSelection([]); openPlugin("render"); }} onClose={() => setSelection([])} />
       )}
       {plugin && !genNode && canEdit && !presenting && (
         plugin === "bubbles" ? <BubblePanel ctx={pluginCtx} onClose={() => setPlugin(null)} />

@@ -39,6 +39,7 @@ export const PLUGINS: PluginInfo[] = [
       "Follow the drawing exactly, loosely, or in between",
       "Up to four options at once, then variations",
       "AI image nodes: press + on a picture or note to chain references, prompts and results on the board",
+      "Run your own ComfyUI workflows on an AI image node, with Comfy Cloud",
       "Circle a part with the pen and repaint just that part",
       "Upscale 2× with Magnific, for print",
     ],
