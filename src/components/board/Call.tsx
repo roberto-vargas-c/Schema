@@ -7,7 +7,7 @@ import type { BoardSignal, CallPresence, Peer, Signal } from "./useBoard";
 import { tr } from "@/lib/i18n";
 import { CallEffectsPanel } from "./CallEffectsPanel";
 import { NO_FX, fxOn, fxTrack, readBackgroundImage, readFx, saveBackgroundImage, writeFx, type CallFx, type FxTrack } from "./callEffects";
-import { bubbleInfo, bubbleStartWidth, bubbleTiles, clampBubble, clampTileWidth, isBubbleDrag, type Point } from "@/lib/board/callBubble";
+import { BUBBLE_BAR, BUBBLE_PAD, BUBBLE_TILE_GAP, bubbleLayout, bubbleStartWidth, bubbleTiles, clampBubble, clampBubbleWidth, isBubbleDrag, type Point } from "@/lib/board/callBubble";
 import { CALL_REACTIONS, REACTION_GAP_MS, REACTION_MS, addReaction, callSlots, isCallReaction, raisedHands, type CallReaction } from "@/lib/board/callLive";
 import { NO_DEVICES, SYSTEM_SPEAKER, chosenDevice, deviceConstraint, deviceLists, readDevices, speakerSink, writeDevices, type CallDevices, type DeviceLists, type DeviceOption } from "@/lib/board/callDevices";
 import { inTrouble, linkStep, type LinkStep } from "@/lib/board/callRetry";
@@ -671,14 +671,15 @@ function ScreenTile({ name, stream, large, onExpand }: { name: string; stream: M
   );
 }
 
-function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, trouble, big, fill, bare, width, hand, reactions }: {
+function Tile({ name, label, color, avatar, stream, video, muted, mirror, connecting, trouble, big, fill, bare, width, height, hand, reactions }: {
   name: string; label?: string; color: string; avatar?: string | null; stream: MediaStream | null; video: boolean; muted: boolean; mirror?: boolean; connecting?: boolean; /** Not connecting, whatever was tried. */ trouble?: boolean; big: boolean;
   /** Takes all the room its cell gives it (the large view). */
   fill?: boolean;
   /** Only the picture, no name (the minimized bubble). "plain" leaves the muted mark out as well. */
   bare?: boolean | "plain";
-  /** A set width in pixels, 4:3 (the minimized bubble, which can be resized). */
+  /** A set width in pixels, 4:3 unless a height is given too (the minimized bubble, which can be resized). */
   width?: number;
+  height?: number;
   /** Their hand is up. */
   hand?: boolean;
   /** The reactions they just sent. */
@@ -687,9 +688,9 @@ function Tile({ name, label, color, avatar, stream, video, muted, mirror, connec
   const hasVideo = video && !!stream && stream.getVideoTracks().some((t) => t.readyState === "live");
   return (
     <div data-call-tile data-call-hand={hand || undefined} className={`call-tile relative overflow-hidden ${hand ? "ring-2 ring-inset ring-amber-400" : ""} ${width ? "rounded-xl" : "rounded-lg"} ${fill ? "h-full min-h-0 w-full" : big ? "aspect-video w-full shrink-0" : width ? "shrink-0" : "h-20 w-28 shrink-0 sm:h-24 sm:w-36"}`}
-      style={width ? { width, height: Math.round(width * 0.75) } : undefined}>
+      style={width ? { width, height: height ?? Math.round(width * 0.75) } : undefined}>
       {hasVideo ? <MediaView stream={stream!} kind="video" mirror={mirror} /> : (
-        <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : width ? Math.round(Math.max(24, Math.min(width * 0.4, 88))) : 36} /></div>
+        <div className="flex h-full w-full items-center justify-center"><Avatar name={name} color={color} src={avatar} size={fill ? 88 : big ? 56 : width ? Math.round(Math.max(24, Math.min(width * 0.4, (height ?? width) * 0.5, 88))) : 36} /></div>
       )}
       {hand && (
         <span className={`absolute left-1 top-1 flex items-center justify-center rounded-full bg-amber-400 text-slate-900 shadow ${fill ? "h-8 w-8" : "h-5 w-5"}`} title={tr("{name} raised a hand", { name })} aria-label={tr("{name} raised a hand", { name })}>
@@ -1013,7 +1014,7 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   const [large, setLarge] = useState(false);
   const now = useNow(!!call.joined && call.waiting.length > 0);
   const inCallNow = !!call.joined;
-  // Minimized, the call is a bubble with only the cameras. It can be dragged anywhere and stays there for the rest of the call.
+  // Minimized, the call is a small panel: everyone in a grid and the buttons under it. It can be dragged anywhere and stays there for the rest of the call.
   const mini = small && !large && !call.error;
   const bubble = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Point | null>(null);
@@ -1022,10 +1023,10 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
     const r = bubble.current?.getBoundingClientRect();
     return clampBubble(p, { w: r?.width ?? 0, h: r?.height ?? 0 }, { w: window.innerWidth, h: window.innerHeight });
   }, []);
-  /** The width of one tile in the bubble, once it has been resized from its corner. Bigger shows more. */
-  const [tileW, setTileW] = useState<number | null>(null);
+  /** The width of the bubble, once it has been resized from its corner. Smaller shows less. */
+  const [bubbleW, setBubbleW] = useState<number | null>(null);
   const sizing = useRef<{ px: number; w: number; n: number } | null>(null);
-  useEffect(() => { if (!inCallNow) { setPos(null); setTileW(null); setSmall(false); setMenu(null); } }, [inCallNow]);
+  useEffect(() => { if (!inCallNow) { setPos(null); setBubbleW(null); setSmall(false); setMenu(null); } }, [inCallNow]);
   // Someone starts sharing a screen: the minimized call opens up, so it isn't missed.
   const sharedBy = call.remotes.filter((r) => r.call.screen).map((r) => r.clientId).join();
   const sharedBefore = useRef("");
@@ -1073,20 +1074,23 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
   if (mini) {
     const { shown, more } = bubbleTiles(call.remotes);
     const n = shown.length + 1;
-    const w = clampTileWidth(tileW ?? bubbleStartWidth(window.innerWidth), n, window.innerWidth);
-    const info = bubbleInfo(w);
+    const view = { w: window.innerWidth, h: window.innerHeight };
+    const w = clampBubbleWidth(bubbleW ?? bubbleStartWidth(view.w), n, view);
+    const { tile, wide, info } = bubbleLayout(w, n);
     const bare = info.names ? false : info.muted ? true : "plain";
+    // The last tile is mine. Left alone on its row, it takes all of it.
+    const mySize = n >= 3 && n % 2 === 1 ? wide : tile;
     const expand = () => {
       if (blocked) { document.querySelectorAll("audio").forEach((a) => void a.play().catch(() => {})); setBlocked(false); }
       setSmall(false);
     };
     // Buttons on the bubble: a press on one neither drags the bubble nor opens the panel.
     const own = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation(), onKeyDown: (e: React.KeyboardEvent) => e.stopPropagation() };
-    const ctl = "rounded-full p-1.5";
+    const ctl = "flex min-w-0 flex-1 items-center justify-center rounded-full";
     return (
       <div ref={bubble} data-call-dock="small" data-call-bubble={info.level} role="button" tabIndex={0} aria-label={tr("Show the call")} title={tr("Drag to move, tap to show the call")}
-        className={`group pointer-events-auto flex cursor-grab touch-none select-none flex-col gap-1 rounded-xl active:cursor-grabbing ${pos ? "fixed z-50" : "relative"}`}
-        style={pos ? { left: pos.x, top: pos.y } : undefined}
+        className={`group pointer-events-auto cursor-grab touch-none select-none rounded-2xl active:cursor-grabbing ${pos ? "fixed z-50" : "relative"}`}
+        style={pos ? { left: pos.x, top: pos.y, width: w } : { width: w }}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); expand(); } }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
@@ -1105,16 +1109,43 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
         onPointerUp={() => { const d = drag.current; drag.current = null; if (d && !d.moved) expand(); }}
         onPointerCancel={() => { drag.current = null; }}>
         {call.remotes.map((r) => r.stream && <MediaView key={r.clientId} stream={r.stream} kind="audio" sink={call.sink} onBlocked={onBlocked} />)}
-        <div className="relative flex gap-1 rounded-xl shadow-2xl ring-1 ring-black/10">
-          {shown.map((r) => (
-            <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
-              connecting={r.state !== "connected"} trouble={r.trouble} big={false} bare={bare} width={w} hand={!!r.call.hand} reactions={floats(r.clientId)} />
-          ))}
-          <div className="relative">
-            <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} bare={bare} width={w} hand={!!j.hand} reactions={mine} />
-            {more > 0 && <span className={`absolute right-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white ${info.names ? "top-1" : "bottom-1"}`}>+{more}</span>}
+        <div className="call-surface relative flex flex-col rounded-2xl shadow-2xl" style={{ padding: BUBBLE_PAD, gap: BUBBLE_TILE_GAP }}>
+          <div data-call-bubble-grid className="flex flex-wrap" style={{ gap: BUBBLE_TILE_GAP }}>
+            {shown.map((r) => (
+              <Tile key={r.clientId} name={r.name} color={r.color} avatar={r.avatar} stream={r.stream} video={r.call.video} muted={r.call.muted}
+                connecting={r.state !== "connected"} trouble={r.trouble} big={false} bare={bare} width={tile.w} height={tile.h} hand={!!r.call.hand} reactions={floats(r.clientId)} />
+            ))}
+            <div className="relative">
+              <Tile name={me?.name ?? tr("You")} label={tr("You")} color={me?.color ?? "#64748b"} avatar={me?.avatar} stream={call.local} video={j.video} muted={j.muted} mirror big={false} bare={bare} width={mySize.w} height={mySize.h} hand={!!j.hand} reactions={mine} />
+              {more > 0 && <span className="absolute right-1 top-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">+{more}</span>}
+              {/* Back to the whole call, where Google Meet has it: the corner of my own picture. */}
+              {info.controls && (
+                <button {...own} data-call-bubble-open className="absolute bottom-1 right-1 rounded-lg bg-black/60 p-1.5 text-white hover:bg-black/80" title={tr("Show the call")} aria-label={tr("Show the call")} onClick={expand}>
+                  <Maximize2 size={14} />
+                </button>
+              )}
+            </div>
           </div>
-          {/* The corner to resize from: a bigger bubble shows more. */}
+          {info.controls && (
+            <div data-call-bubble-bar className="flex shrink-0 gap-1" style={{ height: BUBBLE_BAR }}>
+              <button {...own} className={`${ctl} ${j.muted ? "bg-rose-500 text-white" : "call-btn"}`} title={j.muted ? tr("Unmute") : tr("Mute")} aria-label={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
+                {j.muted ? <MicOff size={16} /> : <Mic size={16} />}
+              </button>
+              <button {...own} className={`${ctl} ${j.video ? "call-btn" : "bg-rose-500 text-white"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} aria-label={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
+                {j.video ? <Video size={16} /> : <VideoOff size={16} />}
+              </button>
+              {canShare && (
+                <button {...own} className={`${ctl} ${call.screen ? BAR_ON : BAR_OFF}`} title={call.screen ? tr("Stop sharing") : tr("Share your screen")} aria-label={call.screen ? tr("Stop sharing") : tr("Share your screen")} aria-pressed={!!call.screen} onClick={() => void call.toggleShare()}>
+                  <MonitorUp size={16} />
+                </button>
+              )}
+              <button {...own} className={`${ctl} max-w-7 call-btn-quiet`} title={tr("More")} aria-label={tr("More")} onClick={() => { expand(); setMenu("more"); }}>
+                <EllipsisVertical size={16} />
+              </button>
+              <button {...own} className={`${ctl} bg-rose-600 text-white hover:bg-rose-500`} title={tr("Leave call")} aria-label={tr("Leave call")} onClick={call.leave}><PhoneOff size={16} /></button>
+            </div>
+          )}
+          {/* The corner to resize from: a smaller bubble shows less. */}
           <span role="separator" aria-label={tr("Resize")} title={tr("Drag to resize. Bigger shows more.")}
             className="absolute -bottom-1.5 -right-1.5 flex h-6 w-6 cursor-nwse-resize items-center justify-center rounded-full bg-slate-900/80 text-white shadow [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
             onPointerDown={(e) => {
@@ -1130,26 +1161,13 @@ export function CallDock({ call, me }: { call: CallApi; me: { name: string; colo
               const z = sizing.current;
               if (!z) return;
               e.stopPropagation();
-              setTileW(clampTileWidth(z.w + (e.clientX - z.px) / z.n, z.n, window.innerWidth));
+              setBubbleW(clampBubbleWidth(z.w + e.clientX - z.px, z.n, { w: window.innerWidth, h: window.innerHeight }));
             }}
             onPointerUp={(e) => { e.stopPropagation(); sizing.current = null; }}
             onPointerCancel={() => { sizing.current = null; }}>
             <MoveDiagonal2 size={12} />
           </span>
         </div>
-        {info.controls && (
-          <div className="flex items-center gap-1 call-surface rounded-full p-1 shadow-lg">
-            <span className="mr-auto flex items-center gap-1.5 call-muted whitespace-nowrap pl-2 text-xs"><span className="h-2 w-2 rounded-full bg-emerald-400" />{" "}{tr("{count} in call", { count })}</span>
-            <button {...own} className={`${ctl} ${j.muted ? "bg-rose-500 text-white" : "call-btn"}`} title={j.muted ? tr("Unmute") : tr("Mute")} onClick={call.toggleMute}>
-              {j.muted ? <MicOff size={14} /> : <Mic size={14} />}
-            </button>
-            <button {...own} className={`${ctl} ${j.video ? "call-btn" : "call-btn-quiet"}`} title={j.video ? tr("Turn camera off") : tr("Turn camera on")} onClick={() => void call.toggleVideo()}>
-              {j.video ? <Video size={14} /> : <VideoOff size={14} />}
-            </button>
-            <button {...own} className={`${ctl} call-btn-quiet`} title={tr("Show the call")} onClick={expand}><Maximize2 size={14} /></button>
-            <button {...own} className={`${ctl} bg-rose-600 text-white hover:bg-rose-500`} title={tr("Leave call")} onClick={call.leave}><PhoneOff size={14} /></button>
-          </div>
-        )}
         {blocked && <span className="absolute -left-1.5 -top-1.5 rounded-full bg-amber-500 p-1 text-white shadow" title={tr("Tap to hear the call")}><Volume2 size={12} /></span>}
         {!info.controls && (
           <button {...own} className="absolute -right-1.5 -top-1.5 rounded-full bg-rose-600 p-1.5 text-white shadow-lg hover:bg-rose-500 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
