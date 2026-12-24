@@ -17,6 +17,7 @@ import type {
 } from "@/lib/board/types";
 import { drawnPaint, tableGrid, tableLook } from "@/lib/board/table";
 import { cellStyle } from "@/lib/board/tableCells";
+import { shownCells } from "@/lib/board/tableFormulas";
 import { FRAME_TITLE_SIZE, fontFamily, fontStyleOf, frameTitleScale, frameTitleX, textAlignOf, textDecorationOf, textValignOf, type Movie, type MovieRating } from "@/lib/board/types";
 import { movieCardLayout, ratingChips } from "@/lib/movieLinks";
 import { SHAPE_BY_ID } from "@/lib/board/shapes";
@@ -984,6 +985,8 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
       const t = el as TableElement;
       const { xs, ys } = tableGrid(t);
       const fs = el.fontSize ?? 14;
+      // What the cells show: their text, and for equations (=B2*C2) the result.
+      const shown = shownCells(t.cells);
       // Chosen colors; in dark mode pale fills turn into a dark tone of their hue and text is lifted to stay readable.
       const paints = t.cells.map((row, r) => row.map((_, c) => drawnPaint(t, r, c, !!dark)));
       // Each cell's text style: its own where it was given one, the table's otherwise.
@@ -1010,7 +1013,7 @@ export const ElementNode = memo(function ElementNode({ el, pdfMarks, showAuthor,
           {look.rule && ys.length > 2 && heavy(ys[1], look.rule, "rule")}
           {look.edges && [heavy(0, look.edges, "top"), heavy(el.height, look.edges, "bottom")]}
           {/* Words wrap onto more lines when the cell is too narrow; only what runs past the cell's height is cut. */}
-          {t.cells.map((row, r) => row.map((cell, c) => (
+          {shown.map((row, r) => row.map((cell, c) => (
             editingCell && editingCell[0] === r && editingCell[1] === c ? null : (
               <Text key={`${r}-${c}`} x={xs[c] + 8} y={ys[r] + 4} width={Math.max(1, xs[c + 1] - xs[c] - 16)} height={Math.max(1, ys[r + 1] - ys[r] - 8)}
                 text={look.caps && r === 0 ? cell.toUpperCase() : cell} fontSize={look.caps && r === 0 ? fs * 0.82 : fs} letterSpacing={look.caps && r === 0 ? fs * 0.05 : 0}

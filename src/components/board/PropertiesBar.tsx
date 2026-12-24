@@ -5,10 +5,11 @@ import { ArrowUpToLine, ArrowDownToLine, Copy, Trash2, Lock, Unlock, ArrowLeftRi
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
   AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, ChevronDown, Image as ImageIcon, LayoutGrid, LayoutPanelLeft, Grid3x3, Palette,
   Sparkles, Group as GroupIcon, Ungroup, Table2, Filter, Download, Minus, Plus, FilePenLine, Presentation, Layers, ChevronLeft, ChevronRight, ListChecks, PaintBucket, Check, Box, Play, Square, Code2, RefreshCw, ExternalLink, Bold, Italic, Underline, Strikethrough, SwatchBook, Pipette,
-  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2, Film, Clapperboard } from "lucide-react";
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, Waypoints, Link2, Maximize2, Film, Clapperboard, Sigma } from "lucide-react";
 import { cellStyle, clearCells, pickRange, rangeCells, toggleCellStyle, withCellStyles, type CellStyle, type TablePick } from "@/lib/board/tableCells";
 import { TableStyleThumb } from "./TableStyleThumb";
 import { useDarkMode } from "@/components/ThemeToggle";
+import { formulaFor, type FormulaKind } from "@/lib/board/tableFormulas";
 import { changeTracks, applyTableStyle, TABLE_FILLS, TABLE_INKS, TABLE_STYLES, tableDesign, withPaint, type TablePaint, type TablePlace } from "@/lib/board/table";
 import { FONTS, fontFamily, STYLED_TEXT_TYPES, takesTextColor, textColorOf, textColorPatch, VALIGN_TYPES, textAlignOf, textValignOf, toggleTextStyle, type TextStyle, LINE_WEIGHTS, STICKY_COLORS, SHAPE_COLORS, type BoardElement, type ConnectorElement, type ConnectorStyle, type PenElement, type CardElement, type ImageElement, type VideoElement, type TableElement } from "@/lib/board/types";
 import { ColorWheel } from "./ColorWheel";
@@ -508,6 +509,31 @@ export function PropertiesBar({
                 </button>
               )}
               <label className={item}><input type="checkbox" checked={t.header} onChange={(e) => api.update(t.id, { header: e.target.checked } as Partial<BoardElement>)} />{" "}{tr("Header row")}</label>
+            </div>
+          </Drop>
+        );
+      })()}
+      {cellTable && cellBlock && (() => {
+        // An equation for the picked cells: each one gets it over the numbers above it (or, without any, before it in its row).
+        const t = cellTable;
+        const kinds: [FormulaKind, string][] = [["sum", tr("Sum")], ["average", tr("Average")], ["min", tr("Smallest")], ["max", tr("Largest")], ["count", tr("Count")]];
+        const targets = rangeCells(cellBlock).filter(([r, c]) => formulaFor(t.cells, r, c, "sum"));
+        const write = (kind: FormulaKind) => {
+          const cells = t.cells.map((row) => [...row]);
+          for (const [r, c] of targets) cells[r][c] = formulaFor(t.cells, r, c, kind) ?? cells[r][c];
+          api.update(t.id, { cells } as Partial<BoardElement>);
+          setOpen(null);
+        };
+        return (
+          <Drop id="table-formula" open={open} setOpen={setOpen} title={tr("Equation")} trigger={<Sigma size={16} />}>
+            <div className="w-56 p-1">
+              {label(targets.length ? tr("Of the numbers above or before") : tr("No numbers above or before this cell"))}
+              {kinds.map(([kind, name]) => (
+                <button key={kind} className={item} disabled={!targets.length} onClick={() => write(kind)}>{name}</button>
+              ))}
+              <div className="border-t border-slate-100 px-2 pb-1 pt-2 text-xs leading-snug text-slate-500">
+                {tr("Or type = in a cell to write your own, like =B2*C2 or =SUM(B2:B5).")}
+              </div>
             </div>
           </Drop>
         );

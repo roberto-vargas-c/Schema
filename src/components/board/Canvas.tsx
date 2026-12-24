@@ -50,6 +50,7 @@ import {
   arrowSize,
 } from "@/lib/board/types";
 import { cellPaint, changeTracks, edgeControls, moveColumnLine, resizeRow, tableGrid, trackAt, tracks, type EdgeButton } from "@/lib/board/table";
+import { columnName, isFormula, shownCells } from "@/lib/board/tableFormulas";
 import { CELLS_CLIP, cellStyle, cellsToText, clearCells, copyCells, movePick, pasteCells, pickRange, readCellsClip, textToCells, toggleCellStyle, withCellStyles, type TablePick } from "@/lib/board/tableCells";
 import { ElementNode, frameTitleZoom, GHOST_OPACITY, resizedStickyFont, stickyFontSize, stickyPad, textHeight } from "./ElementNode";
 import { PenStroke } from "./PenStroke";
@@ -1379,7 +1380,10 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
       if (cells) {
         const clip = copyCells(cells.t, cells.range);
         e.preventDefault();
-        e.clipboardData.setData("text/plain", cellsToText(clip.cells));
+        // Other apps get what the cells show (an equation's result); a paste into a table gets the equations themselves.
+        e.clipboardData.setData("text/plain", cellsToText(copyCells({ ...cells.t, cells: shownCells(cells.t.cells) }, cells.range).cells));
+        // Cells that are cut keep naming the same cells where they land; copies name them as far away as before.
+        if (e.type === "cut") delete clip.at;
         e.clipboardData.setData(CELLS_CLIP, JSON.stringify(clip));
         if (e.type === "cut") api.update(cells.t.id, { cells: clearCells(cells.t.cells, cells.range) } as Partial<BoardElement>);
         return;
@@ -2776,6 +2780,27 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
     );
   }) : null;
 
+  // ── Names of cells ───────────────────────────────────────────────────────
+  // While an equation is being typed, and while cells of a table that has equations are picked, the table shows the
+  // letter of each column above it and the number of each row before it: the names equations call cells by (B2).
+  const tableNames = canEdit && !presenting ? (() => {
+    const t = (editing?.type === "table" && editingCell ? editing : cellPick()?.t) as TableElement | undefined;
+    if (!t || t.rotation || hiddenIds?.has(t.id)) return null;
+    if (!(editing === t ? isFormula(draft) || draft.trim() === "=" : t.cells.some((row) => row.some(isFormula)))) return null;
+    const { xs, ys } = tableGrid(t);
+    const fs = 11 / s, on = editing === t ? editingCell : null;
+    const tag = (key: string, x: number, y: number, width: number, height: number, text: string, hot: boolean, align: "center" | "right") => (
+      <KText key={key} x={x} y={y} width={width} height={height} text={text} fontSize={fs} fontStyle={hot ? "bold" : "normal"} align={align} verticalAlign="middle"
+        fill={hot ? "#0f766e" : dark ? "#94a3b8" : "#64748b"} wrap="none" listening={false} />
+    );
+    return (
+      <Group key={`names-${t.id}`} x={t.x} y={t.y} listening={false}>
+        {xs.slice(0, -1).map((x, c) => (xs[c + 1] - x) * s < 16 ? null : tag(`c${c}`, x, -18 / s, xs[c + 1] - x, 16 / s, columnName(c), on?.[1] === c, "center"))}
+        {ys.slice(0, -1).map((y, r) => (ys[r + 1] - y) * s < 12 ? null : tag(`r${r}`, -52 / s, y, 40 / s, ys[r + 1] - y, String(r + 1), on?.[0] === r, "right"))}
+      </Group>
+    );
+  })() : null;
+
   // ── Table edge buttons ───────────────────────────────────────────────────
   // A selected table, and the one under the mouse, has a + and a − outside its right edge (columns) and under its bottom
   // edge (rows). They keep their size on screen at any zoom and are bigger for fingers.
@@ -2919,6 +2944,7 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
           {drawn.map((raw) => withStill(raw, landingIds.has(raw.id) ? null : drawItem(raw)))}
           {tableLines}
           {tableEdges}
+          {tableNames}
           {/* Props that are new objects on every render would redraw the whole board each time the canvas re-renders. */}
           <Transformer ref={trRef} rotateEnabled flipEnabled={false}
             rotationSnaps={shiftHeld ? SNAPS_45 : SNAPS_90} rotationSnapTolerance={shiftHeld ? 22.5 : 4} anchorSize={9} borderStroke="#0f8573" anchorStroke="#0f8573" anchorCornerRadius={2}
@@ -3103,6 +3129,8 @@ export const Canvas = forwardRef<CanvasHandle, Props>(function Canvas(props, ref
             if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey || editing.type === "frame" || editing.type === "topic"))) {
               e.preventDefault(); commitEdit();
             }
+            // An equation is done with Enter, as in a spreadsheet (other cells take a new line).
+            if (e.key === "Enter" && !e.shiftKey && !e.altKey && editing.type === "table" && isFormula(draft)) { e.preventDefault(); commitEdit(); }
             if (e.key === "Tab" && editing.type === "table" && editingCell) {
               e.preventDefault();
               const t = editing as TableElement;
@@ -3277,7 +3305,7 @@ function rowNeeds(t: TableElement): number[] {
   const { xs } = tableGrid(t);
   const fs = t.fontSize ?? 14;
   measureText ??= new Konva.Text({ lineHeight: 1.25, wrap: "word" });
-  return t.cells.map((row, r) => Math.max(0, ...row.map((text, c) => {
+  return shownCells(t.cells).map((row, r) => Math.max(0, ...row.map((text, c) => {
     if (!text) return 0;
     measureText!.setAttrs({ text, fontSize: fs, width: Math.max(1, xs[c + 1] - xs[c] - 16), fontFamily: fontFamily(t.font),
       fontStyle: fontStyleOf(cellStyle(t, r, c)) });

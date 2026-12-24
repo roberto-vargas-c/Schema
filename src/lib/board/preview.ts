@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { shownCells } from "./tableFormulas";
 import { hiddenByCalendars, isDay } from "./calendar";
 import { boardRefOf } from "./boardLinks";
 import type { BoardElement, CalendarElement, CardElement, DocElement, EmbedElement, FolderElement, GenElement, ImageElement, PenElement, TableElement, WallElement } from "./types";
@@ -109,7 +110,7 @@ function slim(e: BoardElement): BoardElement | null {
       const t = e as TableElement;
       if (!Array.isArray(t.cells) || !t.cells.length) return null;
       // Every row and column keeps its place (the grid is drawn whole); only the text in them is cut.
-      const cells = t.cells.slice(0, 40).map((row) => (Array.isArray(row) ? row.slice(0, 16).map((c) => cut(c, 24) ?? "") : []));
+      const cells = shownCells(t.cells).slice(0, 40).map((row) => (Array.isArray(row) ? row.slice(0, 16).map((c) => cut(c, 24) ?? "") : []));
       return add({ cells, header: !!t.header, ...(t.colWidths && t.cells[0]?.length <= 16 ? { colWidths: t.colWidths } : {}),
         ...(t.rowHeights && t.cells.length <= 40 ? { rowHeights: t.rowHeights } : {}),
         ...(t.style ? { style: t.style } : {}), ...(t.colors && JSON.stringify(t.colors).length <= 2000 ? { colors: t.colors } : {}),

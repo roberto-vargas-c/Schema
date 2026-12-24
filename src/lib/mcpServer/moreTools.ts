@@ -228,7 +228,7 @@ export const MORE_TOOLS: Tool[] = [
   {
     name: "add_table",
     title: "Add a table",
-    description: "Adds a table to a board, for example a room schedule, a comparison or a list of options. The first row is the header unless header is false.",
+    description: "Adds a table to a board, for example a room schedule, a comparison or a list of options. The first row is the header unless header is false. A cell that starts with = is an equation worked out from other cells, as in a spreadsheet: =B2*C2, =SUM(B2:B5), with + - * / ^, parentheses and SUM, AVERAGE, MIN, MAX, COUNT, ROUND and ABS. Columns are lettered from A and rows numbered from 1, the header row included.",
     inputSchema: {
       type: "object",
       properties: {
