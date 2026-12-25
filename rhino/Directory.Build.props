@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Everything that is built goes to rhino/build, outside the projects, with Rhino 8 and Rhino 9 kept apart, so one
+    build can follow the other without a clean.
+  -->
+  <PropertyGroup>
+    <RhinoMajor Condition="'$(RhinoMajor)' == ''">8</RhinoMajor>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build/obj/rh$(RhinoMajor)/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)build/bin/rh$(RhinoMajor)/$(MSBuildProjectName)/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

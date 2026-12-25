@@ -2,14 +2,22 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "./db";
+import { isChallenge, isLoopbackCallback, isVerifier } from "./appRedirect";
 
 // Apps that people connect to their Schema account, so the app can add to their boards ("Send to Schema" in Keystone).
 // A small authorization code flow: the app sends the person to /connect/<app>?redirect_uri=…&state=…, they allow it,
 // Schema sends them back with a one-time code (5 minutes), and the app's server trades the code for a token at
 // POST /api/apps/token. The token goes with each call as "Authorization: Bearer sch_…"; Schema keeps only its hash.
 // The person disconnects the app on their profile page.
+//
+// A desktop app (the Rhino plug-in) has no server of its own: it listens on this computer's loopback address while the
+// person allows it, and proves the code is its own with PKCE (a `code_challenge` on the way in, its `code_verifier` with the code).
 
-export type AppInfo = { id: string; name: string; does: string[]; origins: () => string[]; callbackPath: string };
+export type AppInfo = {
+  id: string; name: string; does: string[]; origins: () => string[]; callbackPath: string;
+  /** A desktop app: sent back to http://127.0.0.1:<port><callbackPath>, and it must use PKCE. */
+  desktop?: boolean;
+};
 
 const origin = (u: string | undefined) => { try { return u ? new URL(u).origin : null; } catch { return null; } };
 
@@ -22,12 +30,27 @@ export const APPS: Record<string, AppInfo> = {
     origins: () => [origin(process.env.KEYSTONE_URL), process.env.NODE_ENV !== "production" ? "http://localhost:5000" : null].filter((o): o is string => !!o),
     callbackPath: "/api/schema/callback",
   },
+  rhino: {
+    id: "rhino",
+    name: "Rhino",
+    does: [
+      "See the workspaces and boards you can edit",
+      "Make new boards in your workspaces",
+      "Add models, pictures of your viewports and materials to boards you can edit, and bring them up to date",
+      "Read the materials on those boards",
+      "Make AI renders of your viewports, counted as yours",
+    ],
+    origins: () => [],
+    callbackPath: "/schema/callback",
+    desktop: true,
+  },
 };
 
 /** The app, when the redirect address is its own callback on its own address; otherwise null. */
 export function appFor(appId: string, redirectUri: string | null | undefined): AppInfo | null {
-  const app = APPS[appId];
+  const app = Object.hasOwn(APPS, appId) ? APPS[appId] : undefined;
   if (!app || !redirectUri) return null;
+  if (app.desktop) return isLoopbackCallback(redirectUri, app.callbackPath) ? app : null;
   let u: URL;
   try { u = new URL(redirectUri); } catch { return null; }
   return app.origins().includes(u.origin) && u.pathname === app.callbackPath && !u.username && !u.password ? app : null;
@@ -37,16 +60,21 @@ const codeKey = () => new TextEncoder().encode(`schema-app-code:${process.env.AU
 const hash = (t: string) => createHash("sha256").update(t).digest("hex");
 
 /** The one-time code for the app, after the person allowed it. */
-export async function issueCode(userId: string, app: AppInfo, redirectUri: string) {
-  return new SignJWT({ sub: userId, app: app.id, redirect_uri: redirectUri })
+export async function issueCode(userId: string, app: AppInfo, redirectUri: string, challenge?: string) {
+  if (app.desktop && !isChallenge(challenge)) throw new Error("This app must send a code_challenge");
+  return new SignJWT({ sub: userId, app: app.id, redirect_uri: redirectUri, ...(isChallenge(challenge) && { cc: challenge }) })
     .setProtectedHeader({ alg: "HS256" }).setJti(randomBytes(16).toString("hex")).setIssuedAt().setExpirationTime("5m").sign(codeKey());
 }
 
 /** Trades a code for a token (once). Null when the code is unknown, expired, used, or for another address. */
-export async function exchangeCode(code: string, redirectUri: string) {
-  let p: { sub?: string; app?: string; redirect_uri?: string; jti?: string };
+export async function exchangeCode(code: string, redirectUri: string, verifier?: string) {
+  let p: { sub?: string; app?: string; redirect_uri?: string; jti?: string; cc?: string };
   try { p = (await jwtVerify(code, codeKey())).payload as typeof p; } catch { return null; }
-  if (!p.sub || !p.app || !p.jti || p.redirect_uri !== redirectUri || !appFor(p.app, redirectUri)) return null;
+  if (!p.sub || !p.app || !p.jti || p.redirect_uri !== redirectUri) return null;
+  const app = appFor(p.app, redirectUri);
+  if (!app || (app.desktop && !p.cc)) return null;
+  // A code asked for with a challenge is only traded for the secret behind it.
+  if (p.cc && !(isVerifier(verifier) && createHash("sha256").update(verifier).digest("base64url") === p.cc)) return null;
   const user = await db.user.findUnique({ where: { id: p.sub }, select: { id: true, name: true, email: true } });
   if (!user) return null;
   const token = `sch_${randomBytes(32).toString("base64url")}`;
