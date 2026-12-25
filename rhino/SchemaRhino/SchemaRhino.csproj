@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    One plug-in for Rhino 8 and Rhino 9, on Windows and Mac.
+    Built against Rhino 8 by default (.NET 7 and .NET Framework 4.8, the two runtimes Rhino 8 runs plug-ins in);
+    with -p:RhinoMajor=9 against Rhino 9 (.NET 8 and .NET Framework 4.8). See ../README.md.
+  -->
+  <PropertyGroup>
+    <RhinoMajor Condition="'$(RhinoMajor)' == ''">8</RhinoMajor>
+    <TargetFrameworks Condition="'$(RhinoMajor)' == '8'">net7.0;net48</TargetFrameworks>
+    <TargetFrameworks Condition="'$(RhinoMajor)' == '9'">net8.0;net48</TargetFrameworks>
+    <RhinoCommonVersion Condition="'$(RhinoMajor)' == '8'">8.0.23304.9001</RhinoCommonVersion>
+    <RhinoCommonVersion Condition="'$(RhinoMajor)' == '9'">9.0.26300.9401</RhinoCommonVersion>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TargetExt>.rhp</TargetExt>
+    <AssemblyName>SchemaRhino</AssemblyName>
+    <RootNamespace>SchemaRhino</RootNamespace>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);NU1701;NETSDK1138;CA1416</NoWarn>
+    <Version>1.0.0</Version>
+    <Title>Schema</Title>
+    <Company>Schema</Company>
+    <Description>Send models, views and materials from Rhino to your Schema boards, render viewports with AI, and keep the board open beside the model.</Description>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="RhinoCommon" Version="$(RhinoCommonVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!-- Rhino brings its own System.Drawing on every platform; this is only what the compiler reads. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net7.0'">
+    <PackageReference Include="System.Drawing.Common" Version="7.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources/schema.ico" LogicalName="SchemaRhino.schema.ico" />
+  </ItemGroup>
+
+</Project>
