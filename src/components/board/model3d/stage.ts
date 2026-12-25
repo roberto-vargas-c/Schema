@@ -14,6 +14,8 @@ export type LoadedModel = {
   parts: Map<string, THREE.Object3D[]>;
   up: UpAxis;
   triangles: number;
+  /** The file brought materials of its own (a Rhino file's render materials), so it opens showing them. */
+  materials?: boolean;
 };
 
 /** Models up to this many triangles get their edges drawn, which reads better for plain massing models. */
@@ -319,8 +321,8 @@ export class ModelStage {
     }
   }
 
-  /** How a file is drawn when nobody chose: with its textures when it has some, else shaded in its colors with edges. */
-  get defaultShading(): ModelShading { return this.textured ? "rendered" : "shaded"; }
+  /** How a file is drawn when nobody chose: with its materials or textures when it has some, else shaded in its colors with edges. */
+  get defaultShading(): ModelShading { return this.textured || this.model?.materials ? "rendered" : "shaded"; }
   get shading(): ModelShading { return this.look; }
 
   /**
