@@ -186,3 +186,18 @@ test("the materials on a board are listed for Rhino with their pictures", () => 
   assert.equal(list[2].picture, undefined);
   assert.equal(list[2].color, "#cccccc");
 });
+
+test("the installers the profile page offers are there, in the plug-in's version", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { RHINO_DOWNLOADS, RHINO_PLUGIN_VERSION } = await import("../src/lib/rhinoPlugin");
+  const csproj = fs.readFileSync(path.join(__dirname, "../rhino/SchemaRhino/SchemaRhino.csproj"), "utf8");
+  assert.equal(/<Version>(.*?)<\/Version>/.exec(csproj)?.[1], RHINO_PLUGIN_VERSION);
+  assert.deepEqual(RHINO_DOWNLOADS.map((d) => d.rhino), [8, 9]);
+  for (const d of RHINO_DOWNLOADS) {
+    const bytes = fs.readFileSync(path.join(__dirname, "../public", d.href));
+    // a .yak is a zip
+    assert.equal(bytes.subarray(0, 2).toString(), "PK", d.file);
+    assert.ok(bytes.length > 10_000, d.file);
+  }
+});

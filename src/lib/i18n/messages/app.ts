@@ -27,6 +27,12 @@ export const APP: Catalog = {
   "The app that sent you here isn't one this Schema knows, or it sent you from another address. If it is your own Keystone, set {key} on Schema to its address.": ["Die App, die Sie hierher geschickt hat, ist diesem Schema nicht bekannt, oder sie kam von einer anderen Adresse. Wenn es Ihr eigenes Keystone ist, setzen Sie {key} in Schema auf dessen Adresse.", "La app que te ha enviado aquí no es una que este Schema conozca, o te envió desde otra dirección. Si es tu propio Keystone, configura {key} en Schema con su dirección."],
   "Connect {name} to your Schema account?": ["{name} mit Ihrem Schema-Konto verbinden?", "¿Conectar {name} con tu cuenta de Schema?"],
   "{name} at {host} asks to:": ["{name} unter {host} möchte:", "{name} en {host} solicita:"],
+  "A plug-in for Rhino that sends models, views and materials to your boards and renders viewports with AI. Download it, drag the file onto a Rhino window, restart Rhino and run SchemaConnect.": [
+    "Ein Plug-in für Rhino, das Modelle, Ansichten und Materialien an Ihre Boards sendet und Ansichtsfenster mit KI rendert. Laden Sie es herunter, ziehen Sie die Datei auf ein Rhino-Fenster, starten Sie Rhino neu und führen Sie SchemaConnect aus.",
+    "Un plug-in para Rhino que envía modelos, vistas y materiales a tus tableros y renderiza las vistas con IA. Descárgalo, arrastra el archivo a una ventana de Rhino, reinicia Rhino y ejecuta SchemaConnect.",
+  ],
+  "Rhino plug-in": ["Rhino-Plug-in", "Plug-in para Rhino"],
+  "For Rhino {version}": ["Für Rhino {version}", "Para Rhino {version}"],
   "{name} on this computer asks to:": ["{name} auf diesem Computer möchte:", "{name} en este ordenador solicita:"],
   "It acts as {name} ({email}) and can only reach boards you can edit. You can disconnect it at any time on your profile page.": ["Die App handelt als {name} ({email}) und erreicht nur Boards, die Sie bearbeiten dürfen. Sie können sie jederzeit auf Ihrer Profilseite trennen.", "Actúa como {name} ({email}) y solo puede acceder a los tableros que puedes editar. Puedes desconectarla cuando quieras desde tu perfil."],
   "Cancel": ["Abbrechen", "Cancelar"],

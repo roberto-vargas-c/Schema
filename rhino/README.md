@@ -21,7 +21,8 @@ A plug-in for Rhino 8 and Rhino 9 (Windows and Mac) that connects a Rhino file t
 - `schematrace-<version>-rh8_0-any.yak` for Rhino 8
 - `schematrace-<version>-rh9_0-any.yak` for Rhino 9
 
-Drag the one for your Rhino onto a Rhino window and restart Rhino. To offer it in Rhino's own package manager
+Schema offers them on the profile page, under Connected apps (they are served from `public/downloads`, where
+`pack.sh` copies them). Drag the one for your Rhino onto a Rhino window and restart Rhino. To offer it in Rhino's own package manager
 (`PackageManager` command) instead, publish the files with McNeel's `yak push`, signed in with a Rhino account.
 
 ## How it works
