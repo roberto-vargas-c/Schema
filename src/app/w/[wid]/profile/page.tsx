@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/session";
 import { avatarUrl } from "@/lib/avatar";
 import { db } from "@/lib/db";
 import { APPS } from "@/lib/apps";
+import { RHINO_DOWNLOADS } from "@/lib/rhinoPlugin";
 import { ProfileForm } from "@/components/ProfileForm";
 import { disconnectApp, disconnectKeystone, disconnectMagnific, disconnectMovieKeys } from "@/app/actions/apps";
 import { initI18n, tr, trj } from "@/lib/i18n/server";
@@ -88,6 +89,17 @@ export default async function ProfilePage({ params, searchParams }: {
           <a href={`/api/keystone/connect?next=${encodeURIComponent(`/w/${wid}/profile`)}`} className="btn-primary shrink-0">{tr("Connect to {name}", { name: "Keystone" })}</a>
         </div>
       )}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+        <span className="min-w-0 flex-1 basis-56">
+          <b>{tr("Rhino plug-in")}</b>
+          <span className="block text-xs text-slate-500">{tr("A plug-in for Rhino that sends models, views and materials to your boards and renders viewports with AI. Download it, drag the file onto a Rhino window, restart Rhino and run SchemaConnect.")}</span>
+        </span>
+        <span className="flex shrink-0 gap-2">
+          {RHINO_DOWNLOADS.map((d) => (
+            <a key={d.rhino} href={d.href} download={d.file} className="btn-ghost border border-slate-200">{tr("For Rhino {version}", { version: d.rhino })}</a>
+          ))}
+        </span>
+      </div>
     </div>
   );
 }

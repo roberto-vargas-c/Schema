@@ -13,11 +13,11 @@ const back = (redirectUri: string, params: Record<string, string>) => {
 };
 
 /** The person allows the app: back to it with a one-time code. */
-export async function allowApp(appId: string, redirectUri: string, state: string) {
+export async function allowApp(appId: string, redirectUri: string, state: string, challenge = "") {
   const app = appFor(appId, redirectUri);
   if (!app) throw new Error("Unknown app");
   const user = await requireUser();
-  redirect(back(redirectUri, { code: await issueCode(user.id, app, redirectUri), state: state.slice(0, 200) }));
+  redirect(back(redirectUri, { code: await issueCode(user.id, app, redirectUri, challenge || undefined), state: state.slice(0, 200) }));
 }
 
 /** The person says no: back to the app, which shows that. */

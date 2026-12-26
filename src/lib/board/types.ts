@@ -157,6 +157,8 @@ export interface PluginMeta {
   port?: string;
   /** On a table: the Google Sheets range its cells were read from, and when (ISO time), so it can be read again. */
   sheet?: { file: string; range: string; gid?: string; name?: string; at: string };
+  /** Sent from Rhino by its plug-in (a model, a picture of a viewport, a material): found again by its key when it is sent again. See rhino.ts. */
+  rhino?: import("./rhino").RhinoMeta;
   /** On a calendar's day: the calendar, the day (yyyy-mm-dd), and where in the day it sits (from the day's corner). */
   day?: { cal: string; date: string; dx: number; dy: number };
 }
