@@ -2,6 +2,7 @@
 // format is opened. The Rhino, IFC and Draco readers run WebAssembly served from /vendor (copied there by scripts/copy-vendor.mjs).
 import * as THREE from "three";
 import { MODEL_FORMATS, gltfIsSelfContained, type ModelFormat, type ModelLayer } from "@/lib/board/models";
+import { rhinoMaterialLook, type RhinoMaterial } from "@/lib/board/rhinoMaterial";
 import type { LoadedModel } from "./stage";
 
 /** A problem with the file that the person can do something about. `message` is English, shown through tr. */
@@ -128,7 +129,7 @@ export async function parseModel(format: ModelFormat, data: ArrayBuffer): Promis
       : "This file has no 3D geometry to draw.");
   }
   const { layers, parts } = layered ?? partsOf(root);
-  return { root, layers, parts, up: MODEL_FORMATS[format].up, triangles: Math.round(triangles) };
+  return { root, layers, parts, up: MODEL_FORMATS[format].up, triangles: Math.round(triangles), ...(root.userData.ownMaterials ? { materials: true } : {}) };
 }
 
 /** Layers for formats without any: the named parts at the top of the file's tree, when there are a few. */
@@ -169,9 +170,88 @@ function colorOf(o: THREE.Object3D): string | undefined {
 
 type RhinoLayer = { name?: string; fullPath?: string; visible?: boolean; color?: { r: number; g: number; b: number } };
 
+/** A picture saved inside a Rhino file, by the part of the material it is for. Which of them the board draws, and where. */
+type RhinoTexture = { type: string; image: string | null; wrapU?: number; wrapV?: number; repeat?: number[] };
+const RHINO_MAPS: Record<string, "map" | "bumpMap" | "roughnessMap" | "metalnessMap" | "emissiveMap" | "aoMap"> = {
+  Diffuse: "map", PBR_BaseColor: "map", Bump: "bumpMap", PBR_Roughness: "roughnessMap", PBR_Metallic: "metalnessMap",
+  PBR_Emission: "emissiveMap", PBR_AmbientOcclusion: "aoMap",
+};
+
+/** The material of a Rhino file as the board draws it (see rhinoMaterialLook), with the pictures saved in the file. */
+function rhinoMaterial(data: RhinoMaterial & { id?: string; textures?: RhinoTexture[] }, pictures: Map<string, THREE.Texture>): THREE.MeshStandardMaterial {
+  const look = rhinoMaterialLook(data);
+  const see = look.opacity < 1;
+  const common = {
+    name: look.name || "Material", roughness: look.roughness, metalness: look.metalness,
+    transparent: see, opacity: look.opacity, depthWrite: !see,
+  };
+  const coated = look.clearcoat > 0 || look.sheen > 0;
+  const mat = coated
+    ? new THREE.MeshPhysicalMaterial({ ...common, clearcoat: look.clearcoat, clearcoatRoughness: look.clearcoatRoughness, sheen: look.sheen })
+    : new THREE.MeshStandardMaterial(common);
+  mat.color.setRGB(...look.color, THREE.SRGBColorSpace);
+  if (look.emissive) mat.emissive.setRGB(...look.emissive, THREE.SRGBColorSpace);
+  // The viewer's surroundings are dim, which suits matte models; a metal has little else to show.
+  mat.envMapIntensity = 1 + 2.5 * look.metalness;
+  mat.userData.id = data.id;
+  const loader = new THREE.TextureLoader();
+  for (const t of data.textures ?? []) {
+    const slot = RHINO_MAPS[t.type];
+    // A picture that was left on the computer the file came from: the material keeps its plain color.
+    if (!slot || !t.image || mat[slot]) continue;
+    // Rhino files often hold the same material many times over: each picture is read once.
+    const key = [slot, t.wrapU, t.wrapV, t.repeat, t.image].join("|");
+    let map = pictures.get(key);
+    if (!map) {
+      map = loader.load(t.image);
+      map.wrapS = t.wrapU === 0 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      map.wrapT = t.wrapV === 0 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      if (t.repeat?.every((n) => Number.isFinite(n) && n !== 0)) map.repeat.set(t.repeat[0], t.repeat[1]);
+      if (slot === "map" || slot === "emissiveMap") map.colorSpace = THREE.SRGBColorSpace;
+      pictures.set(key, map);
+    }
+    mat[slot] = map;
+    // The picture stands in for the color it was put on.
+    if (slot === "map") mat.color.set(0xffffff);
+    if (slot === "emissiveMap") mat.emissive.set(0xffffff);
+    if (slot === "roughnessMap") mat.roughness = 1;
+    if (slot === "metalnessMap") mat.metalness = 1;
+  }
+  return mat;
+}
+
 async function parseRhino(data: ArrayBuffer) {
   const { Rhino3dmLoader } = await import("three/examples/jsm/loaders/3DMLoader.js");
-  const loader = new Rhino3dmLoader();
+  /**
+   * three's reader with the board's own reading of materials: its own draws their colors too pale and ignores a classic
+   * material's gloss. `_createMaterial` is asked once per object; `_compareMaterials` then keeps one of each look, as a file
+   * can hold the same material hundreds of times.
+   */
+  class Reader extends Rhino3dmLoader {
+    private made = new Map<string, THREE.MeshStandardMaterial>();
+    private kept = new Map<string, THREE.Material>();
+    private pictures = new Map<string, THREE.Texture>();
+    _createMaterial(material?: RhinoMaterial & { id?: string; textures?: RhinoTexture[] }) {
+      if (!material) return new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.8, name: THREE.Loader.DEFAULT_MATERIAL_NAME, side: THREE.DoubleSide });
+      const id = String(material.id ?? material.name ?? "");
+      let base = this.made.get(id);
+      if (!base) this.made.set(id, (base = rhinoMaterial(material, this.pictures)));
+      // A copy, as the reader switches vertex colors on per object; the copies share their pictures.
+      return base.clone();
+    }
+    _compareMaterials(material: THREE.Material) {
+      const m = material as THREE.MeshPhysicalMaterial;
+      const key = [
+        m.type, m.name, m.color?.getHexString(), m.vertexColors, !!m.userData.id, m.emissive?.getHexString(), m.roughness, m.metalness, m.opacity, m.clearcoat, m.sheen,
+        ...[m.map, m.bumpMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.aoMap].map((t) => t?.uuid),
+      ].join("|");
+      const same = this.kept.get(key);
+      if (same) return same;
+      this.kept.set(key, material);
+      return material;
+    }
+  }
+  const loader = new Reader();
   loader.setLibraryPath("/vendor/rhino3dm/");
   try {
     const root = await new Promise<THREE.Object3D>((resolve, reject) => {
@@ -224,6 +304,8 @@ async function parseRhino(data: ArrayBuffer) {
       }
       mesh.material = tone;
     });
+    // A file that brings materials is shown with them (see ModelStage.defaultShading).
+    root.traverse((o) => { if ((o as THREE.Mesh).isMesh && ((o as THREE.Mesh).material as THREE.Material)?.userData?.id) root.userData.ownMaterials = true; });
     return { root, layers: layers.length > 1 ? layers : [], parts: layers.length > 1 ? parts : new Map<string, THREE.Object3D[]>() };
   } finally {
     loader.dispose();
